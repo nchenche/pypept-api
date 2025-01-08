@@ -2,8 +2,8 @@ from collections import defaultdict
 from typing import Dict, List, Tuple
 import re
 
-
 from rdkit import Chem
+
 
 def annotate_dummy_atoms(smiles: str):  
     if not smiles:
