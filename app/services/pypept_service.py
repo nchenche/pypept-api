@@ -8,9 +8,21 @@ from pyPept.conformer import SecStructPredictor
 
 # RDKit modules
 from rdkit import Chem
-from rdkit.Chem import Draw
+from rdkit.Chem import MolToPDBBlock
+from rdkit.Chem.rdchem import Mol
 
-from app.lib import utils
+from app.lib import molecules
+
+
+def get_pdb_from_mol(mol: Mol):
+    pdb_string, error = None, None
+    try:
+        pdb_string = MolToPDBBlock(mol)
+    except Exception as e:
+        error = e
+        print("Error in converting molecule to PDB string...")
+        print("Error description: {}".format(e))
+    return pdb_string, error
 
 
 def format_to(sequence: str, format_dest: str):
@@ -55,7 +67,7 @@ def get_pdb(biln_sequence: str):
     romol = mol.get_molecule(fmt='ROMol')
 
     # get pdb string from rdkit.Chem Mol instance
-    pdb_string, error = utils.get_pdb_from_mol(romol)
+    pdb_string, error = get_pdb_from_mol(romol)
 
     return pdb_string, error
 
@@ -93,7 +105,7 @@ def generate_secondary_structure(sequence, sec_struct: str):
         print("Error description: {}".format(error))
 
     # get pdb string from rdkit.Chem Mol instance
-    pdb_string, _ = utils.get_pdb_from_mol(mol)
+    pdb_string, _ = get_pdb_from_mol(mol)
 
     return pdb_string, _
 

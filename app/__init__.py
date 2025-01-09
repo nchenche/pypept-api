@@ -2,6 +2,7 @@ from pathlib import Path
 from flask import Flask, jsonify, render_template, send_from_directory
 from flask_cors import CORS
 
+from app.api import pypept
 from app.config import config_by_name, STATIC_PATH
 
 
@@ -11,9 +12,9 @@ def create_app(config_name):
 
     app.config.from_object(config_by_name[config_name])
 
-    from app.api import ppeditor, molecules
-    app.register_blueprint(ppeditor.bp)
-    app.register_blueprint(molecules.bp)
+    from app.api import molecules
+    app.register_blueprint(pypept.bp, url_prefix='/api/core')
+    app.register_blueprint(molecules.bp, url_prefix='/api/molecules')
 
 
     @app.route('/', methods=(['GET']))

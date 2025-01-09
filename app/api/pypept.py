@@ -1,12 +1,12 @@
 from flask import Blueprint, jsonify, request
 
-from app.services import pypept
+from app.services import pypept_service
 
 
-bp = Blueprint('api', __name__, url_prefix='/api')
+bp = Blueprint('pypept', __name__)
 
 
-@bp.route('/convert/helm/to/biln', methods=['POST'])
+@bp.route('/conversions/helm-to-biln', methods=['POST'])
 def convert_helm_to_biln():
     # Assuming the sequence is sent in the JSON body of the request
     data = request.get_json()
@@ -16,7 +16,7 @@ def convert_helm_to_biln():
         return jsonify({"error": "No sequence provided"}), 400
 
     # Your conversion logic here
-    conversion, error = pypept.format_to(sequence=sequence, format_dest="biln")
+    conversion, error = pypept_service.format_to(sequence=sequence, format_dest="biln")
 
     result = {
         'data': conversion,
@@ -26,7 +26,7 @@ def convert_helm_to_biln():
     return jsonify(result)
 
 
-@bp.route('/convert/biln/to/helm', methods=['POST'])
+@bp.route('/conversions/biln-to-helm', methods=['POST'])
 def convert_biln_to_helm():
     # Assuming the sequence is sent in the JSON body of the request
     data = request.get_json()
@@ -36,7 +36,7 @@ def convert_biln_to_helm():
         return jsonify({"error": "No sequence provided"}), 400
 
     # Your conversion logic here
-    conversion, error = pypept.format_to(sequence=sequence, format_dest="helm")
+    conversion, error = pypept_service.format_to(sequence=sequence, format_dest="helm")
 
     result = {
         'data': conversion,
@@ -46,7 +46,7 @@ def convert_biln_to_helm():
     return jsonify(result)
 
 
-@bp.route('/convert/biln/to/smiles', methods=['POST'])
+@bp.route('/conversions/smiles-to-biln', methods=['POST'])
 def convert_biln_to_smiles():
     # Assuming the sequence is sent in the JSON body of the request
     data = request.get_json()
@@ -56,7 +56,7 @@ def convert_biln_to_smiles():
         return jsonify({"error": "No sequence provided"}), 400
 
     # convert to smiles
-    conversion, error = pypept.format_to(sequence=sequence, format_dest="smiles")
+    conversion, error = pypept_service.format_to(sequence=sequence, format_dest="smiles")
 
     result = {
         'data': conversion,
@@ -76,7 +76,7 @@ def get_pdb_from_sequence():
         return jsonify({"error": "No sequence provided"}), 400
 
     # get pdb as a string
-    pdb_string, error = pypept.get_pdb(biln_sequence=sequence)
+    pdb_string, error = pypept_service.get_pdb(biln_sequence=sequence)
 
     result = {
         'data': pdb_string,
@@ -96,7 +96,7 @@ def predict_secondary_structure():
         return jsonify({"error": "No sequence provided"}), 400
 
     # predict secondary structure
-    secondary_structure, error = pypept.predict_secondary_structure(sequence=sequence)
+    secondary_structure, error = pypept_service.predict_secondary_structure(sequence=sequence)
 
     result = {
         'data': secondary_structure,
@@ -120,13 +120,13 @@ def generate_secondary_structure():
         print("No secondary structure (ss_value) provided...")
         # predict secondary structure
         try:
-            seq_structure, error = pypept.predict_secondary_structure(sequence=sequence)
+            seq_structure, error = pypept_service.predict_secondary_structure(sequence=sequence)
         except:
             print("Error in predicting the secondary structure...")
             return jsonify({data: "", error: "Error in predicting the secondary structure..."}), 400
 
     # predict secondary structure
-    pdb_string, error = pypept.generate_secondary_structure(sequence=sequence, sec_struct=seq_structure)
+    pdb_string, error = pypept_service.generate_secondary_structure(sequence=sequence, sec_struct=seq_structure)
 
     result = {
         'data': pdb_string,

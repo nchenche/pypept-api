@@ -1,18 +1,19 @@
-import math
 
+import json
+import math
 from flask import Blueprint, request, jsonify
 
 from rdkit import Chem
 from rdkit.Chem import Draw, rdDepictor
 from rdkit.Chem.Draw import rdMolDraw2D
 
-from app.lib.utils import format_svg
+from app.lib.molecules import format_svg
 from app.services.molecules import annotate_dummy_atoms, get_molblock
 
-bp = Blueprint('rdkit', __name__, url_prefix='/api/rdkit')
+bp = Blueprint('molecules', __name__)
 
 
-@bp.route('/generate-svg', methods=['POST'])
+@bp.route('/svg-rendering', methods=['POST'])
 def generate_svg():
     """
 
@@ -94,7 +95,7 @@ def generate_svg():
     return jsonify(response), 200
 
 
-@bp.route('/fragment-molecule', methods=['POST'])
+@bp.route('/fragmentation', methods=['POST'])
 def fragment_molecule():
 
     # Access JSON data if available
@@ -127,10 +128,8 @@ def fragment_molecule():
     return jsonify(response), 200
 
 
-@bp.route('/generate-molblock', methods=['POST'])
+@bp.route('/molblock', methods=['POST'])
 def generate_molblock():
-    import json    
-
     # Access JSON data if available
     data = request.json or {}
 
