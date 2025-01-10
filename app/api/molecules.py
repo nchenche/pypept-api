@@ -8,7 +8,7 @@ from rdkit.Chem import Draw, rdDepictor
 from rdkit.Chem.Draw import rdMolDraw2D
 
 from app.lib.molecules import format_svg
-from app.services.molecules import annotate_dummy_atoms, get_molblock
+from app.services.molecules_service import annotate_dummy_atoms, get_molblock
 
 bp = Blueprint('molecules', __name__)
 

@@ -1,8 +1,7 @@
 from pathlib import Path
-from flask import Flask, jsonify, render_template, send_from_directory
+from flask import Flask, render_template, send_from_directory
 from flask_cors import CORS
 
-from app.api import pypept
 from app.config import config_by_name, STATIC_PATH
 
 
@@ -12,18 +11,19 @@ def create_app(config_name):
 
     app.config.from_object(config_by_name[config_name])
 
-    from app.api import molecules
+    from app.api import molecules, pypept, monomers
     app.register_blueprint(pypept.bp, url_prefix='/api/core')
     app.register_blueprint(molecules.bp, url_prefix='/api/molecules')
+    app.register_blueprint(monomers.bp, url_prefix='/api/db')
 
 
-    @app.route('/', methods=(['GET']))
+    @app.route('/status', methods=(['GET']))
     def status():
         response = {
-            "status": True,
-            "message": "ppeditor API is running..."
+            "status": 200,
+            "message": "pyPept API is running..."
         }
-        return jsonify(response)
+        return response
     
     @app.route('/download/<path:filename>')
     def download(filename):
