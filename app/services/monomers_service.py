@@ -49,8 +49,6 @@ def search_monomers(search_text: str, projection: dict=None, limit: int=0, offse
     on indexed fields (m_name, m_type, pdbName, etc.).
     """
     fields = ["m_name", "symbol", "m_type", "m_subtype", "natAnalog", "pdbName"]
-    print(projection)
-
     try:
         db = get_db()  # assume you have a function get_db() returning your MongoDB instance
         collection = db.global_monomers
@@ -71,6 +69,63 @@ def search_monomers(search_text: str, projection: dict=None, limit: int=0, offse
         raise e
 
 
+def get_monomers_with_image(
+        filters: dict=None,
+        projection: dict=None,
+        sort_by: str=None,
+        sort_order: int=1,
+        limit: int=10,
+        offset: int=0
+):
+    db = get_db()
+    monomers_collection = db.global_monomers
+
+    pipeline = []
+
+    # 1. Match stage (filters)
+    if filters:
+        pipeline.append({"$match": filters})
+
+    # 2. Lookup stage
+    pipeline.append({
+        "$lookup": {
+            "from": "monomer_images",
+            "localField": "_id",
+            "foreignField": "_id",
+            "as": "image_data"
+        }
+    })
+
+    # 3. Projection stage (fields to include/exclude)
+    if projection:
+        pipeline.append({"$project": projection})
+
+    # 4. Sort stage
+    if sort_by:
+        pipeline.append({"$sort": {sort_by: sort_order}})
+
+    # 5. Skip stage
+    if offset:
+        pipeline.append({"$skip": offset})
+
+    # 6. Limit stage
+    if limit:
+        pipeline.append({"$limit": limit})
+
+    # Run aggregate
+    result_cursor = monomers_collection.aggregate(pipeline)
+
+
+    documents = list(result_cursor)
+
+    # Convert bytes to a Base64-encoded string
+    for doc in documents:
+        if "image_data" in doc:
+            doc["image_url"] = base64.b64encode(doc["image_data"][0]["image_binary"]).decode("utf-8")
+            del doc["image_data"]
+
+    return documents
+
 
 
 if __name__ == "__main__":
@@ -80,9 +135,9 @@ if __name__ == "__main__":
     doc = monomers_colection.find_one({'_id': 'ac'}, {'image_binary': 0})
     
     pipeline = [
-    {"$project": {"fields": {"$objectToArray": "$$ROOT"}}},
-    {"$unwind": "$fields"},
-    {"$group": {"_id": None, "allFields": {"$addToSet": "$fields.k"}}}
+        {"$project": {"fields": {"$objectToArray": "$$ROOT"}}},
+        {"$unwind": "$fields"},
+        {"$group": {"_id": None, "allFields": {"$addToSet": "$fields.k"}}}
     ]
 
     result = db.global_monomers.aggregate(pipeline).next()

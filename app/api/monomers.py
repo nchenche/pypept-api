@@ -157,3 +157,57 @@ def search_monomers():
             "message": f"Unexpected error: {str(e)}",
             "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 500}
         }), 500
+
+
+@bp.route('/monomers/images', methods=['GET'])
+def get_monomers_with_image():
+    """
+    Searches monomers either in a specific field or across all text-indexed fields.
+    - ?field=m_name&search=poly  --> specific field regex search
+    - ?search=poly               --> full text search (on all indexed fields)
+    """
+    try:
+        filters, projection, limit, offset, sort_by, sort_order, _ = extract_query_parameters(request.args)
+
+        documents = monomers_service.get_monomers_with_image(
+            filters=filters,
+            projection=projection,
+            sort_by=sort_by,
+            sort_order=sort_order,
+            limit=limit,
+            offset=offset
+        )
+
+        response = {
+            "status": "success",
+            "data": documents,
+            "meta": {
+                "count": len(documents),
+                "limit": limit,
+                "offset": offset,
+                "timestamp": datetime.datetime.now().isoformat() + "Z"
+            }
+        }
+        return jsonify(response), 200
+
+    except ValueError:
+        return jsonify({
+            "status": "error",
+            "message": "Invalid query parameter values.",
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400}
+        }), 400
+    except PyMongoError as e:
+        return jsonify({
+            "status": "error",
+            "message": f"Database error: {str(e)}",
+            "meta": {
+                "timestamp": datetime.datetime.now().isoformat() + "Z",
+                "error_code": 500
+            }
+        }), 500
+    except Exception as e:
+        return jsonify({
+            "status": "error",
+            "message": f"Unexpected error: {str(e)}",
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 500}
+        }), 500
