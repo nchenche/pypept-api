@@ -13,10 +13,10 @@ bp = Blueprint('monomers', __name__)
 def get_monomers():
     try:
         # Extract query parameters (logic omitted for brevity)
-        filters, projection, limit, offset, sort_by, sort_order = extract_query_parameters(request.args)
+        filters, projection, limit, offset, sort_by, sort_order, text_search = extract_query_parameters(request.args)
         
         # Fetch data
-        monomers = monomers_service.list_monomers(filters, projection, sort_by, sort_order, limit, offset)
+        monomers, total = monomers_service.list_monomers(filters, projection, sort_by, sort_order, limit, offset)
 
         # Build response
         response = {
@@ -118,12 +118,11 @@ def search_monomers():
     - ?search=poly               --> full text search (on all indexed fields)
     """
     try:
-        field = request.args.get('field', '').strip()
-        search_text = request.args.get('text', '').strip()
-        limit = int(request.args.get('limit', 20))
-        offset = int(request.args.get('offset', 0))
 
-        documents = monomers_service.search_monomers(search_text=search_text, field=field, limit=limit, offset=offset)
+
+        filters, projection, limit, offset, sort_by, sort_order, search_text = extract_query_parameters(request.args)
+
+        documents = monomers_service.search_monomers(search_text=search_text, projection=projection, limit=limit, offset=offset)
 
         response = {
             "status": "success",

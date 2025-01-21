@@ -1,0 +1,3 @@
+-e git+https://gitlab.rpbs.univ-paris-diderot.fr/rpbs/pypept-db.git#egg=pypeptdb
+
+

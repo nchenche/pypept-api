@@ -4,7 +4,7 @@ from pymongo.errors import PyMongoError
 from pypeptdb.utils.db_connection import get_db
 
 
-def list_monomers(filters: dict = None, projection: dict = None, sort_by: str = None, sort_order: int = 1, limit: int = 10, offset: int = 0):
+def list_monomers(filters: dict=None, projection: dict=None, sort_by: str=None, sort_order: int=1, limit: int=10, offset: int=0):
     try:
         db = get_db()
         monomers_collection = db.global_monomers
@@ -19,7 +19,7 @@ def list_monomers(filters: dict = None, projection: dict = None, sort_by: str = 
         if limit:
             cursor = cursor.limit(limit)
          
-        return list(cursor) 
+        return list(cursor)
     
     except PyMongoError as e:
         raise e
@@ -43,32 +43,30 @@ def get_fields():
         raise e
 
 
-def search_monomers(search_text: str, field: str=None, limit: int=20, offset: int=0):
+def search_monomers(search_text: str, projection: dict=None, limit: int=0, offset: int=0):
     """
     Performs a text search in the global_monomers collection
     on indexed fields (m_name, m_type, pdbName, etc.).
     """
+    fields = ["m_name", "symbol", "m_type", "m_subtype", "natAnalog", "pdbName"]
+    print(projection)
+
     try:
         db = get_db()  # assume you have a function get_db() returning your MongoDB instance
         collection = db.global_monomers
-        projection = {"image_binary": 0}
 
-        # 1. Search in a specific field (regex), if 'field' is provided
-        if field:
-            query = { field: {"$regex": search_text, "$options": "i"} }
-            cursor = collection.find(query, projection).skip(offset).limit(limit)
-            print(list(cursor))
+        or_conditions = []
+        for f in fields:
+            or_conditions.append({ f: {"$regex": search_text, "$options": "i"} })
 
-        # 2. Otherwise, search using the text index (across all text fields)
-        else:
-            query = { "$text": { "$search": search_text } }
-            cursor = (collection.find(query, {"score": {"$meta": "textScore"}, "image_binary": 0})
-                      .sort([("score", {"$meta": "textScore"})])
-                      .skip(offset)
-                      .limit(limit))
+        query = { "$or": or_conditions }
 
-        documents = list(cursor)
-        return documents
+        cursor = (collection
+          .find(query, projection)
+          .skip(offset)
+          .limit(limit))
+
+        return list(cursor)
     except PyMongoError as e:
         raise e
 
