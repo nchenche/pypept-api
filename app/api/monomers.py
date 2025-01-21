@@ -16,7 +16,7 @@ def get_monomers():
         filters, projection, limit, offset, sort_by, sort_order, text_search = extract_query_parameters(request.args)
         
         # Fetch data
-        monomers, total = monomers_service.list_monomers(filters, projection, sort_by, sort_order, limit, offset)
+        monomers = monomers_service.list_monomers(filters, projection, sort_by, sort_order, limit, offset)
 
         # Build response
         response = {
