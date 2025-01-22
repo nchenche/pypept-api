@@ -86,7 +86,7 @@ def get_monomers_with_image(
     if filters:
         pipeline.append({"$match": filters})
 
-    # 2. Lookup stage
+    # Lookup for images with projection
     pipeline.append({
         "$lookup": {
             "from": "monomer_images",
@@ -96,32 +96,52 @@ def get_monomers_with_image(
         }
     })
 
-    # 3. Projection stage (fields to include/exclude)
+    # Lookup for properties_data with projection
+    pipeline.append({
+        "$lookup": {
+            "from": "global_properties",
+            "let": { "localId": "$_id" },
+            "pipeline": [
+                { "$match": { "$expr": { "$eq": ["$_id", "$$localId"] } } },
+                { "$project": {  "_id": 0 } }  # "MolWt": 1, "qed": 1
+            ],
+            "as": "properties"
+        }
+    })
+
+    # Flatten the image_data array to a single object
+    pipeline.append({
+        "$addFields": {
+            "image_data": { "$arrayElemAt": ["$image_data", 0] },
+            "properties": { "$arrayElemAt": ["$properties", 0] }
+        }
+    })
+
+    # Projection stage (fields to include/exclude)
     if projection:
         pipeline.append({"$project": projection})
 
-    # 4. Sort stage
+    # Sort stage
     if sort_by:
         pipeline.append({"$sort": {sort_by: sort_order}})
 
-    # 5. Skip stage
+    # Skip stage
     if offset:
         pipeline.append({"$skip": offset})
 
-    # 6. Limit stage
+    # Limit stage
     if limit:
         pipeline.append({"$limit": limit})
 
     # Run aggregate
     result_cursor = monomers_collection.aggregate(pipeline)
 
-
     documents = list(result_cursor)
 
     # Convert bytes to a Base64-encoded string
     for doc in documents:
-        if "image_data" in doc:
-            doc["image_url"] = base64.b64encode(doc["image_data"][0]["image_binary"]).decode("utf-8")
+        if "image_data" in doc and doc["image_data"] and "image_binary" in doc["image_data"]:
+            doc["image_url"] = base64.b64encode(doc["image_data"]["image_binary"]).decode("utf-8")
             del doc["image_data"]
 
     return documents
