@@ -1,6 +1,7 @@
 import base64
 from pymongo.errors import PyMongoError
 
+from app.lib.monomers import process_monomers_with_images
 from pypeptdb.utils.db_connection import get_db
 
 
@@ -137,6 +138,9 @@ def get_monomers_with_image(
     result_cursor = monomers_collection.aggregate(pipeline)
 
     documents = list(result_cursor)
+
+    # Process binary data to make it JSON serializable
+    documents = process_monomers_with_images(documents)
 
     # Convert bytes to a Base64-encoded string
     for doc in documents:
