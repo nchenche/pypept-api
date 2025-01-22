@@ -142,12 +142,6 @@ def get_monomers_with_image(
     # Process binary data to make it JSON serializable
     documents = process_monomers_with_images(documents)
 
-    # Convert bytes to a Base64-encoded string
-    for doc in documents:
-        if "image_data" in doc and doc["image_data"] and "image_binary" in doc["image_data"]:
-            doc["image_url"] = base64.b64encode(doc["image_data"]["image_binary"]).decode("utf-8")
-            del doc["image_data"]
-
     return documents
 
 
