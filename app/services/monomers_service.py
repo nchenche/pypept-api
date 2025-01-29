@@ -70,7 +70,7 @@ def search_monomers(search_text: str, projection: dict=None, limit: int=0, offse
         raise e
 
 
-def get_monomers_with_image(
+def _get_monomers_with_image(
         filters: dict=None,
         projection: dict=None,
         sort_by: str=None,
@@ -80,6 +80,20 @@ def get_monomers_with_image(
 ):
     db = get_db()
     monomers_collection = db.global_monomers
+
+    # Set up properties projection
+    properties_projection = {
+        "_id": 0,
+        "MolLogP": 1,
+        "MolWt": 1,
+        "qed": 1,
+        "RingCount": 1,
+        "NumRotatableBonds": 1,
+        "NumHDonors": 1,
+        "NumHAcceptors": 1,
+        "NumAliphaticCarbocycles": 1
+    }
+
 
     pipeline = []
 
@@ -104,7 +118,181 @@ def get_monomers_with_image(
             "let": { "localId": "$_id" },
             "pipeline": [
                 { "$match": { "$expr": { "$eq": ["$_id", "$$localId"] } } },
-                { "$project": {  "_id": 0 } }  # "MolWt": 1, "qed": 1
+                { "$project": properties_projection}  # Project only the required fields
+            ],
+            "as": "properties"
+        }
+    })
+
+    # Flatten the image_data array to a single object
+    pipeline.append({
+        "$addFields": {
+            "image_data": { "$arrayElemAt": ["$image_data", 0] },
+            "properties": { "$arrayElemAt": ["$properties", 0] }
+        }
+    })
+
+    # Projection stage (fields to include/exclude)
+    if projection:
+        pipeline.append({"$project": projection})
+
+    # Sort stage
+    if sort_by:
+        pipeline.append({"$sort": {sort_by: sort_order}})
+
+    # Skip stage
+    if offset:
+        pipeline.append({"$skip": offset})
+
+    # Limit stage
+    if limit:
+        pipeline.append({"$limit": limit})
+
+    # Calculate metadata
+    pipeline.append({
+        "$facet": {
+            "documents": [
+                { "$skip": offset },
+                { "$limit": limit }
+            ],
+            "metadata": [
+                {"$group": {
+                    "_id": None,
+                    "MolLogP_min": {"$min": "$properties.MolLogP"},
+                    "MolLogP_max": {"$max": "$properties.MolLogP"},
+                    "MolWt_min": {"$min": "$properties.MolWt"},
+                    "MolWt_max": {"$max": "$properties.MolWt"},
+                    "qed_min": {"$min": "$properties.qed"},
+                    "qed_max": {"$max": "$properties.qed"},
+                    "RingCount_min": {"$min": "$properties.RingCount"},
+                    "RingCount_max": {"$max": "$properties.RingCount"},
+                    "NumRotatableBonds_min": {"$min": "$properties.NumRotatableBonds"},
+                    "NumRotatableBonds_max": {"$max": "$properties.NumRotatableBonds"},
+                    "NumHDonors_min": {"$min": "$properties.NumHDonors"},
+                    "NumHDonors_max": {"$max": "$properties.NumHDonors"},
+                    "NumHAcceptors_min": {"$min": "$properties.NumHAcceptors"},
+                    "NumHAcceptors_max": {"$max": "$properties.NumHAcceptors"},
+                    "NumAliphaticCarbocycles_min": {"$min": "$properties.NumAliphaticCarbocycles"},
+                    "NumAliphaticCarbocycles_max": {"$max": "$properties.NumAliphaticCarbocycles"}
+                }}
+            ]
+        }
+    })
+
+    # Run aggregate
+    result_cursor = monomers_collection.aggregate(pipeline)
+    result = list(result_cursor)[0]
+
+    documents = result["documents"]
+    metadata = result["metadata"][0] if result["metadata"] else {}
+
+    # Process binary data to make it JSON serializable
+    documents = process_monomers_with_images(documents)
+
+    return documents, metadata
+
+
+
+def get_monomers_with_image(
+        filters: dict=None,
+        projection: dict=None,
+        sort_by: str=None,
+        sort_order: int=1,
+        limit: int=10,
+        offset: int=0
+):
+    db = get_db()
+    monomers_collection = db.global_monomers
+
+    # Set up properties projection
+    properties_projection = {
+        "_id": 0,
+        "MolLogP": 1,
+        "MolWt": 1,
+        "qed": 1,
+        "RingCount": 1,
+        "NumRotatableBonds": 1,
+        "NumHDonors": 1,
+        "NumHAcceptors": 1,
+        "NumAliphaticCarbocycles": 1
+    }
+
+    # Calculate metadata for all monomers
+    metadata_pipeline = [
+        {"$lookup": {
+            "from": "global_properties",
+            "localField": "_id",
+            "foreignField": "_id",
+            "as": "properties"
+        }},
+        {"$unwind": "$properties"},
+        {"$group": {
+            "_id": None,
+            "MolLogP_min": {"$min": "$properties.MolLogP"},
+            "MolLogP_max": {"$max": "$properties.MolLogP"},
+            "MolWt_min": {"$min": "$properties.MolWt"},
+            "MolWt_max": {"$max": "$properties.MolWt"},
+            "qed_min": {"$min": "$properties.qed"},
+            "qed_max": {"$max": "$properties.qed"},
+            "RingCount_min": {"$min": "$properties.RingCount"},
+            "RingCount_max": {"$max": "$properties.RingCount"},
+            "NumRotatableBonds_min": {"$min": "$properties.NumRotatableBonds"},
+            "NumRotatableBonds_max": {"$max": "$properties.NumRotatableBonds"},
+            "NumHDonors_min": {"$min": "$properties.NumHDonors"},
+            "NumHDonors_max": {"$max": "$properties.NumHDonors"},
+            "NumHAcceptors_min": {"$min": "$properties.NumHAcceptors"},
+            "NumHAcceptors_max": {"$max": "$properties.NumHAcceptors"},
+            "NumAliphaticCarbocycles_min": {"$min": "$properties.NumAliphaticCarbocycles"},
+            "NumAliphaticCarbocycles_max": {"$max": "$properties.NumAliphaticCarbocycles"}
+        }},
+        {"$project": {
+            "MolLogP_min": {"$divide": [{"$floor": {"$multiply": ["$MolLogP_min", 100]}}, 100]},
+            "MolLogP_max": {"$divide": [{"$ceil": {"$multiply": ["$MolLogP_max", 100]}}, 100]},
+            "MolWt_min": {"$divide": [{"$floor": {"$multiply": ["$MolWt_min", 100]}}, 100]},
+            "MolWt_max": {"$divide": [{"$ceil": {"$multiply": ["$MolWt_max", 100]}}, 100]},
+            "qed_min": {"$divide": [{"$floor": {"$multiply": ["$qed_min", 100]}}, 100]},
+            "qed_max": {"$divide": [{"$ceil": {"$multiply": ["$qed_max", 100]}}, 100]},
+            "RingCount_min": {"$divide": [{"$floor": {"$multiply": ["$RingCount_min", 100]}}, 100]},
+            "RingCount_max": {"$divide": [{"$ceil": {"$multiply": ["$RingCount_max", 100]}}, 100]},
+            "NumRotatableBonds_min": {"$divide": [{"$floor": {"$multiply": ["$NumRotatableBonds_min", 100]}}, 100]},
+            "NumRotatableBonds_max": {"$divide": [{"$ceil": {"$multiply": ["$NumRotatableBonds_max", 100]}}, 100]},
+            "NumHDonors_min": {"$divide": [{"$floor": {"$multiply": ["$NumHDonors_min", 100]}}, 100]},
+            "NumHDonors_max": {"$divide": [{"$ceil": {"$multiply": ["$NumHDonors_max", 100]}}, 100]},
+            "NumHAcceptors_min": {"$divide": [{"$floor": {"$multiply": ["$NumHAcceptors_min", 100]}}, 100]},
+            "NumHAcceptors_max": {"$divide": [{"$ceil": {"$multiply": ["$NumHAcceptors_max", 100]}}, 100]},
+            "NumAliphaticCarbocycles_min": {"$divide": [{"$floor": {"$multiply": ["$NumAliphaticCarbocycles_min", 100]}}, 100]},
+            "NumAliphaticCarbocycles_max": {"$divide": [{"$ceil": {"$multiply": ["$NumAliphaticCarbocycles_max", 100]}}, 100]}
+        }}
+    ]
+
+    metadata_result = list(monomers_collection.aggregate(metadata_pipeline))
+    metadata = metadata_result[0] if metadata_result else {}
+
+    # Build the main pipeline for fetching monomers with images
+    pipeline = []
+
+    # Match stage (filters)
+    if filters:
+        pipeline.append({"$match": filters})
+
+    # Lookup for images with projection
+    pipeline.append({
+        "$lookup": {
+            "from": "monomer_images",
+            "localField": "_id",
+            "foreignField": "_id",
+            "as": "image_data"
+        }
+    })
+
+    # Lookup for properties_data with projection
+    pipeline.append({
+        "$lookup": {
+            "from": "global_properties",
+            "let": { "localId": "$_id" },
+            "pipeline": [
+                { "$match": { "$expr": { "$eq": ["$_id", "$$localId"] } } },
+                { "$project": properties_projection }
             ],
             "as": "properties"
         }
@@ -136,13 +324,15 @@ def get_monomers_with_image(
 
     # Run aggregate
     result_cursor = monomers_collection.aggregate(pipeline)
-
     documents = list(result_cursor)
 
     # Process binary data to make it JSON serializable
     documents = process_monomers_with_images(documents)
 
-    return documents
+    return documents, metadata
+
+
+
 
 
 

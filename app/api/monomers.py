@@ -169,7 +169,7 @@ def get_monomers_with_image():
     try:
         filters, projection, limit, offset, sort_by, sort_order, _ = extract_query_parameters(request.args)
 
-        documents = monomers_service.get_monomers_with_image(
+        documents, metadata = monomers_service.get_monomers_with_image(
             filters=filters,
             projection=projection,
             sort_by=sort_by,
@@ -181,6 +181,7 @@ def get_monomers_with_image():
         response = {
             "status": "success",
             "data": documents,
+            "min_max_values": metadata,
             "meta": {
                 "count": len(documents),
                 "limit": limit,
@@ -211,3 +212,5 @@ def get_monomers_with_image():
             "message": f"Unexpected error: {str(e)}",
             "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 500}
         }), 500
+    
+
