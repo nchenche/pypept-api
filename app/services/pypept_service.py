@@ -1,5 +1,4 @@
-from pyPept.sequence import Sequence
-from pyPept.sequence import correct_pdb_atoms, get_monomer_info
+from pyPept.sequence import Sequence, correct_pdb_atoms
 from pyPept.molecule import Molecule
 from pyPept.converter import Converter
 from pyPept.conformer import Conformer
@@ -10,8 +9,11 @@ from pyPept.conformer import SecStructPredictor
 from rdkit import Chem
 from rdkit.Chem import MolToPDBBlock
 from rdkit.Chem.rdchem import Mol
+from rdkit.Chem.Draw import rdMolDraw2D, MolsToGridImage
 
-from app.lib import molecules
+from pymongo.errors import PyMongoError
+
+from app.services.utils import modify_svg
 
 
 def get_pdb_from_mol(mol: Mol):
@@ -110,6 +112,59 @@ def generate_secondary_structure(sequence, sec_struct: str):
     return pdb_string, _
 
 
+def generate_2d_depiction(sequence: str, mode: str="local", width: int=400, height: int=400, svg_structure: str="modified"):
+    try:
+        # Generate the RDKit object
+        sequence = Sequence(sequence)
+        sequence = correct_pdb_atoms(sequence)
+
+        molecule = Molecule(sequence=sequence, depiction=mode)
+        romol = molecule.get_molecule(fmt='ROMol')
+
+        atom_to_residue = {}
+        for atom in romol.GetAtoms():
+            idx = atom.GetIdx()
+            if atom.HasProp("resname"):
+                res = atom.GetProp("resname")
+                atom_to_residue[idx] = res
+
+        import json
+        print(json.dumps(atom_to_residue, indent=2))
+
+
+        # Draw molecule in svg format using rdkit rdMolDraw2D
+        drawer = rdMolDraw2D.MolDraw2DSVG(width, height)
+        drawer_options = drawer.drawOptions()
+        drawer_options.addAtomIndices = False
+        drawer_options.addBondIndices = False
+        drawer_options.comicMode = False
+
+        # Generate the SVG image
+        svg = MolsToGridImage(
+            [romol],
+            useSVG=True,
+            molsPerRow=1,
+            subImgSize=(width, height),
+            drawOptions=drawer_options
+        )
+
+        if svg_structure == "modified":
+            svg = modify_svg(svg_content=svg, atom_to_residue=atom_to_residue)
+
+        # Remove Objects in molecule monomers
+        for monomer in molecule.monomers:
+            monomer.pop('m_romol', None)
+        
+        return svg, molecule
+    except PyMongoError as ce:
+        print(f"ConnectionError: {ce}")
+        raise ce
+    except ValueError as ve:
+        print(f"ValueError: {ve}")
+        raise ve
+    except Exception as e:
+        print(f"Unexpected error: {e}")
+        raise e
 
 
 

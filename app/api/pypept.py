@@ -1,3 +1,4 @@
+import datetime
 from flask import Blueprint, jsonify, request
 
 from app.services import pypept_service
@@ -134,3 +135,68 @@ def generate_secondary_structure():
     }
 
     return jsonify(result)
+
+
+from pymongo.errors import PyMongoError
+
+
+@bp.route('/molecules/depiction/2d', methods=['GET'])
+def generate_peptide_2d_depiction():
+    try:
+        # Extract query parameters 
+        sequence = request.args.get('sequence', None)
+        mode = request.args.get('mode', 'local')
+        mode = mode.lower() if mode in ('local', 'rdkit') else 'local'
+        svg_structure = request.args.get('svg-structure', 'modified')
+        svg_structure = svg_structure.lower() if svg_structure in ('modified', 'original') else 'modified'
+        width = request.args.get('width', 400)
+        height = request.args.get('height', 400)
+
+        if not sequence:
+            return jsonify({"error": "No sequence provided"}), 400
+        
+        # Compute 2d depiction
+        svg, molecule = pypept_service.generate_2d_depiction(
+            sequence=sequence,
+            mode=mode,
+            svg_structure=svg_structure,
+            width=width,
+            height=height
+        )
+        
+        # Build response
+        response = {
+            "status": "success",
+            "data": {'svg': svg, 'monomers': molecule.monomers},
+            "meta": {
+                "timestamp": datetime.datetime.now().isoformat() + "Z"
+            }
+        }
+        return jsonify(response), 200
+    except PyMongoError as ce:
+        return jsonify({
+            "status": "error",
+            "message": f"Database connection error: {str(ce)}",
+            "meta": {
+                "timestamp": datetime.datetime.now().isoformat() + "Z",
+                "error_code": 500
+            }
+        }), 500
+    except ValueError:
+        return jsonify({
+            "status": "error",
+            "message": "Invalid query parameter values.",
+            "meta": {
+                "timestamp": datetime.datetime.now().isoformat() + "Z",
+                "error_code": 400
+            }
+        }), 400
+    except Exception as e:
+        return jsonify({
+            "status": "error",
+            "message": f"An unexpected error occurred: {str(e)}",
+            "meta": {
+                "timestamp": datetime.datetime.now().isoformat() + "Z",
+                "error_code": 500
+            }
+        }), 500

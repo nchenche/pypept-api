@@ -7,6 +7,7 @@ VERSION = "0.0.0"
 requires = [
     "flask==3.0.2",
     "flask-cors==4.0.0",
+    "lxml==5.3.0"
 ]
 
 
