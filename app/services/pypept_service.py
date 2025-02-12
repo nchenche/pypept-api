@@ -112,7 +112,14 @@ def generate_secondary_structure(sequence, sec_struct: str):
     return pdb_string, _
 
 
-def generate_2d_depiction(sequence: str, mode: str="local", width: int=400, height: int=400, svg_structure: str="modified"):
+def generate_2d_depiction(
+        sequence: str,
+        mode: str="local",
+        width: int=400,
+        height: int=400,
+        svg_structure: str="modified",
+        is_atom_indices: bool=False
+    ):
     try:
         # Generate the RDKit object
         sequence = Sequence(sequence)
@@ -135,7 +142,7 @@ def generate_2d_depiction(sequence: str, mode: str="local", width: int=400, heig
         # Draw molecule in svg format using rdkit rdMolDraw2D
         drawer = rdMolDraw2D.MolDraw2DSVG(width, height)
         drawer_options = drawer.drawOptions()
-        drawer_options.addAtomIndices = False
+        drawer_options.addAtomIndices = is_atom_indices
         drawer_options.addBondIndices = False
         drawer_options.comicMode = False
 

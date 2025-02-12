@@ -151,6 +151,8 @@ def generate_peptide_2d_depiction():
         svg_structure = svg_structure.lower() if svg_structure in ('modified', 'original') else 'modified'
         width = request.args.get('width', 400)
         height = request.args.get('height', 400)
+        is_atom_indices = request.args.get('show-atom-indices', 'false')
+        is_atom_indices = is_atom_indices.lower() == 'true'
 
         if not sequence:
             return jsonify({"error": "No sequence provided"}), 400
@@ -161,7 +163,8 @@ def generate_peptide_2d_depiction():
             mode=mode,
             svg_structure=svg_structure,
             width=width,
-            height=height
+            height=height,
+            is_atom_indices=is_atom_indices
         )
         
         # Build response
