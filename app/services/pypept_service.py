@@ -128,6 +128,7 @@ def generate_2d_depiction(
         molecule = Molecule(sequence=sequence, depiction=mode)
         romol = molecule.get_molecule(fmt='ROMol')
 
+        # Mapping of atom indices to residue names
         atom_to_residue = {}
         for atom in romol.GetAtoms():
             idx = atom.GetIdx()
@@ -138,6 +139,13 @@ def generate_2d_depiction(
         import json
         print(json.dumps(atom_to_residue, indent=2))
 
+        # Set a list of attachment atom indices with free R-groups
+        all_attachment_atom_indices = {
+            monomer['m_attachmentPointIdx'][i] + monomer['offset'] + (2 if i == 1 else 0):i
+            for monomer in molecule.monomers
+            for i, rgroup in enumerate(monomer['m_Rgroups'])
+            if rgroup is not None
+        }
 
         # Draw molecule in svg format using rdkit rdMolDraw2D
         drawer = rdMolDraw2D.MolDraw2DSVG(width, height)
@@ -156,7 +164,11 @@ def generate_2d_depiction(
         )
 
         if svg_structure == "modified":
-            svg = modify_svg(svg_content=svg, atom_to_residue=atom_to_residue)
+            svg = modify_svg(
+                svg_content=svg,
+                atom_to_residue=atom_to_residue,
+                all_attachment_atom_indices=all_attachment_atom_indices
+            )
 
         # Remove Objects in molecule monomers
         for monomer in molecule.monomers:
@@ -172,11 +184,6 @@ def generate_2d_depiction(
     except Exception as e:
         print(f"Unexpected error: {e}")
         raise e
-
-
-
-
-
 
 
 if __name__ == "__main__":

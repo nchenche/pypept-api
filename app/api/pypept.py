@@ -185,10 +185,10 @@ def generate_peptide_2d_depiction():
                 "error_code": 500
             }
         }), 500
-    except ValueError:
+    except ValueError as e:
         return jsonify({
             "status": "error",
-            "message": "Invalid query parameter values.",
+            "message": f"Invalid query parameter values: {str(e)} ",
             "meta": {
                 "timestamp": datetime.datetime.now().isoformat() + "Z",
                 "error_code": 400
