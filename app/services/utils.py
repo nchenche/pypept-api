@@ -70,16 +70,15 @@ def modify_svg(svg_content: str, atom_to_residue: dict, all_attachment_atom_indi
         for child in list(group):
             if child.tag.endswith("path"):
                 c = child.get("class") or ""
-                print(f'child class: {c}')
                 # Consider only paths that have "r-group" and "atom-" but not "bond-"
                 if "r-group" in c and "atom-" in c and "bond-" not in c:
-                    atom_groups.setdefault(c, []).append(child)
+                    indices = c.split()[-1]
+                    new_class = c.replace(f"{indices}", f"indices_{indices}")
+                    print(new_class)
+
+                    atom_groups.setdefault(new_class, []).append(child)
                     group.remove(child)
-                    # m = re.search(r'(atom-\d+)', c)
-                    # if m:
-                    #     atom_class = m.group(1)
-                    #     atom_groups.setdefault(atom_class, []).append(child)
-                    #     group.remove(child)
+
         # For each unique atom class, create a subgroup.
         for atom_class, children in atom_groups.items():
             subgroup = etree.Element("g")
