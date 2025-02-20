@@ -129,17 +129,20 @@ def generate_2d_depiction(
         romol = molecule.get_molecule(fmt='ROMol')
 
         # Mapping of atom indices to residue names
-        atom_to_residue = {}
+        residue_from_atom = {}
         for atom in romol.GetAtoms():
             idx = atom.GetIdx()
             if atom.HasProp("resname"):
                 res = atom.GetProp("resname")
-                atom_to_residue[idx] = res
+                residue_from_atom[idx] = res
 
         import json
-        print(json.dumps(atom_to_residue, indent=2))
+        # print(json.dumps(residue_from_atom, indent=2))
+        print(json.dumps(molecule.bonds, indent=2))
 
-        # Set a list of attachment atom indices with free R-groups
+        # Map of original attachment point atom indices to their new indices 
+        # 2 is added to the offset for the second attachment point (R2 -> Cter) 
+        # because its index refers to C (from COOH) and we want to point to the O (from OH) instead
         all_attachment_atom_indices = {
             monomer['m_attachmentPointIdx'][i] + monomer['offset'] + (2 if i == 1 else 0):i
             for monomer in molecule.monomers
@@ -166,8 +169,9 @@ def generate_2d_depiction(
         if svg_structure == "modified":
             svg = modify_svg(
                 svg_content=svg,
-                atom_to_residue=atom_to_residue,
-                all_attachment_atom_indices=all_attachment_atom_indices
+                residue_from_atom=residue_from_atom,
+                all_attachment_atom_indices=all_attachment_atom_indices,
+                bounds_data=molecule.bonds
             )
 
         # Remove Objects in molecule monomers

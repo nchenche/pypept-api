@@ -166,6 +166,8 @@ def generate_peptide_2d_depiction():
             height=height,
             is_atom_indices=is_atom_indices
         )
+
+        # print(svg)
         
         # Build response
         response = {
