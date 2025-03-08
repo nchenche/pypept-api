@@ -214,3 +214,10 @@ def get_monomers_with_image():
         }), 500
     
 
+@bp.route('/monomers/add', methods=['POST'])
+def add_monomers():
+    # Decode the binary data to a string
+    data = request.get_data(as_text=True) or ''
+    print(data)
+
+    return jsonify(data), 200
