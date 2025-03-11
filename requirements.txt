@@ -1,3 +1,4 @@
--e git+https://gitlab.rpbs.univ-paris-diderot.fr/rpbs/pypept-db.git#egg=pypeptdb
+#-e git+https://gitlab.rpbs.univ-paris-diderot.fr/rpbs/pypept-db.git#egg=pypeptdb
+-e git+https://gitlab.rpbs.univ-paris-diderot.fr/rpbs/pypept-db.git@fix/restructure-project#egg=pypeptdb
 
 
