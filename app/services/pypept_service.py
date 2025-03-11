@@ -1,8 +1,8 @@
-from pyPept.sequence import Sequence, correct_pdb_atoms
-from pyPept.molecule import Molecule
-from pyPept.converter import Converter
-from pyPept.conformer import Conformer
-from pyPept.conformer import SecStructPredictor
+from pypeptdb.core.sequence import Sequence, correct_pdb_atoms
+from pypeptdb.core.molecule import Molecule
+from pypeptdb.core.converter import Converter
+from pypeptdb.core.conformer import Conformer
+from pypeptdb.core.conformer import SecStructPredictor
 
 
 # RDKit modules

@@ -4,8 +4,8 @@ from typing import Dict
 from rdkit import Chem
 from rdkit.Chem import rdMolDescriptors, Descriptors
 
-from pyPept.sequence import correct_pdb_atoms, get_monomer_info, Sequence, SequenceConstants
-from pyPept.molecule import Molecule
+from pypeptdb.core.sequence import correct_pdb_atoms, get_monomer_info, Sequence, SequenceConstants
+from pypeptdb.core.molecule import Molecule
 
 
 def get_full_smiles(abbr: str) -> str:

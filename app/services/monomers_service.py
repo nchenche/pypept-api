@@ -2,7 +2,7 @@ import base64
 from pymongo.errors import PyMongoError
 
 from app.lib.monomers import process_monomers_with_images
-from pypeptdb.utils.db_connection import get_db
+from pypeptdb.database.utils.db_connection import get_db
 
 
 def list_monomers(filters: dict=None, projection: dict=None, sort_by: str=None, sort_order: int=1, limit: int=10, offset: int=0):

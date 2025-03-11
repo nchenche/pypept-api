@@ -2,13 +2,13 @@ from importlib.resources import files
 from pathlib import Path
 
 from app.data.generating.utils import get_full_smiles, get_descriptors, get_isotope_index, draw_from_smiles, set_rgroup_labels
-from pyPept.sequence import get_monomer_info, SequenceConstants
+from pypeptdb.core.sequence import get_monomer_info, SequenceConstants
 from rdkit import Chem
 
 import pandas as pd
 
 
-from pyPept.interfaces import map_monomers
+from pypeptdb.core.interfaces import map_monomers
 
 
 def draw_2d_molecule(mol: Chem.Mol, outpath: str|Path, basename: str):
