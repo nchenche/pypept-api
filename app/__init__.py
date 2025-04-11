@@ -1,5 +1,5 @@
 from pathlib import Path
-from flask import Flask, render_template, send_from_directory
+from flask import Flask, render_template, send_from_directory, abort
 from flask_cors import CORS
 
 from app.config import config_by_name, STATIC_PATH
@@ -34,5 +34,22 @@ def create_app(config_name):
             
         return send_from_directory(directory, filename, as_attachment=False)
   
+
+    @app.route('/download/<path:filename>', methods=['GET'])
+    def download_structure(filename):
+        upload_dir = app.config['UPLOAD_FOLDER']
+
+        # Security check: prevent directory traversal
+        if ".." in filename or filename.startswith("/"):
+            logger.error(f"Invalid filename: {filename}")
+            abort(400, description="Invalid filename.")
+
+        full_path = Path(upload_dir) / filename
+
+        if not full_path.exists():
+            logger.error(f"File not found: {full_path}")
+            abort(404, description="File not found.")
+
+        return send_from_directory(upload_dir, filename, as_attachment=True)
 
     return app 

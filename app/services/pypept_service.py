@@ -1,7 +1,7 @@
 from pypeptdb.core.sequence import Sequence, correct_pdb_atoms
 from pypeptdb.core.molecule import Molecule
 from pypeptdb.core.converter import Converter
-from pypeptdb.core.conformer import Conformer
+from pypeptdb.core.conformer import Conformer, ConformerConstants
 from pypeptdb.core.conformer import SecStructPredictor
 
 
@@ -14,6 +14,9 @@ from rdkit.Chem.Draw import rdMolDraw2D, MolsToGridImage
 from pymongo.errors import PyMongoError
 
 from app.services.utils import modify_svg
+
+from pypeptdb.log import get_logger
+logger = get_logger(__name__)
 
 
 def get_pdb_from_mol(mol: Mol):
@@ -188,6 +191,65 @@ def generate_2d_depiction(
     except Exception as e:
         print(f"Unexpected error: {e}")
         raise e
+
+
+def generate_pdb(biln_sequence: str, without_ss: bool = True, secstruct: str = None, outname: str = None):
+    """
+    Generates a 3D structure for the given sequence and optionally saves it to a PDB file.
+
+    :param biln_sequence: Peptide sequence in BILN format
+    :param without_ss: If True, skips secondary structure prediction
+    :param secstruct: Optional user-provided secondary structure
+    :param outname: Base path (without extension) for output PDB file
+    :return: RDKit ROMol object
+    """
+    if not biln_sequence:
+        raise ValueError("Empty BILN sequence received")
+
+    logger.info("Initializing sequence object and correcting atom names")
+    seq = Sequence(biln_sequence)
+    seq = correct_pdb_atoms(seq)
+
+    logger.info("Generating RDKit ROMol")
+    molecule = Molecule(seq, depiction='local')
+    romol = molecule.get_molecule(fmt='ROMol')
+
+    ss_input = None
+    if not without_ss:
+        logger.info("Secondary structure prediction enabled")
+        fasta = Conformer.get_peptide(biln_sequence)
+
+        if secstruct:
+            logger.info("Validating user-provided secondary structure")
+            invalid = [v for v in secstruct if v not in ConformerConstants.expected_ss_symbols]
+            if invalid:
+                raise ValueError(
+                    f"Invalid secondary structure symbols: {', '.join(invalid)}. "
+                    f"Expected: {', '.join(ConformerConstants.expected_ss_symbols)}"
+                )
+            if len(secstruct) != len(fasta):
+                raise ValueError(
+                    f"Secondary structure length ({len(secstruct)}) does not match peptide length ({len(fasta)})."
+                )
+            ss_input = secstruct
+        else:
+            logger.info("Predicting secondary structure from sequence")
+            ss_input = SecStructPredictor.predict_active_ss(fasta)
+    else:
+        logger.info("Skipping secondary structure prediction")
+
+    romol = Conformer.generate_conformer(
+        romol, ss_value=ss_input, generate_pdb=True, output_name=outname
+    )
+
+    pdb_string = MolToPDBBlock(romol)
+
+    romol_no_hydrogens = Chem.RemoveHs(romol)
+    smiles = Chem.MolToSmiles(romol_no_hydrogens, canonical=True, isomericSmiles=True)
+    sdf_string = Chem.MolToMolBlock(romol_no_hydrogens, includeStereo=True)
+
+    return pdb_string, smiles, sdf_string
+
 
 
 if __name__ == "__main__":

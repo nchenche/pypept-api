@@ -1,7 +1,14 @@
 import datetime
+from pathlib import Path
 from flask import Blueprint, jsonify, request
+from datetime import datetime
+import uuid
 
+from app.config import Config
 from app.services import pypept_service
+
+from pypeptdb.log import get_logger
+logger = get_logger(__name__)
 
 
 bp = Blueprint('pypept', __name__)
@@ -111,7 +118,7 @@ def predict_secondary_structure():
 def generate_secondary_structure():
     # Assuming the sequence is sent in the JSON body of the request
     data = request.get_json()
-    print(data)
+    # print(data)
     sequence = data.get('sequence', None)
     seq_structure = data.get("ss_value", None)
     
@@ -174,7 +181,7 @@ def generate_peptide_2d_depiction():
             "status": "success",
             "data": {'svg': svg, 'monomers': molecule.monomers},
             "meta": {
-                "timestamp": datetime.datetime.now().isoformat() + "Z"
+                "timestamp": datetime.now().isoformat() + "Z"
             }
         }
         return jsonify(response), 200
@@ -183,7 +190,7 @@ def generate_peptide_2d_depiction():
             "status": "error",
             "message": f"Database connection error: {str(ce)}",
             "meta": {
-                "timestamp": datetime.datetime.now().isoformat() + "Z",
+                "timestamp": datetime.now().isoformat() + "Z",
                 "error_code": 500
             }
         }), 500
@@ -192,7 +199,7 @@ def generate_peptide_2d_depiction():
             "status": "error",
             "message": f"Invalid query parameter values: {str(e)} ",
             "meta": {
-                "timestamp": datetime.datetime.now().isoformat() + "Z",
+                "timestamp": datetime.now().isoformat() + "Z",
                 "error_code": 400
             }
         }), 400
@@ -201,7 +208,70 @@ def generate_peptide_2d_depiction():
             "status": "error",
             "message": f"An unexpected error occurred: {str(e)}",
             "meta": {
-                "timestamp": datetime.datetime.now().isoformat() + "Z",
+                "timestamp": datetime.now().isoformat() + "Z",
                 "error_code": 500
             }
         }), 500
+
+
+@bp.route('/molecules/generate_3d', methods=['POST'])
+def generate_3d():
+    try:
+        data = request.get_json()
+        sequence = data.get('sequence')
+        secstruct = data.get('secstruct', None)
+
+        query_params = request.args
+        # Extract query parameters
+        without_ss = query_params.get('without_ss', 'true')
+        without_ss = without_ss.lower() == 'true'
+
+        if not sequence:
+            return _error_response("No sequence provided", 400)
+
+        # Generate output path
+        basename = f"struct_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
+        output_path = Path(Config.UPLOAD_FOLDER) / f"{basename}.pdb"
+
+        logger.info(f"Generating 3D structure for sequence: {sequence}")
+        pdb_string, smiles, sdf_string = pypept_service.generate_pdb(
+            biln_sequence=sequence,
+            without_ss=without_ss,
+            secstruct=secstruct,
+            outname=str(output_path.with_suffix('').absolute())  # strip .pdb for function
+        )
+
+        response = {
+            "status": "success",
+            "data": {
+                "pdb_string": pdb_string,
+                "smiles": smiles,
+                "sdf_string": sdf_string,
+                "sequence": sequence,
+                "download_url": f"/download/{output_path.name}",
+            },
+            "meta": {
+                "timestamp": datetime.now().isoformat() + "Z",
+                "inputs": data,
+                "query_params": query_params.to_dict(),
+            }
+        }
+        return jsonify(response), 200
+
+    except ValueError as ve:
+        return _error_response(str(ve), 400)
+
+    except Exception as e:
+        logger.exception("Unhandled exception during 3D generation")
+        return _error_response(f"An unexpected error occurred: {str(e)}", 500)
+
+
+def _error_response(message, status_code):
+    return jsonify({
+        "status": "error",
+        "message": message,
+        "meta": {
+            "timestamp": datetime.now().isoformat() + "Z",
+            "error_code": status_code
+        }
+    }), status_code
