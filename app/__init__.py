@@ -4,6 +4,9 @@ from flask_cors import CORS
 
 from app.config import config_by_name, STATIC_PATH
 
+from pypeptdb.log import get_logger
+logger = get_logger(__name__)
+
 
 def create_app(config_name):
     app = Flask(__name__, instance_relative_config=True, static_folder=STATIC_PATH)

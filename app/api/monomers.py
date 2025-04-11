@@ -5,6 +5,7 @@ from pymongo.errors import PyMongoError
 from app.lib.monomers import extract_query_parameters
 from app.services import monomers_service
 
+from pypeptdb.database.ingestion.crud import add_monomer_to_pypeptdb
 
 bp = Blueprint('monomers', __name__)
 
@@ -217,7 +218,25 @@ def get_monomers_with_image():
 @bp.route('/monomers/add', methods=['POST'])
 def add_monomers():
     # Decode the binary data to a string
-    data = request.get_data(as_text=True) or ''
-    print(data)
+    sdf_data = request.get_data(as_text=True) or ''
+    print(sdf_data)
 
-    return jsonify(data), 200
+    try:
+        # Ingest the SDF data
+        add_monomer_to_pypeptdb(sdf_content=sdf_data)
+        return jsonify({
+            "status": "success",
+            "message": "Monomer successfully added to the database.",
+            "meta": {
+                "timestamp": datetime.datetime.now().isoformat() + "Z"
+            }
+        }), 200
+    except Exception as e:
+        return jsonify({
+            "status": "error",
+            "message": f"Error during ingestion: {str(e)}",
+            "meta": {
+                "timestamp": datetime.datetime.now().isoformat() + "Z",
+                "error_code": 500
+            }
+        }), 500    
