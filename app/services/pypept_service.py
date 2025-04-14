@@ -214,6 +214,9 @@ def generate_pdb(biln_sequence: str, without_ss: bool = True, secstruct: str = N
     molecule = Molecule(seq, depiction='local')
     romol = molecule.get_molecule(fmt='ROMol')
 
+    # Get the SMILES string from the RDKit ROMol object
+    smiles = Chem.MolToSmiles(romol, canonical=True, isomericSmiles=True)
+
     ss_input = None
     if not without_ss:
         logger.info("Secondary structure prediction enabled")
@@ -245,7 +248,7 @@ def generate_pdb(biln_sequence: str, without_ss: bool = True, secstruct: str = N
     pdb_string = MolToPDBBlock(romol)
 
     romol_no_hydrogens = Chem.RemoveHs(romol)
-    smiles = Chem.MolToSmiles(romol_no_hydrogens, canonical=True, isomericSmiles=True)
+    # smiles = Chem.MolToSmiles(romol_no_hydrogens, canonical=True, isomericSmiles=True)
     sdf_string = Chem.MolToMolBlock(romol_no_hydrogens, includeStereo=True)
 
     return pdb_string, smiles, sdf_string
