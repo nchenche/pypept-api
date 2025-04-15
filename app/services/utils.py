@@ -1,6 +1,8 @@
 import io
 from lxml import etree
+from pathlib import Path
 import re
+import zipfile
 
 
 def modify_svg(
@@ -178,3 +180,35 @@ def modify_svg(
 # </g><g class="r-group atom-11 r-group indices_C-1_1"><path class="atom-11 r-group C-1_1" d="M 337.1 198.1 Q 337.1 19 " fill="#FF0000"/>
 # <path class="atom-11 r-group C-1_1" d="M 361.9 186.6 L 365.0 186.6 9.7 L 361.9 186.6 " fill="#FF0000"/>
 # </g></g></svg>
+
+
+
+
+def create_zip_bundle(pdb_path: Path, sdf_path: Path, smiles_path: Path, zip_output_path: Path, pdf_path: Path = None):
+    """
+    Creates a ZIP archive containing specified files if they exist.
+
+    Args:
+        pdb_path (Path): Path to the PDB file to include in the ZIP archive.
+        sdf_path (Path): Path to the SDF file to include in the ZIP archive.
+        smiles_path (Path): Path to the SMILES file to include in the ZIP archive.
+        zip_output_path (Path): Path where the resulting ZIP archive will be saved.
+        pdf_path (Path, optional): Path to the PDF file to include in the ZIP archive. Defaults to None.
+
+    Notes:
+        - Only files that exist at the specified paths will be added to the ZIP archive.
+        - The `arcname` parameter is used to store files in the archive with their base names.
+    """
+    try:
+        with zipfile.ZipFile(zip_output_path, mode='w') as zipf:
+            if pdb_path.exists():
+                zipf.write(pdb_path, arcname=pdb_path.name)
+            if sdf_path.exists():
+                zipf.write(sdf_path, arcname=sdf_path.name)
+            if smiles_path.exists():
+                zipf.write(smiles_path, arcname=smiles_path.name)
+            if pdf_path and pdf_path.exists():
+                zipf.write(pdf_path, arcname=pdf_path.name)
+    except Exception as e:
+        print(f"Error zipping files: {e}")
+        raise

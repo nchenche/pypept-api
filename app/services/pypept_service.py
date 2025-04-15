@@ -140,8 +140,8 @@ def generate_2d_depiction(
                 residue_from_atom[idx] = res
 
         import json
-        # print(json.dumps(residue_from_atom, indent=2))
-        print(json.dumps(molecule.bonds, indent=2))
+        print(json.dumps(residue_from_atom, indent=2))
+        # print(json.dumps(molecule.bonds, indent=2))
 
         # Map of original attachment point atom indices to their new indices 
         # 2 is added to the offset for the second attachment point (R2 -> Cter) 
@@ -241,6 +241,7 @@ def generate_pdb(biln_sequence: str, without_ss: bool = True, secstruct: str = N
     else:
         logger.info("Skipping secondary structure prediction")
 
+    # Generate the conformer; this will also generate a PDB file named with `output_name`
     romol = Conformer.generate_conformer(
         romol, ss_value=ss_input, generate_pdb=True, output_name=outname
     )
@@ -250,6 +251,14 @@ def generate_pdb(biln_sequence: str, without_ss: bool = True, secstruct: str = N
     romol_no_hydrogens = Chem.RemoveHs(romol)
     # smiles = Chem.MolToSmiles(romol_no_hydrogens, canonical=True, isomericSmiles=True)
     sdf_string = Chem.MolToMolBlock(romol_no_hydrogens, includeStereo=True)
+
+    # Write SMILES string
+    with open(f"{outname}.smi", "w") as smi_out:
+        smi_out.write(smiles.strip() + '\n')
+
+    # Write SDF string
+    with open(f"{outname}.sdf", "w") as sdf_out:
+        sdf_out.write(sdf_string.strip() + '\n')
 
     return pdb_string, smiles, sdf_string
 

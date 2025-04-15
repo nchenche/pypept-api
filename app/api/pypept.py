@@ -5,7 +5,7 @@ from datetime import datetime
 import uuid
 
 from app.config import Config
-from app.services import pypept_service
+from app.services import pypept_service, utils
 
 from pypeptdb.log import get_logger
 logger = get_logger(__name__)
@@ -230,25 +230,46 @@ def generate_3d():
             return _error_response("No sequence provided", 400)
 
         # Generate output path
-        basename = f"struct_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
-        output_path = Path(Config.UPLOAD_FOLDER) / f"{basename}.pdb"
+        basename = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
+        basename = 'tmp_structure'
+        output_path = Config.UPLOAD_FOLDER / f"{basename}"
+        pdb_path = output_path.with_suffix('.pdb')
+        sdf_path = output_path.with_suffix('.sdf')
+        smiles_path = output_path.with_suffix('.smi')
+        zip_output_path = Config.EXPORT_FOLDER / f"bundle_{basename}.zip"
+        pdf_path = None
+        
 
+        print(f"Output paths: {pdb_path}, {sdf_path}, {smiles_path}, {zip_output_path}")
+
+        # Generate and write the PDB file, SMILES, and SDF strings
         logger.info(f"Generating 3D structure for sequence: {sequence}")
         pdb_string, smiles, sdf_string = pypept_service.generate_pdb(
             biln_sequence=sequence,
             without_ss=without_ss,
             secstruct=secstruct,
-            outname=str(output_path.with_suffix('').absolute())  # strip .pdb for function
+            outname=str(output_path.absolute())  
+        )
+
+        # Generate an archive for the output files
+        utils.create_zip_bundle(
+            pdb_path=pdb_path,
+            sdf_path=sdf_path,
+            smiles_path=smiles_path,
+            zip_output_path=zip_output_path,
+            pdf_path=None  # or set if you generate it later
         )
 
         response = {
             "status": "success",
             "data": {
-                "pdb_string": pdb_string,
+                "pdb": pdb_string,
                 "smiles": smiles,
-                "sdf_string": sdf_string,
-                "sequence": sequence,
-                "download_url": f"/download/{output_path.name}",
+                "sdf": sdf_string,
+                "biln": sequence,
+                "pdb_download_url": f"/download/uploads/{pdb_path.name}",
+                "zip_download_url": f"/download/exports/{zip_output_path.name}",
+                "pdf_download_url": f"/download/uploads/{pdf_path.name}" if pdf_path else None
             },
             "meta": {
                 "timestamp": datetime.now().isoformat() + "Z",
