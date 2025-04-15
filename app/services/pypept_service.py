@@ -140,7 +140,7 @@ def generate_2d_depiction(
                 residue_from_atom[idx] = res
 
         import json
-        print(json.dumps(residue_from_atom, indent=2))
+        # print(json.dumps(residue_from_atom, indent=2))
         # print(json.dumps(molecule.bonds, indent=2))
 
         # Map of original attachment point atom indices to their new indices 

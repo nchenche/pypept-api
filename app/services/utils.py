@@ -37,37 +37,41 @@ def modify_svg(
         if not class_attr:
             continue
 
-        atoms_found = atom_regex.findall(class_attr)
-        if not atoms_found:
+        # Get all atom indices in the class string
+        atoms_found = re.findall(r'atom-(\d+)', class_attr)
+        atom_indices = [int(idx) for idx in atoms_found]
+
+        # Skip paths without atoms
+        if not atom_indices:
             continue
 
+        # If any atom is in attachment set, add r-group classes
+        if any(idx in all_attachment_atom_indices for idx in atom_indices):
+            for idx in atom_indices:
+                if idx in all_attachment_atom_indices:
+                    parent_residue = residue_from_atom.get(idx, "unknown")
+                    rgroup_idx = all_attachment_atom_indices[idx]
+                    # Avoid duplicating class names
+                    extra_class = f"r-group {parent_residue}_{rgroup_idx}"
+                    if extra_class not in class_attr:
+                        class_attr += f" r-group {parent_residue}_{rgroup_idx}"
+            path.set("class", class_attr)
 
-        # If any atom index in this path is in all_attachment_atom_indices, append "r-group"
-        if any(int(idx) in all_attachment_atom_indices.keys() for idx in atoms_found):
-            if "r-group" not in class_attr:
-                atom_idx = atoms_found[0]
-                parent_residue = residue_from_atom.get(int(atom_idx), "unknown")
-                rgroup_idx = all_attachment_atom_indices.get(int(atom_idx), "unknown")
-                class_attr += f" r-group {parent_residue}_{rgroup_idx}"
-                path.set("class", class_attr)
-
-        # Determine the residue by mapping each atom index via residue_from_atom.
-        residues = { residue_from_atom.get(int(atom_idx), "unknown") for atom_idx in atoms_found }
-        
-        # Only group if all atom indices in the path belong to the same residue.
+        # Check if all atoms in the path belong to the same residue
+        residues = {residue_from_atom.get(idx, "unknown") for idx in atom_indices}
         if len(residues) == 1:
             residue = residues.pop()
             if residue not in residue_groups:
                 g = etree.Element("g")
                 g.set("class", f"residue-{residue}")
                 residue_groups[residue] = g
-                # Append the new residue group to the root.
                 root.append(g)
             parent = path.getparent()
-            parent.remove(path)
+            if parent is not None:
+                parent.remove(path)
             residue_groups[residue].append(path)
         else:
-            # For bonds connecting different residues, leave them ungrouped.
+            # Leave bond if it connects atoms from different residues
             continue
 
 

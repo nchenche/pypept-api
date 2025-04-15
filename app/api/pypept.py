@@ -240,8 +240,6 @@ def generate_3d():
         pdf_path = None
         
 
-        print(f"Output paths: {pdb_path}, {sdf_path}, {smiles_path}, {zip_output_path}")
-
         # Generate and write the PDB file, SMILES, and SDF strings
         logger.info(f"Generating 3D structure for sequence: {sequence}")
         pdb_string, smiles, sdf_string = pypept_service.generate_pdb(
