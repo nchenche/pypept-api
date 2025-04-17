@@ -30,6 +30,7 @@ def generate_svg():
     is_atom_indices = request.args.get('add_atom_indices', 'false').lower() == 'true'
     is_annotate_dummy_atoms = request.args.get('is_annotate_dummy_atoms', 'false').lower() == 'true'
     is_add_h = request.args.get("is_add_h", 'true').lower() == 'true'
+    is_remove_h = request.args.get("is_remove_h", 'false').lower() == 'true'
     metadata = {}
     
     # Access JSON data if available
@@ -52,6 +53,9 @@ def generate_svg():
 
     if is_add_h:
         mols = [Chem.AddHs(x, explicitOnly=is_explicit_only) for x in mols]
+
+    if is_remove_h:
+        mols = [Chem.RemoveHs(x) for x in mols]
 
     if is_annotate_dummy_atoms:
         modified_mols = [annotate_dummy_atoms(x) for x in smiles]
@@ -139,7 +143,7 @@ def generate_molblock():
     molblock = get_molblock(smiles=smiles, data=form_data)
 
     response = {'data': molblock}
-    print(json.dumps(response, indent=2))
+    # print(json.dumps(response, indent=2))
 
     return jsonify(response), 200
 

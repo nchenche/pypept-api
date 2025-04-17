@@ -5,6 +5,10 @@ import re
 import zipfile
 
 
+from pypeptdb.log import get_logger
+logger = get_logger(__name__)
+
+
 def modify_svg(
         svg_content: str,
         residue_from_atom: dict,
@@ -87,7 +91,7 @@ def modify_svg(
                 if "r-group" in c and "atom-" in c and "bond-" not in c:
                     indices = c.split()[-1]
                     new_class = c.replace(f"{indices}", f"indices_{indices}")
-                    print(new_class)
+                    logger.info(new_class)
 
                     atom_groups.setdefault(new_class, []).append(child)
                     group.remove(child)
@@ -214,5 +218,5 @@ def create_zip_bundle(pdb_path: Path, sdf_path: Path, smiles_path: Path, zip_out
             if pdf_path and pdf_path.exists():
                 zipf.write(pdf_path, arcname=pdf_path.name)
     except Exception as e:
-        print(f"Error zipping files: {e}")
+        logger.error(f"Error zipping files: {e}")
         raise

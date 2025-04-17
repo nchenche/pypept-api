@@ -179,6 +179,44 @@ def generate_group_matrices(mol: Chem.Mol, groups: List[Tuple], mapping: Dict) -
     return r_group_idx, attachment_idx, leaving_group_idx
 
 
+def format_m_rgp_from_index_list(r_group_idx):
+    """
+    Generate a properly spaced M  RGP line from a list of atom indices.
+
+    Args:
+        r_group_idx (list of int or None): Each position corresponds to an R-group label (1-based).
+                                           Value is the atom index (0-based), or None if not present.
+
+                                           Examples:
+                                           [6, 8, 7, None] -> atom indices 5, 7, 6
+                                           [10, 9, None, None] -> atom indices 9, 8
+                                           [6, 7, None, None] -> atom indices 5, 6
+
+    Returns:
+        str: Properly formatted M  RGP line.
+
+    Example:
+        >>> format_m_rgp_from_index_list([6, 8, 11, None])
+        'M  RGP  3   7   1   9   2  12   3'
+
+    """
+    # Prepare (atom_idx, rgroup_num) pairs with 1-based indices
+    rgroup_pairs = [
+        (atom_idx + 1, i + 1)
+        for i, atom_idx in enumerate(r_group_idx)
+        if atom_idx is not None
+    ]
+
+    count = len(rgroup_pairs)
+    # Header: fixed-width prefix + right-aligned count in 3 spaces
+    header = f"M  RGP{count:>3}"
+
+    # Body: each atom/rgroup pair in two 5-character right-aligned fields
+    body = ''.join(f"{atom:>4}{rnum:>4}" for atom, rnum in rgroup_pairs)
+
+    return header + body
+
+
 def set_molblock(
         mol: Chem.Mol,
         leaving_groups: List[Tuple],
@@ -187,14 +225,11 @@ def set_molblock(
         leaving_idx: List,
         group_idx: List,
         attachment_idx: List
-    ) -> str:
-    
-    # Add the R-group labels to the molecule's property dictionary
-    # This is necessary for the 'M  RGP' line in the MOL block
-    rgp_list = []
-    for idx, label, _ in leaving_groups:
-        rgp_list.append(f"{mapping[idx] + 1}   {attachment_idx[label - 1]+1}")  # Atom indices in MOL files are one-based
-    rgp_line = f"M  RGP {len(leaving_groups)}   " + "   ".join(rgp_list)
+    ) -> str:    
+
+    # rgp_line = format_m_rgp(rgroup_pairs)
+    rgp_line = format_m_rgp_from_index_list(group_idx)
+
 
     # Add additional molecular properties
     mol.SetProp('m_name', data.get('name', ''))
@@ -244,3 +279,26 @@ def set_molblock(
     return mol_block
 
 
+if __name__ == "__main__":
+
+    r_group_idx = [6, 8, 11, None]
+    r_group_idx = [10, 9, None, None]
+    r_group_idx = [6, 7, None, None]
+
+
+    rgroup_pairs = [
+        (atom_idx + 1, i + 1)
+        for i, atom_idx in enumerate(r_group_idx)
+        if atom_idx is not None
+    ]
+
+    count = len(rgroup_pairs)
+    # Header: fixed-width prefix + right-aligned count in 3 spaces
+    header = f"M  RGP{count:>3}"
+
+    # Body: each atom/rgroup pair in two 5-character right-aligned fields
+    body = ''.join(f"{atom:>4}{rnum:>4}" for atom, rnum in rgroup_pairs)
+
+
+    # Print the formatted line
+    print(header + body)

@@ -25,8 +25,8 @@ def get_pdb_from_mol(mol: Mol):
         pdb_string = MolToPDBBlock(mol)
     except Exception as e:
         error = e
-        print("Error in converting molecule to PDB string...")
-        print("Error description: {}".format(e))
+        logger.error("Error in converting molecule to PDB string...")
+        logger.error("Error description: {}".format(e))
     return pdb_string, error
 
 
@@ -37,14 +37,14 @@ def format_to(sequence: str, format_dest: str):
         try:
             result = Converter(helm=sequence).get_biln()
         except Exception as error:
-            print("Error in converting helm to biln...")
-            print("Error description: {}".format(error))
+            logger.error("Error in converting helm to biln...")
+            logger.error("Error description: {}".format(error))
     elif format_dest == "helm":
         try:
             result = Converter(biln=sequence).get_helm()
         except Exception as error:
-            print("Error in converting biln to helm...")
-            print("Error description: {}".format(error))
+            logger.error("Error in converting biln to helm...")
+            logger.error("Error description: {}".format(error))
     elif format_dest == "smiles":
         try:
             seq = Sequence(sequence)            
@@ -56,8 +56,8 @@ def format_to(sequence: str, format_dest: str):
 
             result = Chem.MolToSmiles(romol)
         except Exception as error:
-            print("Error in converting biln to SMILES...")
-            print("Error description: {}".format(error))
+            logger.error("Error in converting biln to SMILES...")
+            logger.error("Error description: {}".format(error))
 
     return result, error
 
@@ -86,8 +86,8 @@ def predict_secondary_structure(sequence: str, type: str=""):
     try:
         secondary_structure = SecStructPredictor.predict_active_ss(fasta)
     except Exception as error:
-        print("Error in predicting the secondary structure...")
-        print("Error description: {}".format(error))
+        logger.error("Error in predicting the secondary structure...")
+        logger.error("Error description: {}".format(error))
 
     return secondary_structure, error
 
@@ -106,8 +106,8 @@ def generate_secondary_structure(sequence, sec_struct: str):
     try:
         mol = Conformer.generate_conformer(romol, ss_value=sec_struct, generate_pdb=False)
     except Exception as error:
-        print("Error in predicting the secondary structure...")
-        print("Error description: {}".format(error))
+        logger.error("Error in predicting the secondary structure...")
+        logger.error("Error description: {}".format(error))
 
     # get pdb string from rdkit.Chem Mol instance
     pdb_string, _ = get_pdb_from_mol(mol)
@@ -130,6 +130,7 @@ def generate_2d_depiction(
 
         molecule = Molecule(sequence=sequence, depiction=mode)
         romol = molecule.get_molecule(fmt='ROMol')
+        
 
         # Mapping of atom indices to residue names
         residue_from_atom = {}
@@ -152,6 +153,27 @@ def generate_2d_depiction(
             for i, rgroup in enumerate(monomer['m_Rgroups'])
             if rgroup is not None
         }
+
+        all_attachment_atom_indices = {
+            monomer['attachGroupIdx'][i] + monomer['offset']:i
+            for monomer in molecule.monomers
+            for i, rgroup in enumerate(monomer['m_Rgroups'])
+            if rgroup is not None
+        }
+
+        for monomer in molecule.monomers:
+            print("m_RgroupIdx", monomer["m_RgroupIdx"])
+            print("m_attachmentPointIdx", monomer['m_attachmentPointIdx'])
+            print("m_Rgroups", monomer['m_Rgroups'])
+            print("offset", monomer['offset'])
+            print("attachGroupIdx", monomer['attachGroupIdx'])
+
+        print("Attachment point atom indices:")
+        print(json.dumps(all_attachment_atom_indices, indent=2))
+
+        print("Residue from atom mapping:")
+        print(json.dumps(residue_from_atom, indent=2))
+
 
         # Draw molecule in svg format using rdkit rdMolDraw2D
         drawer = rdMolDraw2D.MolDraw2DSVG(width, height)
@@ -183,13 +205,13 @@ def generate_2d_depiction(
         
         return svg, molecule
     except PyMongoError as ce:
-        print(f"ConnectionError: {ce}")
+        logger.error(f"ConnectionError: {ce}")
         raise ce
     except ValueError as ve:
-        print(f"ValueError: {ve}")
+        logger.error(f"ValueError: {ve}")
         raise ve
     except Exception as e:
-        print(f"Unexpected error: {e}")
+        logger.error(f"Unexpected error: {e}")
         raise e
 
 

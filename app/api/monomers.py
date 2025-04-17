@@ -7,6 +7,11 @@ from app.services import monomers_service
 
 from pypeptdb.database.ingestion.crud import add_monomer_to_pypeptdb
 
+
+from pypeptdb.log import get_logger
+logger = get_logger(__name__)
+
+
 bp = Blueprint('monomers', __name__)
 
 
@@ -219,7 +224,7 @@ def get_monomers_with_image():
 def add_monomers():
     # Decode the binary data to a string
     sdf_data = request.get_data(as_text=True) or ''
-    print(sdf_data)
+    logger.info(sdf_data)
 
     try:
         # Ingest the SDF data

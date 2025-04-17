@@ -125,12 +125,12 @@ def generate_secondary_structure():
     if not sequence:
         return jsonify({"error": "No sequence provided"}), 400
     if not seq_structure:
-        print("No secondary structure (ss_value) provided...")
+        logger.info("No secondary structure (ss_value) provided...")
         # predict secondary structure
         try:
             seq_structure, error = pypept_service.predict_secondary_structure(sequence=sequence)
         except:
-            print("Error in predicting the secondary structure...")
+            logger.info("Error in predicting the secondary structure...")
             return jsonify({data: "", error: "Error in predicting the secondary structure..."}), 400
 
     # predict secondary structure
