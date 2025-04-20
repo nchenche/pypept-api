@@ -155,7 +155,7 @@ def generate_2d_depiction(
         }
 
         all_attachment_atom_indices = {
-            monomer['attachGroupIdx'][i] + monomer['offset']:i
+            monomer['attachGroupIdx'][i] + monomer['offset'] - (1 if i == 1 or (i==2 and monomer['m_Rgroups'][i] == 'OH') else 0):i
             for monomer in molecule.monomers
             for i, rgroup in enumerate(monomer['m_Rgroups'])
             if rgroup is not None
