@@ -129,8 +129,7 @@ def generate_2d_depiction(
         sequence = correct_pdb_atoms(sequence)
 
         molecule = Molecule(sequence=sequence, depiction=mode)
-        romol = molecule.get_molecule(fmt='ROMol')
-        
+        romol = molecule.get_molecule(fmt='ROMol')        
 
         # Mapping of atom indices to residue names
         residue_from_atom = {}
@@ -140,40 +139,8 @@ def generate_2d_depiction(
                 res = atom.GetProp("resname")
                 residue_from_atom[idx] = res
 
-        import json
-        # print(json.dumps(residue_from_atom, indent=2))
-        # print(json.dumps(molecule.bonds, indent=2))
-
-        # Map of original attachment point atom indices to their new indices 
-        # 2 is added to the offset for the second attachment point (R2 -> Cter) 
-        # because its index refers to C (from COOH) and we want to point to the O (from OH) instead
-        all_attachment_atom_indices = {
-            monomer['m_attachmentPointIdx'][i] + monomer['offset'] + (2 if i == 1 else 0):i
-            for monomer in molecule.monomers
-            for i, rgroup in enumerate(monomer['m_Rgroups'])
-            if rgroup is not None
-        }
-
-        all_attachment_atom_indices = {
-            monomer['attachGroupIdx'][i] + monomer['offset'] - (1 if i == 1 or (i==2 and monomer['m_Rgroups'][i] == 'OH') else 0):i
-            for monomer in molecule.monomers
-            for i, rgroup in enumerate(monomer['m_Rgroups'])
-            if rgroup is not None
-        }
-
-        for monomer in molecule.monomers:
-            print("m_RgroupIdx", monomer["m_RgroupIdx"])
-            print("m_attachmentPointIdx", monomer['m_attachmentPointIdx'])
-            print("m_Rgroups", monomer['m_Rgroups'])
-            print("offset", monomer['offset'])
-            print("attachGroupIdx", monomer['attachGroupIdx'])
-
-        print("Attachment point atom indices:")
-        print(json.dumps(all_attachment_atom_indices, indent=2))
-
-        print("Residue from atom mapping:")
-        print(json.dumps(residue_from_atom, indent=2))
-
+        # import json
+        # print("Molecule attachment indices: ", json.dumps(molecule.attachment_idx))
 
         # Draw molecule in svg format using rdkit rdMolDraw2D
         drawer = rdMolDraw2D.MolDraw2DSVG(width, height)
@@ -195,7 +162,7 @@ def generate_2d_depiction(
             svg = modify_svg(
                 svg_content=svg,
                 residue_from_atom=residue_from_atom,
-                all_attachment_atom_indices=all_attachment_atom_indices,
+                all_attachment_atom_indices=molecule.attachment_idx,
                 bounds_data=molecule.bonds
             )
 
