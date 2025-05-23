@@ -1,3 +1,5 @@
+import json
+
 from pypeptdb.core.sequence import Sequence, correct_pdb_atoms
 from pypeptdb.core.molecule import Molecule
 from pypeptdb.core.converter import Converter
@@ -166,10 +168,25 @@ def generate_2d_depiction(
                 bounds_data=molecule.bonds
             )
 
-        # Remove Objects in molecule monomers
+
+        # Get non-peptide bond list ; list of lists
+        # Each sublist contains the indices of the two residues that are connected by a non-peptide bond
+        non_peptide_bondlist = []
+        for bond in molecule.bonds:
+            if bond['bound_type'] != 'peptide':
+                non_peptide_bondlist.append(bond['residues'])
+
+
+        keys_to_remove = ['m_romol', 'm_Rgroups', 'm_RgroupIdx', 'm_attachmentPointIdx', 'combine_offset', 'offset']
         for monomer in molecule.monomers:
-            monomer.pop('m_romol', None)
-        
+            monomer["bond_idx"] = []  # Initialize bond_idx as an empty list
+            _ = [ monomer.pop(key, None) for key in keys_to_remove ]  # Remove unwanted keys
+
+            for (idx, bond) in enumerate(non_peptide_bondlist):
+                if monomer["res-idx"] not in bond:
+                    continue
+                monomer["bond_idx"].append(idx)
+                
         return svg, molecule
     except PyMongoError as ce:
         logger.error(f"ConnectionError: {ce}")
