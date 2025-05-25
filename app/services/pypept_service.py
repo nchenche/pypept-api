@@ -131,7 +131,9 @@ def generate_2d_depiction(
         sequence = correct_pdb_atoms(sequence)
 
         molecule = Molecule(sequence=sequence, depiction=mode)
-        romol = molecule.get_molecule(fmt='ROMol')        
+        romol = molecule.get_molecule(fmt='ROMol')
+
+        smiles = Chem.MolToSmiles(romol, canonical=True, isomericSmiles=True)
 
         # Mapping of atom indices to residue names
         residue_from_atom = {}
@@ -176,7 +178,7 @@ def generate_2d_depiction(
             if bond['bound_type'] != 'peptide':
                 non_peptide_bondlist.append(bond['residues'])
 
-
+        # Remove unwanted keys from monomers and initialize bond_idx
         keys_to_remove = ['m_romol', 'm_Rgroups', 'm_RgroupIdx', 'm_attachmentPointIdx', 'combine_offset', 'offset']
         for monomer in molecule.monomers:
             monomer["bond_idx"] = []  # Initialize bond_idx as an empty list
@@ -187,7 +189,7 @@ def generate_2d_depiction(
                     continue
                 monomer["bond_idx"].append(idx)
                 
-        return svg, molecule
+        return svg, molecule, smiles
     except PyMongoError as ce:
         logger.error(f"ConnectionError: {ce}")
         raise ce
