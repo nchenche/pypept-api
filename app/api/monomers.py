@@ -21,6 +21,8 @@ def get_monomers():
         # Extract query parameters (logic omitted for brevity)
         filters, projection, limit, offset, sort_by, sort_order, text_search = extract_query_parameters(request.args)
         
+        # return jsonify(filters), 200
+        
         # Fetch data
         monomers = monomers_service.list_monomers(filters, projection, sort_by, sort_order, limit, offset)
 
@@ -168,12 +170,42 @@ def search_monomers():
 @bp.route('/monomers/images', methods=['GET'])
 def get_monomers_with_image():
     """
-    Searches monomers either in a specific field or across all text-indexed fields.
-    - ?field=m_name&search=poly  --> specific field regex search
-    - ?search=poly               --> full text search (on all indexed fields)
+    Retrieve monomers with images and properties, supporting filtering, search, and field selection.
+
+    Examples:
+        - Get all monomers with images:
+            /api/db/monomers/images
+
+        - Filter by monomer subtype and minimum qed:
+            /api/db/monomers/images?filter=m_subtype:cap&filter=qed_min:0.5
+
+        - Full-text search for "poly" in name, type, etc.:
+            /api/db/monomers/images?search=poly
+
+        - Only return the m_name field:
+            /api/db/monomers/images?ifields=m_name
+
+        - Sort by MolLogP descending, limit to 10 results:
+            /api/db/monomers/images?sort_by=MolLogP&order=desc&limit=10
+
+        - Combine filters, search, and field selection:
+            /api/db/monomers/images?filter=m_type:protein&search=ala&ifields=m_name,symbol
+
+    Query Parameters:
+        filter      - Filtering, e.g. filter=m_subtype:cap or filter=qed_min:0.5
+        search      - Text search across indexed fields
+        ifields     - Comma-separated list of fields to include
+        efields     - Comma-separated list of fields to exclude
+        sort_by     - Field to sort by
+        order       - asc or desc
+        limit       - Max number of results
+        offset      - Skip this many results
+
+    Returns:
+        JSON response with filtered monomers, images, and metadata.
     """
     try:
-        filters, projection, limit, offset, sort_by, sort_order, _ = extract_query_parameters(request.args)
+        filters, projection, limit, offset, sort_by, sort_order, search_text = extract_query_parameters(request.args)
 
         documents, metadata = monomers_service.get_monomers_with_image(
             filters=filters,
@@ -181,7 +213,8 @@ def get_monomers_with_image():
             sort_by=sort_by,
             sort_order=sort_order,
             limit=limit,
-            offset=offset
+            offset=offset,
+            search_text=search_text
         )
 
         response = {
@@ -192,7 +225,10 @@ def get_monomers_with_image():
                 "count": len(documents),
                 "limit": limit,
                 "offset": offset,
-                "timestamp": datetime.datetime.now().isoformat() + "Z"
+                "timestamp": datetime.datetime.now().isoformat() + "Z",
+                "filters": filters,
+                "projection": projection,
+                "search_text": search_text,
             }
         }
         return jsonify(response), 200

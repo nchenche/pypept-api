@@ -199,10 +199,22 @@ def get_monomers_with_image(
         sort_by: str=None,
         sort_order: int=1,
         limit: int=10,
-        offset: int=0
+        offset: int=0,
+        search_text: str=None
 ):
     db = get_db()
     monomers_collection = db.global_monomers
+    
+    # Separate root and property filters
+    root_filters = {}
+    property_filters = {}
+
+    if filters:
+        for k, v in filters.items():
+            if k.startswith("properties."):
+                property_filters[k] = v
+            else:
+                root_filters[k] = v
 
     # Set up properties projection
     properties_projection = {
@@ -268,14 +280,21 @@ def get_monomers_with_image(
     metadata_result = list(monomers_collection.aggregate(metadata_pipeline))
     metadata = metadata_result[0] if metadata_result else {}
 
+
     # Build the main pipeline for fetching monomers with images
     pipeline = []
 
-    # Match stage (filters)
-    if filters:
-        pipeline.append({"$match": filters})
+    # 1. Match stage for root & property fields
+    if root_filters:
+        pipeline.append({"$match": root_filters})
 
-    # Lookup for images with projection
+    # 1b. Search text condition (add this block)
+    if search_text:
+        search_fields = ["m_name", "symbol", "m_type", "m_subtype", "natAnalog", "pdbName"]
+        or_conditions = [{field: {"$regex": search_text, "$options": "i"}} for field in search_fields]
+        pipeline.append({"$match": {"$or": or_conditions}})
+
+    # 2. Lookup for images
     pipeline.append({
         "$lookup": {
             "from": "monomer_images",
@@ -285,44 +304,48 @@ def get_monomers_with_image(
         }
     })
 
-    # Lookup for properties_data with projection
+    # 3. Lookup for properties
     pipeline.append({
         "$lookup": {
             "from": "global_properties",
             "let": { "localId": "$_id" },
             "pipeline": [
                 { "$match": { "$expr": { "$eq": ["$_id", "$$localId"] } } },
-                { "$project": properties_projection }
+                { "$project": properties_projection}  # Project only the required fields
             ],
             "as": "properties"
         }
     })
 
-    # Flatten the image_data array to a single object
+    # 4. Flatten arrays
     pipeline.append({
         "$addFields": {
             "image_data": { "$arrayElemAt": ["$image_data", 0] },
             "properties": { "$arrayElemAt": ["$properties", 0] }
         }
     })
+    
+    # 5. Match stage for property filters
+    if property_filters:
+        pipeline.append({"$match": property_filters})
 
-    # Projection stage (fields to include/exclude)
-    if projection:
-        pipeline.append({"$project": projection})
-
-    # Sort stage
+    # 6. Sort stage
     if sort_by:
         pipeline.append({"$sort": {sort_by: sort_order}})
 
-    # Skip stage
+    # 7. Skip stage
     if offset:
         pipeline.append({"$skip": offset})
 
-    # Limit stage
+    # 8. Limit stage
     if limit:
         pipeline.append({"$limit": limit})
 
-    # Run aggregate
+    # 9. Projection stage (fields to include/exclude)
+    if projection:
+        pipeline.append({"$project": projection})
+
+    #  Run aggregate
     result_cursor = monomers_collection.aggregate(pipeline)
     documents = list(result_cursor)
 
