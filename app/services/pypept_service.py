@@ -179,7 +179,7 @@ def generate_2d_depiction(
                 non_peptide_bondlist.append(bond['residues'])
 
         # Remove unwanted keys from monomers and initialize bond_idx
-        keys_to_remove = ['m_romol', 'm_Rgroups', 'm_RgroupIdx', 'm_attachmentPointIdx', 'combine_offset', 'offset']
+        keys_to_remove = ['m_romol', 'm_Rgroups', 'm_attachmentPointIdx', 'combine_offset', 'offset']
         for monomer in molecule.monomers:
             monomer["bond_idx"] = []  # Initialize bond_idx as an empty list
             _ = [ monomer.pop(key, None) for key in keys_to_remove ]  # Remove unwanted keys
