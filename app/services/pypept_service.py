@@ -18,6 +18,7 @@ from pymongo.errors import PyMongoError
 from app.services.utils import modify_svg
 
 from pypeptdb.log import get_logger
+
 logger = get_logger(__name__)
 
 
@@ -49,12 +50,12 @@ def format_to(sequence: str, format_dest: str):
             logger.error("Error description: {}".format(error))
     elif format_dest == "smiles":
         try:
-            seq = Sequence(sequence)            
+            seq = Sequence(sequence)
             seq = correct_pdb_atoms(seq)  # Correct atom names in the sequence object
 
             # Generate the RDKit object
             mol = Molecule(seq)
-            romol = mol.get_molecule(fmt='ROMol')
+            romol = mol.get_molecule(fmt="ROMol")
 
             result = Chem.MolToSmiles(romol)
         except Exception as error:
@@ -71,7 +72,7 @@ def get_pdb(biln_sequence: str):
 
     # Generate the RDKit object
     mol = Molecule(seq)
-    romol = mol.get_molecule(fmt='ROMol')
+    romol = mol.get_molecule(fmt="ROMol")
 
     # get pdb string from rdkit.Chem Mol instance
     pdb_string, error = get_pdb_from_mol(romol)
@@ -79,7 +80,7 @@ def get_pdb(biln_sequence: str):
     return pdb_string, error
 
 
-def predict_secondary_structure(sequence: str, type: str=""):
+def predict_secondary_structure(sequence: str, type: str = ""):
     # get sequence in fasta format (non-natural amino-acids are converted into Alanine)
     fasta = Conformer.get_peptide(sequence)
 
@@ -95,18 +96,20 @@ def predict_secondary_structure(sequence: str, type: str=""):
 
 
 def generate_secondary_structure(sequence, sec_struct: str):
-    
+
     sequence = Sequence(sequence)
     sequence = correct_pdb_atoms(sequence)
 
     # Generate the RDKit object
     molecule = Molecule(sequence)
-    romol = molecule.get_molecule(fmt='ROMol')
+    romol = molecule.get_molecule(fmt="ROMol")
 
     # Generate the conformer
     mol, error = None, None
     try:
-        mol = Conformer.generate_conformer(romol, ss_value=sec_struct, generate_pdb=False)
+        mol = Conformer.generate_conformer(
+            romol, ss_value=sec_struct, generate_pdb=False
+        )
     except Exception as error:
         logger.error("Error in predicting the secondary structure...")
         logger.error("Error description: {}".format(error))
@@ -118,20 +121,23 @@ def generate_secondary_structure(sequence, sec_struct: str):
 
 
 def generate_2d_depiction(
-        sequence: str,
-        mode: str="local",
-        width: int=400,
-        height: int=400,
-        svg_structure: str="modified",
-        is_atom_indices: bool=False
-    ):
+    sequence: str,
+    mode: str = "local",
+    width: int = 400,
+    height: int = 400,
+    svg_structure: str = "modified",
+    is_atom_indices: bool = False,
+):
     try:
+        # Generate HELM format
+        helm = Converter(biln=sequence).get_helm()
+
         # Generate the RDKit object
         sequence = Sequence(sequence)
         sequence = correct_pdb_atoms(sequence)
 
         molecule = Molecule(sequence=sequence, depiction=mode)
-        romol = molecule.get_molecule(fmt='ROMol')
+        romol = molecule.get_molecule(fmt="ROMol")
 
         smiles = Chem.MolToSmiles(romol, canonical=True, isomericSmiles=True)
 
@@ -159,7 +165,7 @@ def generate_2d_depiction(
             useSVG=True,
             molsPerRow=1,
             subImgSize=(width, height),
-            drawOptions=drawer_options
+            drawOptions=drawer_options,
         )
 
         if svg_structure == "modified":
@@ -167,29 +173,30 @@ def generate_2d_depiction(
                 svg_content=svg,
                 residue_from_atom=residue_from_atom,
                 all_attachment_atom_indices=molecule.attachment_idx,
-                bounds_data=molecule.bonds
+                bounds_data=molecule.bonds,
             )
-
 
         # Get non-peptide bond list ; list of lists
         # Each sublist contains the indices of the two residues that are connected by a non-peptide bond
         non_peptide_bondlist = []
         for bond in molecule.bonds:
-            if bond['bound_type'] != 'peptide':
-                non_peptide_bondlist.append(bond['residues'])
+            if bond["bound_type"] != "peptide":
+                non_peptide_bondlist.append(bond["residues"])
 
         # Remove unwanted keys from monomers and initialize bond_idx
         keys_to_remove = ['m_romol', 'm_Rgroups', 'm_attachmentPointIdx', 'combine_offset', 'offset']
         for monomer in molecule.monomers:
             monomer["bond_idx"] = []  # Initialize bond_idx as an empty list
-            _ = [ monomer.pop(key, None) for key in keys_to_remove ]  # Remove unwanted keys
+            _ = [
+                monomer.pop(key, None) for key in keys_to_remove
+            ]  # Remove unwanted keys
 
-            for (idx, bond) in enumerate(non_peptide_bondlist):
+            for idx, bond in enumerate(non_peptide_bondlist):
                 if monomer["res-idx"] not in bond:
                     continue
                 monomer["bond_idx"].append(idx)
-                
-        return svg, molecule, smiles
+
+        return svg, molecule, smiles, helm
     except PyMongoError as ce:
         logger.error(f"ConnectionError: {ce}")
         raise ce
@@ -201,7 +208,12 @@ def generate_2d_depiction(
         raise e
 
 
-def generate_pdb(biln_sequence: str, without_ss: bool = True, secstruct: str = None, outname: str = None):
+def generate_pdb(
+    biln_sequence: str,
+    without_ss: bool = True,
+    secstruct: str = None,
+    outname: str = None,
+):
     """
     Generates a 3D structure for the given sequence and optionally saves it to a PDB file.
 
@@ -219,8 +231,8 @@ def generate_pdb(biln_sequence: str, without_ss: bool = True, secstruct: str = N
     seq = correct_pdb_atoms(seq)
 
     logger.info("Generating RDKit ROMol")
-    molecule = Molecule(seq, depiction='local')
-    romol = molecule.get_molecule(fmt='ROMol')
+    molecule = Molecule(seq, depiction="local")
+    romol = molecule.get_molecule(fmt="ROMol")
 
     # Get the SMILES string from the RDKit ROMol object
     smiles = Chem.MolToSmiles(romol, canonical=True, isomericSmiles=True)
@@ -232,7 +244,9 @@ def generate_pdb(biln_sequence: str, without_ss: bool = True, secstruct: str = N
 
         if secstruct:
             logger.info("Validating user-provided secondary structure")
-            invalid = [v for v in secstruct if v not in ConformerConstants.expected_ss_symbols]
+            invalid = [
+                v for v in secstruct if v not in ConformerConstants.expected_ss_symbols
+            ]
             if invalid:
                 raise ValueError(
                     f"Invalid secondary structure symbols: {', '.join(invalid)}. "
@@ -262,14 +276,13 @@ def generate_pdb(biln_sequence: str, without_ss: bool = True, secstruct: str = N
 
     # Write SMILES string
     with open(f"{outname}.smi", "w") as smi_out:
-        smi_out.write(smiles.strip() + '\n')
+        smi_out.write(smiles.strip() + "\n")
 
     # Write SDF string
     with open(f"{outname}.sdf", "w") as sdf_out:
-        sdf_out.write(sdf_string.strip() + '\n')
+        sdf_out.write(sdf_string.strip() + "\n")
 
     return pdb_string, smiles, sdf_string
-
 
 
 if __name__ == "__main__":
@@ -293,12 +306,11 @@ if __name__ == "__main__":
     # # Loop wit the included monomers
     mm_list = seq.s_monomers
     for i, monomer in enumerate(mm_list):
-        mon = monomer['m_romol']
-
+        mon = monomer["m_romol"]
 
     # Generate the RDKit object
     mol = Molecule(seq)
-    romol = mol.get_molecule(fmt='ROMol')
+    romol = mol.get_molecule(fmt="ROMol")
     # print("The SMILES of the peptide is: {}".format(Chem.MolToSmiles(romol)))
     # Draw.MolToFile(romol, 'peptide.png', size=(1200, 1200))
 
@@ -310,12 +322,9 @@ if __name__ == "__main__":
     # with open("test.pdb","w") as pdb_out:
     #     pdb_out.write(pdb_string)
 
-
     # # Create the peptide conformer with corrected atom names and secondary structure
     # # Obtain peptide main chain to predict the secondary structure
     # fasta = Conformer.get_peptide(biln)
     # secstruct = SecStructPredictor.predict_active_ss(fasta)
     # # Generate the conformer
     # romol = Conformer.generate_conformer(romol, secstruct, generate_pdb=False)
-
-
