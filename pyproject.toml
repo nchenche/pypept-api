@@ -44,6 +44,9 @@ test = [
     "pytest-cov",
     "pytest-flask",
 ]
+prod = [
+    "gunicorn>=21.0.0",
+]
 
 [project.urls]
 Homepage = "https://gitlab.rpbs.univ-paris-diderot.fr/rpbs/pypept-api"
