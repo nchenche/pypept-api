@@ -1,7 +1,25 @@
-### Installation
+```bash
+# Development installation
+pip install -e .
+
+# With development dependencies
+pip install -e ".[dev]"
+
+# With test dependencies only
+pip install -e ".[test]"
+```
 
 ```bash
-pip install -e .
-pip install -e . path/to/pypept-db
-pip install -r path/to/pypept-db/requirements.txt
+# Format code
+black app/
+
+# Sort imports
+isort app/
+
+# Run tests
+pytest
+
+# Type checking
+mypy app/
 ```
+

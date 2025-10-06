@@ -1,4 +1,17 @@
-#-e git+https://gitlab.rpbs.univ-paris-diderot.fr/rpbs/pypept-db.git#egg=pypeptdb
--e git+https://gitlab.rpbs.univ-paris-diderot.fr/rpbs/pypept-db.git@development#egg=pypeptdb
+# Production dependencies
+# Install with: pip install -e .
+
+# Development dependencies
+# Install with: pip install -e ".[dev]"
+
+# Test dependencies  
+# Install with: pip install -e ".[test]"
+
+# Note: All dependencies are now managed in pyproject.toml
+# This file is kept for legacy compatibility and deployment scripts
+# that may still reference it.
+
+# For direct installation of the git dependency:
+# -e git+https://gitlab.rpbs.univ-paris-diderot.fr/rpbs/pypept-db.git@development#egg=pypeptdb
 
 
