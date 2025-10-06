@@ -5,39 +5,33 @@ from flask_cors import CORS
 from app.config import config_by_name, STATIC_PATH
 
 from pypeptdb.log import get_logger
+
 logger = get_logger(__name__)
 
 
 def create_app(config_name):
     app = Flask(__name__, instance_relative_config=True, static_folder=STATIC_PATH)
-    CORS(app=app)
 
     app.config.from_object(config_by_name[config_name])
+    CORS(app, **app.config.get("CORS_KWARGS", {}))
 
     from app.api import molecules, pypept, monomers
-    app.register_blueprint(pypept.bp, url_prefix='/api/core')
-    app.register_blueprint(molecules.bp, url_prefix='/api/molecules')
-    app.register_blueprint(monomers.bp, url_prefix='/api/db')
+    app.register_blueprint(pypept.bp, url_prefix="/api/core")
+    app.register_blueprint(molecules.bp, url_prefix="/api/molecules")
+    app.register_blueprint(monomers.bp, url_prefix="/api/db")
 
-
-    @app.route('/status', methods=(['GET']))
+    @app.route("/status", methods=(["GET"]))
     def status():
-        response = {
-            "status": 200,
-            "message": "pyPept API is running..."
-        }
+        response = {"status": 200, "message": "pyPept API is running..."}
         return response
-    
 
-    @app.route('/download/uploads/<path:filename>', methods=['GET'])
+    @app.route("/download/uploads/<path:filename>", methods=["GET"])
     def download_uploaded(filename):
-        return _safe_download(filename, current_app.config['UPLOAD_FOLDER'])
+        return _safe_download(filename, current_app.config["UPLOAD_FOLDER"])
 
-
-    @app.route('/download/exports/<path:filename>', methods=['GET'])
+    @app.route("/download/exports/<path:filename>", methods=["GET"])
     def download_export(filename):
-        return _safe_download(filename, current_app.config['EXPORT_FOLDER'])
-
+        return _safe_download(filename, current_app.config["EXPORT_FOLDER"])
 
     def _safe_download(filename, base_folder):
         if ".." in filename or filename.startswith("/"):
@@ -50,4 +44,4 @@ def create_app(config_name):
 
         return send_from_directory(base_folder, filename, as_attachment=True)
 
-    return app 
+    return app

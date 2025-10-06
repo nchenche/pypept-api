@@ -51,6 +51,6 @@ max_requests = 1000
 max_requests_jitter = 100
 
 #Then run:
-gunicorn -c gunicorn.conf.py wsgi:app
+gunicorn -c gunicorn.conf.py wsgi:application
 
 ```

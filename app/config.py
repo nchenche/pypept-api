@@ -18,19 +18,35 @@ class Config:
     UPLOAD_FOLDER.mkdir(parents=True, exist_ok=True)
     EXPORT_FOLDER.mkdir(parents=True, exist_ok=True)
 
+    CORS_KWARGS = {
+        "resources": {r"/api/*": {"origins": ["http://localhost:5174"]}},
+        "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        "allow_headers": ["Content-Type", "Authorization"],
+        "expose_headers": ["Content-Length"],
+        "supports_credentials": False,
+        "max_age": 600,
+    }
+
 
 class DevelopmentConfig(Config):
     DEBUG = True
-
 
 class TestingConfig(Config):
     DEBUG = True
     TESTING = True
     PRESERVE_CONTEXT_ON_EXCEPTION = False
 
-
 class ProductionConfig(Config):
     DEBUG = False
+    CORS_KWARGS = {
+        "resources": {r"/api/*": {"origins": ["http://172.27.7.106:4173"]}},
+        "origins": ["*"],
+        "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        "allow_headers": ["Content-Type", "Authorization"],
+        "expose_headers": ["Content-Length"],
+        "supports_credentials": False,
+        "max_age": 600,
+    }
 
 
 config_by_name = dict(
