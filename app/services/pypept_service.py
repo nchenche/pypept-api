@@ -265,22 +265,22 @@ def generate_pdb(
 
     # Generate the conformer; this will also generate a PDB file named with `output_name`
     romol = Conformer.generate_conformer(
-        romol, ss_value=ss_input, generate_pdb=True, output_name=outname
+        romol, ss_value=ss_input, generate_pdb=False, output_name=outname
     )
 
-    pdb_string = MolToPDBBlock(romol)
-
     romol_no_hydrogens = Chem.RemoveHs(romol)
+    pdb_string = MolToPDBBlock(romol_no_hydrogens)  # romol
+
     # smiles = Chem.MolToSmiles(romol_no_hydrogens, canonical=True, isomericSmiles=True)
     sdf_string = Chem.MolToMolBlock(romol_no_hydrogens, includeStereo=True)
 
     # Write SMILES string
-    with open(f"{outname}.smi", "w") as smi_out:
-        smi_out.write(smiles.strip() + "\n")
+    # with open(f"{outname}.smi", "w") as smi_out:
+    #     smi_out.write(smiles.strip() + "\n")
 
-    # Write SDF string
-    with open(f"{outname}.sdf", "w") as sdf_out:
-        sdf_out.write(sdf_string.strip() + "\n")
+    # # Write SDF string
+    # with open(f"{outname}.sdf", "w") as sdf_out:
+    #     sdf_out.write(sdf_string.strip() + "\n")
 
     return pdb_string, smiles, sdf_string
 
