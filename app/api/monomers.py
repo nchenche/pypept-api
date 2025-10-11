@@ -17,6 +17,27 @@ bp = Blueprint('monomers', __name__)
 
 @bp.route('/monomers', methods=['GET'])
 def get_monomers():
+    """Fetch a list of monomers based on query parameters.
+
+    Returns:
+        JSON response containing the list of monomers and metadata.
+
+    Examples:
+        - Get all monomers:
+            /api/db/monomers
+        - Filter by monomer type:
+            /api/db/monomers?filter=m_type:protein
+        - Search by name:
+            /api/db/monomers?search=alanine
+        - Select specific fields:
+            /api/db/monomers?ifields=m_name,symbol
+        - Sort by molecular weight:
+            /api/db/monomers?sort_by=MolWt&order=asc
+        - Pagination:
+            /api/db/monomers?limit=10&offset=20
+        - Return only specific fields:
+            /api/db/monomers?ifields=m_name,symbol
+    """
     try:
         # Extract query parameters (logic omitted for brevity)
         filters, projection, limit, offset, sort_by, sort_order, text_search = extract_query_parameters(request.args)
