@@ -1,11 +1,11 @@
 from pathlib import Path
-from typing import List, Dict, Tuple, Optional
+from typing import Callable, List, Dict, Tuple, Optional
 from collections import defaultdict
 import re
 import warnings
 
 from rdkit import Chem
-from rdkit.Chem import AllChem, rdFMCS
+from rdkit.Chem import AllChem, rdFMCS, rdDistGeom
 from rdkit.Chem import MolToPDBBlock
 
 from app.services.monomers_service import list_monomers
@@ -17,6 +17,22 @@ from pypeptdb.core.converter import Converter
 from pypeptdb.core.conformer import Conformer, ConformerConstants
 from pypeptdb.core.conformer import SecStructPredictor
 
+
+def print_failure_causes(counts):
+    for i,k in enumerate(rdDistGeom.EmbedFailureCauses.names):
+        print(k, counts[i])
+    # in v2022.03.1 two names are missing from `rdDistGeom.EmbedFailureCauses`:
+    
+    # print('LINEAR_DOUBLE_BOND',counts[i+1])  # wrong count index    
+    # print('BAD_DOUBLE_BOND_STEREO',counts[i+2])    
+
+def get_rms(mol, mol_ref, match_mol, match_ref):
+    import math
+    delta2 = 0.0
+    for mi,newmi in zip(match_mol,match_ref):
+        d = (mol.GetConformer().GetAtomPosition(mi) - mol_ref.GetConformer().GetAtomPosition(newmi)).LengthSq()
+        delta2 += d
+    print('aligned core RMSD:',math.sqrt(delta2/len(match_mol)))
 
 def generate_conformer(
     romol,
@@ -246,28 +262,89 @@ def main(biln: str, pdb_ref: str) -> Tuple[str, Dict]:
     return map_biln_to_pdb(romol=romol, pdb_ref=pdb_ref)
 
 
-if __name__ == "__main__":
-    pdb_ref = ROOT_PATH / "data" / "cluster_1_6be7.pdb"
-    pdb_ref = ROOT_PATH / "data" / "6be7_from_pepedit.pdb"
+def constrained_embed_from_core(
+    romol_copy: Chem.Mol,
+    core_with_coords: Chem.Mol,
+    atom_map_pairs: List[Tuple[int, int]],
+    random_seed: int = 0xF00D,
+    coord_map: Dict[int, Chem.rdGeometry.Point3D] = None
+) -> Chem.Mol:
+    """
+    Try constrained embedding against a cyclic (or linear) core.
+    Falls back to ETKDG+coordMap if needed.
+    """
+    # 1) Preferred: ConstrainedEmbed with soft tethers
+    try:
+        res = AllChem.ConstrainedEmbed(
+            romol_copy,
+            core_with_coords,
+            # atomMap=atom_map_pairs,
+            coordMap=coord_map,
+            # useTethers=True,
+            randomseed=random_seed,
+            coreConfId=0,
+            localItCount=200,
+            ignoreSmoothingFailures=True,
+        )
+        # Light relax to remove minor clashes
+        AllChem.UFFOptimizeMolecule(res, maxIters=200)
+        return res
+    except Exception as e:
+        warnings.warn(f"ConstrainedEmbed failed, falling back to coordMap. Reason: {e}")
 
-    # Example BILN sequence with modifications
-    biln = "D(1,1)-D-P-T-dP-dR-Q-dQ(1,2)"
-    biln = "D-D-P-T-dP-dR-Q-dQ"
-    biln = "T"
+    # 2) Fallback: ETKDG + coordMap
+    cmap = {mol_idx: core_with_coords.GetConformer().GetAtomPosition(core_idx)
+            for mol_idx, core_idx in atom_map_pairs}
+    params = AllChem.ETKDGv3()
+    params.randomSeed = random_seed
+    params.useRandomCoords = True
+    params.pruneRmsThresh = -1.0
+    params.numThreads = 0
+    params.enforceChirality = True
+    params.useSmallRingTorsions = True
+    params.useMacrocycleTorsions = True
+    params.SetCoordMap(cmap)
+
+    cid = AllChem.EmbedMolecule(romol_copy, params)
+    if cid >= 0:
+        AllChem.UFFOptimizeMolecule(romol_copy, maxIters=500)
+        return romol_copy
+
+    # 3) Last resort: directly set mapped coordinates and add a conformer
+    warnings.warn("ETKDG+coordMap failed; setting mapped coords directly.")
+    conf = Chem.Conformer(romol_copy.GetNumAtoms())
+    # initialize to origin
+    for i in range(romol_copy.GetNumAtoms()):
+        conf.SetAtomPosition(i, Chem.rdGeometry.Point3D(0.0, 0.0, 0.0))
+    # fill mapped atoms
+    core_conf = core_with_coords.GetConformer()
+    for mol_idx, core_idx in atom_map_pairs:
+        conf.SetAtomPosition(mol_idx, core_conf.GetAtomPosition(core_idx))
+    romol_copy.RemoveAllConformers()
+    romol_copy.AddConformer(conf, assignId=True)
+    # try:
+    #     AllChem.UFFOptimizeMolecule(romol_copy, maxIters=500)
+    # except Exception:
+    #     pass
+    
+    # Rigid alignment onto the core using the mapped atoms
+    try:
+        if romol_copy.GetNumConformers() and core_with_coords.GetNumConformers():
+            rms = AllChem.AlignMol(romol_copy, core_with_coords, atomMap=atom_map_pairs)
+            print(f"Rigid alignment RMS (last-resort): {rms:.3f}")
+    except Exception as e:
+        warnings.warn(f"AlignMol failed after last-resort placement: {e}")
+
+    return romol_copy
 
 
-
-    # pdb_string, mapping = main(biln=biln, pdb_ref=pdb_ref)
-
+def prepare_molecules(biln: str, pdb_ref: str) -> Tuple[Chem.Mol, Chem.Mol, str]:
     seq = Sequence(biln)
     seq = correct_pdb_atoms(seq)
 
     molecule = Molecule(seq, depiction="local")
-    romol = molecule.get_molecule(fmt="ROMol")
-    
-    # Add explicit hydrogens to BILN related Molecule instance
-    romol = Chem.AddHs(romol)
-    Conformer.fix_hydrogen_atom_names(romol)
+    romol = molecule.get_molecule(fmt="ROMol")        
+    romol = Chem.RemoveHs(romol)
     smarts = Chem.MolToSmarts(romol)
 
     # Create a copy of the molecule to avoid modifying the original
@@ -277,22 +354,22 @@ if __name__ == "__main__":
     AllChem.EmbedMolecule(romol_copy, randomSeed=0xF00D)
 
     # Generate molecule instance from reference PDB file
-    # This will be used to extract coordinates for the common substructure
-    mol_from_pdb = Chem.MolFromPDBFile(pdb_ref, removeHs=False, sanitize=True)
-    # Add hydrogens while preserving existing coordinates
-    mol_from_pdb = Chem.AddHs(mol_from_pdb, addCoords=True)
-    # Fix hydrogen naming to match conventions
-    Conformer.fix_hydrogen_atom_names(mol_from_pdb)
+    mol_from_pdb = Chem.MolFromPDBFile(pdb_ref, removeHs=True, sanitize=True, proximityBonding=True)
+    mol_from_pdb = Chem.RemoveHs(mol_from_pdb)
+    
+    return romol_copy, mol_from_pdb, smarts
 
+
+def compute_mcs_match(romol_copy: Chem.Mol, mol_from_pdb: Chem.Mol, smarts: str):
     # This finds the largest shared structural pattern between both molecules
     mcs_match = rdFMCS.FindMCS(
         [romol_copy, mol_from_pdb],
         # completeRingsOnly=True,  # Only match complete ring systems
         # ringMatchesRingOnly=True,  # Rings can only match other rings
-        # matchValences=False,  # Atoms must have same valence
+        # matchValences=True,  # Atoms must have same valence
         # matchChiralTag=True,  # Atoms must have same chirality
-        # timeout=10,  # 10 second timeout
-        # maximizeBonds=True,
+        # # timeout=10,  # 10 second timeout
+        maximizeBonds=False,
         seedSmarts=smarts
     )
 
@@ -315,36 +392,92 @@ if __name__ == "__main__":
 
     # atomMap for ConstrainedEmbed: list of (molIdx, coreIdx) pairs
     atom_map_pairs = [ (match_in_romol[i], match_in_pdb[i]) for i in range(len(match_in_pdb)) ]
-    cleaned_atom_map_pairs = [ pair for pair in atom_map_pairs if pair[1] <= 68 ]  # 68 is last atom index in 6be7
-
-    cleaned_cmap = { k:v for k,v in cmap.items() if k in [ p[0] for p in cleaned_atom_map_pairs ] }
-
-    print(len(cmap), "atoms mapped between modified and canonical peptide")
-    print(len(cleaned_cmap), "atoms mapped between modified and canonical peptide after cleaning")
+    # cleaned_atom_map_pairs = [ pair for pair in atom_map_pairs if pair[1] <= 68 ]  # 68 is last atom index in 6be7
+    # cleaned_cmap = { k:v for k,v in cmap.items() if k in [ p[0] for p in cleaned_atom_map_pairs ] }
+    
+    return cmap, match_in_romol, match_in_pdb, atom_map_pairs #, cleaned_cmap, cleaned_atom_map_pairs
 
 
-    for mol_id, atom_pdb in cmap.items():
-        print(mol_id, (atom_pdb.x, atom_pdb.y, atom_pdb.z))
-
-    for mol_id, atom_pdb in cleaned_cmap.items():
-        print(mol_id, (atom_pdb.x, atom_pdb.y, atom_pdb.z))
-
-
-    mol_from_pdb = Chem.MolFromPDBFile(pdb_ref, removeHs=False, sanitize=True)
-    mol_from_pdb = Chem.AddHs(mol_from_pdb, addCoords=True)
-    Conformer.fix_hydrogen_atom_names(mol_from_pdb)
-
-    params = AllChem.ETKDGv3()
+def generate_constrained_conformer(
+    romol_copy: Chem.Mol,
+    cmap: Dict[int, Chem.rdGeometry.Point3D],
+    algorithm: Callable = AllChem.ETKDGv3,
+):
+    params = algorithm()
     params.randomSeed = 0xF00D
     params.useRandomCoords = True  
     params.pruneRmsThresh = -1.0
     params.numThreads = 0
     params.enforceChirality = True
-    params.SetCoordMap(cleaned_cmap)
-    AllChem.EmbedMolecule(romol_copy, params)
-    AllChem.UFFOptimizeMolecule(romol_copy)
+    params.SetCoordMap(cmap)
+    # params.optimizerForceTol = 1.0
+    # params.boundsMatForceScaling = 10.0
+    params.trackFailures = True
+    params.verbose = True
+    # params.useMacrocycle14config = True
+    params.useMacrocycleTorsions = True
+    cid = AllChem.EmbedMolecule(romol_copy, params)
+    if cid < 0:
+        print("Embedding failed")
+        print_failure_causes(params.GetFailureCounts())
+    else:
+        print("Embedding succeeded")
+        # AllChem.UFFOptimizeMolecule(romol_copy)        
+    
+    return romol_copy
 
-    pdb_mol = Chem.MolToPDBBlock(romol_copy)
 
+# def count_atoms(mol: Chem.Mol) -> Dict[str, int]:
+#     atom_counts = defaultdict(int)
+#     for atom in mol.GetAtoms():
+#         atom_counts[atom.GetSymbol()] += 1
+#     return dict(atom_counts)
+
+
+if __name__ == "__main__":
+    pdb_ref = ROOT_PATH / "data" / "cluster_1_6be7.pdb"
+    # pdb_ref = ROOT_PATH / "data" / "6be7_from_pepedit.pdb"
+    
+    
+
+    # Example BILN sequence with modifications
+    biln = "D(1,1)-D-P-T-dP-dR-Q-dQ(1,2)"
+    # biln = "D-D-P-T-dP-dR-Q-dQ"
+    # biln = "D-P-T-dP-dR-Q-dQ"
+
+    # Generate conformer using the main function
+    romol_copy, mol_from_pdb, smarts = prepare_molecules(biln=biln, pdb_ref=pdb_ref)
+    atoms_in_biln = romol_copy.GetNumAtoms()
+    atoms_in_pdb = mol_from_pdb.GetNumAtoms()
+    print("BILN molecule atom counts:", atoms_in_biln)
+    print("PDB molecule atom counts:", atoms_in_pdb)
+
+    # Compute MCS match and mappings
+    cmap, match_in_romol, match_in_pdb, atom_map_pairs = compute_mcs_match(romol_copy, mol_from_pdb, smarts)
+    print(f"{len(cmap)} / {atoms_in_pdb} atoms mapped between molecule and reference template")
+
+    # for mol_id, atom_pdb in cmap.items():
+    #     print(f"{mol_id}: {atom_pdb.x}, {atom_pdb.y}, {atom_pdb.z}")
+
+    # Use constrained embedding with tethers and robust fallbacks
+    romol_constrained = constrained_embed_from_core(romol_copy, mol_from_pdb, atom_map_pairs, coord_map=cmap)
+
+    # Guarded RMS computation
+    if romol_constrained.GetNumConformers() and mol_from_pdb.GetNumConformers():
+        get_rms(romol_constrained, mol_from_pdb, match_in_romol, match_in_pdb)
+    else:
+        warnings.warn("No conformer present after embedding; skipping RMS.")
+
+    pdb_mol = Chem.MolToPDBBlock(romol_constrained)
     with open(ROOT_PATH / "data" / "test_output.pdb", "w") as f:
         f.write(pdb_mol)
+
+
+    # # Generate final conformer with constrained coordinates from reference
+    # romol_constrained = generate_constrained_conformer(romol_copy, cmap, algorithm=AllChem.KDG)        
+    # get_rms(romol_constrained, mol_from_pdb, match_in_romol, match_in_pdb)
+
+    # pdb_mol = Chem.MolToPDBBlock(romol_constrained)
+
+    # with open(ROOT_PATH / "data" / "test_output.pdb", "w") as f:
+    #     f.write(pdb_mol)
