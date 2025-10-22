@@ -186,7 +186,6 @@ def generate_2d_depiction(
         # Remove unwanted keys from monomers and initialize bond_idx
         keys_to_remove = ['m_romol', 'm_Rgroups', 'm_attachmentPointIdx', 'combine_offset', 'offset']
         for monomer in molecule.monomers:
-            print(f"- monomer keys: {monomer.keys()}")
             monomer["bond_idx"] = []  # Initialize bond_idx as an empty list
             _ = [
                 monomer.pop(key, None) for key in keys_to_remove
