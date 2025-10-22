@@ -37,10 +37,6 @@ def get_rms(mol, mol_ref, match_mol, match_ref):
     print('aligned core RMSD:',math.sqrt(delta2/len(match_mol)))
 
 
-
-
-
-
 def constrained_embed_from_core(
     romol_copy: Chem.Mol,
     core_with_coords: Chem.Mol,
@@ -352,4 +348,3 @@ if __name__ == "__main__":
     out_pdb = ROOT_PATH / "data" / "cluster_1_6be7_annot.pdb"
     reannotate_pdb_from_reference(ref_pdb, tgt_pdb, out_pdb)
     print(f"Wrote: {out_pdb}")
-# ...existing code...
