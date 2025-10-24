@@ -184,7 +184,13 @@ def generate_2d_depiction(
                 non_peptide_bondlist.append(bond["residues"])
 
         # Remove unwanted keys from monomers and initialize bond_idx
-        keys_to_remove = ['m_romol', 'm_Rgroups', 'm_attachmentPointIdx', 'combine_offset', 'offset']
+        keys_to_remove = [
+            "m_romol",
+            "m_Rgroups",
+            "m_attachmentPointIdx",
+            "combine_offset",
+            "offset",
+        ]
         for monomer in molecule.monomers:
             monomer["bond_idx"] = []  # Initialize bond_idx as an empty list
             _ = [
@@ -240,7 +246,11 @@ def generate_pdb(
     ss_input = None
     if not without_ss:
         logger.info("Secondary structure prediction enabled")
-        fasta = Conformer.get_peptide(biln_sequence)
+        try:
+            fasta = Conformer.get_peptide(biln_sequence)
+        except Exception as e:
+            raise ValueError(f"Error in extracting peptide sequence: {e}")
+        sequence_length = seq.length()
 
         if secstruct:
             logger.info("Validating user-provided secondary structure")
@@ -252,9 +262,9 @@ def generate_pdb(
                     f"Invalid secondary structure symbols: {', '.join(invalid)}. "
                     f"Expected: {', '.join(ConformerConstants.expected_ss_symbols)}"
                 )
-            if len(secstruct) != len(fasta):
+            if len(secstruct) != sequence_length:
                 raise ValueError(
-                    f"Secondary structure length ({len(secstruct)}) does not match peptide length ({len(fasta)})."
+                    f"Secondary structure length ({len(secstruct)}) does not match peptide length ({sequence_length})."
                 )
             ss_input = secstruct
         else:
@@ -265,7 +275,11 @@ def generate_pdb(
 
     # Generate the conformer; this will also generate a PDB file named with `output_name`
     romol = Conformer.generate_conformer(
-        romol, ss_value=ss_input, generate_pdb=False, output_name=outname
+        romol,
+        ss_value=ss_input,
+        output_name=outname,
+        isRandomCoordsWithSS=True,
+        generate_pdb=True,
     )
 
     romol_no_hydrogens = Chem.RemoveHs(romol)
@@ -288,10 +302,10 @@ def generate_pdb(
 if __name__ == "__main__":
 
     # Start the Sequence object
-    biln = "ac-C(1,3)-A-A-A-C(1,3)"
+    biln = "A-F-R-C(1,3)-I-A.A-A-A-A-A(1,2)"
     biln = "N-Iva-F-D-I-meT-N-A-L-W-Y-Aib-K"
 
-    biln = "C(1,3)-A-A-A-C(1,3)"
+    biln = "A-C(1,3)-A.A-C(1,3)-R"
     helm = "PEPTIDE1{C.A.A.A.C}$PEPTIDE1,PEPTIDE1,1:R3-5:R3$$$V2.0"
     fasta = "CAAAC"
 
