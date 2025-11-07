@@ -1,12 +1,18 @@
-from rdkit import Chem
-from rdkit.Chem import AllChem, rdMolTransforms
+from typing import List, Dict, Tuple, Optional, Set
+from rdkit import Chem, DistanceGeometry
+from rdkit.Chem import AllChem, rdMolTransforms, rdFMCS
 from rdkit.Chem.rdForceFieldHelpers import UFFGetMoleculeForceField
+from rdkit.Chem import rdMolTransforms
+from rdkit.Geometry import Point3D
 import numpy as np
+import math
+
 
 # ---- targets (in degrees) ----
 PHI_PSI = {
     "H": (-60,  -45),   # helix
     "E": (-135,  135),  # beta
+    "L": (-180,  180),  # extended coil
     "-": (None,  None), # coil -> no φ/ψ target
 }
 
@@ -108,7 +114,19 @@ def build_constraints_from_dssp(backbone, dssp, is_preset=True):
 
 def preset_backbone_dihedrals(mol, backbone, dssp):
     conf = mol.GetConformer()
+
     n = len(backbone)
+    if isinstance(dssp, str):
+        dssp = list(dssp)
+    assert len(dssp) == n, "backbone and dssp_labels must have the same length"
+
+    # ensure backbone entries have required keys
+    if isinstance(backbone[0], list) or isinstance(backbone[0], tuple):
+        bb_dicts = []  # convert bb_romol_atoms to list of dicts assuming (N,CA,C,O)
+        for bb in backbone:
+            bb_dict = {'N': bb[0], 'CA': bb[1], 'C': bb[2], 'O': bb[3]}
+            bb_dicts.append(bb_dict)
+        backbone = bb_dicts
     
     # Helper to check if a bond is in a ring
     def bond_in_ring(mol, i, j):
@@ -188,37 +206,706 @@ def minimize_fragment_with_dssp(mol, dssp_labels, backbone=None, confId=-1, maxI
     return mol, backbone, cons
 
 
+def set_constraints_to_bounds(bounds: np.ndarray, constraints: List[Dict[str, float]]):
+    """
+    Apply distance-only constraints to an RDKit bounds matrix.
+    """
+    def _set_band(mat: np.ndarray, ia: int, ja: int, d: float, eps: float):
+        lo = max(0.0, d - eps)
+        hi = d + eps
+        if ia == ja:
+            return
+        i, j = (ia, ja) if ia < ja else (ja, ia)
+        mat[i, j] = hi  # UB (upper)
+        mat[j, i] = lo  # LB (lower)
+
+    for c in constraints:
+        _set_band(bounds, c['i'], c['j'], c['d'], c['eps'])
 
 
-from pypeptdb.core.sequence import Sequence, correct_pdb_atoms
-from pypeptdb.core.molecule import Molecule
-from app.prototypes import ROOT_PATH
-
-def get_molecule(biln: str) -> Chem.Mol:
-    seq = Sequence(biln)
-    seq = correct_pdb_atoms(seq)
-    mol = Molecule(seq)
-    romol = mol.get_molecule(fmt="ROMol")
-    romol = Chem.AddHs(romol)
-    return romol, mol, seq
+def dist_from_conf(conformer, idx_i, idx_j):
+    pos_i = conformer.GetAtomPosition(int(idx_i))
+    pos_j = conformer.GetAtomPosition(int(idx_j))
+    vec_i = Point3D(pos_i.x, pos_i.y, pos_i.z)
+    vec_j = Point3D(pos_j.x, pos_j.y, pos_j.z)
+    return (vec_i - vec_j).Length()
 
 
-# frag1: A-G-A-T, DSSP: H-H-H-H
-dssp = "HHHHHHHHHH"
-# dssp = "EEEEEEEEEE"
-frag, molecule, seq = get_molecule("A-G-A-P-A-A-G-A-G-A")
+def get_dssp_constraints(backbone: List[dict]|List[tuple], dssp_labels: List[str], ref_conf: Chem.Conformer = None) -> List[Dict[str, float]]:
+    """
+    Build distance-only constraints for RDKit bounds matrix from DSSP labels.
+    
+    backbone: list of per-residue dicts with keys like {'N': int|None, 'CA': int|None, 'C': int|None, 'O': int|None, 'OXT': int|None}
+    dssp_labels: list or string of equal length with 'H', 'E', or '-'
+    
+    Returns a list of dicts: {'i': ia, 'j': ja, 'd': target_dist_A, 'eps': tolerance_A}
+    ready to be applied with your _set_band(bounds, i, j, d, eps).
+    """
+    # Tunable targets and tolerances (Å)
+    CA_CA_i1 = (3.80, 0.15)   # optional universal soft tether
+    
+    # Helix biases
+    H_Oi_Ni4  = (2.90, 0.30)
+    H_CA_i3   = (5.20, 0.30)
+    H_CA_i4   = (6.40, 0.30)
+    
+    # Beta "extendedness" biases (no pairing info, intra-chain only)
+    E_CA_i2   = (6.80, 0.35)
+    E_CA_i3   = (9.60, 0.45)
 
-mol = molecule.mol
-frag, bb, cons = minimize_fragment_with_dssp(mol, dssp_labels=dssp, maxIters=1000)
 
-AllChem.MMFFOptimizeMolecule(frag, maxIters=2000)
-pdb_string = Chem.MolToPDBBlock(frag)
+    n = len(backbone)
+    if isinstance(dssp_labels, str):
+        dssp = list(dssp_labels)
+    else:
+        dssp = dssp_labels
+    assert len(dssp) == n, "backbone and dssp_labels must have the same length"
+
+    # ensure backbone entries have required keys
+    if isinstance(backbone[0], list) or isinstance(backbone[0], tuple):
+        bb_dicts = []  # convert bb_romol_atoms to list of dicts assuming (N,CA,C,O)
+        for bb in backbone:
+            bb_dict = {'N': bb[0], 'CA': bb[1], 'C': bb[2], 'O': bb[3]}
+            bb_dicts.append(bb_dict)
+        backbone = bb_dicts
+
+    constraints: List[Dict[str, float]] = []
+    seen: Set[Tuple[int,int]] = set()
+
+    def add_constraint(ia: Optional[int], ja: Optional[int], d_eps: Tuple[float, float]):
+        if ia is None or ja is None:
+            return
+        if ia == ja:
+            return
+        i, j = (ia, ja) if ia < ja else (ja, ia)
+        key = (i, j)
+        if key in seen:
+            return
+        d, eps = d_eps
+        constraints.append({'i': i, 'j': j, 'd': float(d), 'eps': float(eps)})
+        seen.add(key)
+
+    # Optional universal CA-CA(i,i+1) tether to keep chain sane
+    # for i in range(n - 1):
+    #     ca_i  = backbone[i].get('CA')
+    #     ca_i1 = backbone[i+1].get('CA')
+    #     add_constraint(ca_i, ca_i1, CA_CA_i1)
+
+    # Helix H constraints
+    for i, lab in enumerate(dssp):
+        if lab != 'H':
+            continue
+
+        # O(i) ... N(i+4)
+        i4 = i + 4
+        if i4 < n and dssp[i4] == 'H':  # only apply when both are helical
+            oi = backbone[i].get('O')
+            n4 = backbone[i4].get('N')
+            add_constraint(oi, n4, H_Oi_Ni4)
+
+        # CA(i) ... CA(i+3)
+        i3 = i + 3
+        if i3 < n and dssp[i3] == 'H':
+            cai  = backbone[i].get('CA')
+            cai3 = backbone[i3].get('CA')
+            add_constraint(cai, cai3, H_CA_i3)
+
+        # CA(i) ... CA(i+4)
+        if i4 < n and dssp[i4] == 'H':
+            cai  = backbone[i].get('CA')
+            cai4 = backbone[i4].get('CA')
+            add_constraint(cai, cai4, H_CA_i4)
+
+    # Beta E constraints (local extendedness within the same segment)
+    for i, lab in enumerate(dssp):
+        if lab != 'E':
+            continue
+
+        # CA(i) ... CA(i+2)
+        i2 = i + 2
+        if i2 < n and dssp[i2] == 'E':
+            cai  = backbone[i].get('CA')
+            cai2 = backbone[i2].get('CA')
+            add_constraint(cai, cai2, E_CA_i2)
+
+        # CA(i) ... CA(i+3)
+        i3 = i + 3
+        if i3 < n and dssp[i3] == 'E':
+            cai  = backbone[i].get('CA')
+            cai3 = backbone[i3].get('CA')
+            add_constraint(cai, cai3, E_CA_i3)
+
+    # Peptide C(i)-N(i+1): use measured distance if available
+    for i, lab in enumerate(dssp):
+        if lab != "L":
+            continue
+
+        i1 = i + 1
+        if i1 < n and dssp[i1] == "L":
+            # ci  = backbone[i].get('C')
+            # ni1 = backbone[i1].get('N')
+            # if ci is None or ni1 is None:
+            #     continue
+            # if ref_conf is not None:
+            #     d = dist_from_conf(ref_conf, ci, ni1)
+            #     add_constraint(ci, ni1, (d, 0.07))
+            # else:
+            #     add_constraint(ci, ni1, (1.33, 0.07))  # canonical peptide bond length
+
+            # set all-vs-all distances for each backbone atom type
+            for atom_idx in backbone[i].values():
+                for other_atom_idx in backbone[i1].values():
+                    if atom_idx is None or other_atom_idx is None:
+                        continue
+                    if ref_conf is not None:
+                        print(f"Setting extended distance constraint for atoms {atom_idx}-{other_atom_idx}")
+                        d = dist_from_conf(ref_conf, atom_idx, other_atom_idx)
+                        print(f"Setting distance: {d:.2f} Å")
+                        add_constraint(atom_idx, other_atom_idx, (d, 0.10))
+
+    return constraints
 
 
-pdb_ref = ROOT_PATH / "data"
-with open(pdb_ref / "frag_dssp.pdb", "w") as f:
-    f.write(pdb_string)
+def set_distance_constraints(conformer_template, query_atoms: List[Tuple[int,int,int,int]], target_atoms: List[Tuple[int,int,int,int]],):
+
+    def add_constraint(constraints, i, j, d, eps, label=None):
+        constraints.append({'i': int(i), 'j': int(j), 'd': float(d), 'eps': float(eps)})
+        if label:
+            print(f"{label}: {d:.2f} Å (±{eps:.2f})")
+
+    constraints = []
+
+    confT = conformer_template
+    n_res = min(len(query_atoms), len(target_atoms))
+
+    # 1) Intra-residue geometry (tight)
+    # eps_intra = 0.08
+    # for (rN, rCA, rC, rO), (tN, tCA, tC, tO) in zip(query_atoms, target_atoms):
+    #     d = dist_from_conf(confT, tN,  tCA); add_constraint(constraints, rN,  rCA, d, eps_intra, "Template N-CA")
+    #     d = dist_from_conf(confT, tCA, tC ); add_constraint(constraints, rCA, rC,  d, eps_intra, "Template CA-C")
+    #     d = dist_from_conf(confT, tC,  tO ); add_constraint(constraints, rC,  rO,  d, eps_intra, "Template C-O")
+
+    # 2) Inter-residue peptide link + helpers (a bit looser)
+    eps_inter = 0.12  # you used 0.12 for C–N; keep that here
+    for i in range(n_res - 1):
+        rN0, rCA0, rC0, rO0 = query_atoms[i]
+        rN1, rCA1, rC1, rO1 = query_atoms[i+1]
+        tN0, tCA0, tC0, tO0 = target_atoms[i]
+        tN1, tCA1, tC1, tO1 = target_atoms[i+1]
+
+        # Core peptide bond
+        d = dist_from_conf(confT, tC0, tN1)
+        add_constraint(constraints, rC0, rN1, d, eps_inter, f"Template C-N (res {i}-{i+1})")
+
+        # Helpful link-angle/spacing constraints
+        # d = dist_from_conf(confT, tCA0, tN1)
+        # add_constraint(constraints, rCA0, rN1, d, 0.10, "Template CA(i)-N(i+1)")
+
+        # d = dist_from_conf(confT, tC0,  tCA1)
+        # add_constraint(constraints, rC0,  rCA1, d, 0.10, "Template C(i)-CA(i+1)")
+
+        # d = dist_from_conf(confT, tCA0, tCA1)
+        # add_constraint(constraints, rCA0, rCA1, d, 0.10, "Template CA-CA (i,i+1)")
+
+    return constraints
+    
+
+def _find_backbone_indices(mol: Chem.Mol, offset: int=0) -> Dict[str, Optional[int]]:
+    """
+    Return a dict with backbone atom indices for one residue:
+    {'N': iN, 'CA': iCA, 'C': iC, 'O': iO, 'OXT': iOXT or None}
+    If residue isn't an amino acid, returns {}.
+    """
+    # Match N-CA-C(=O) core with labeled atoms
+    patt = Chem.MolFromSmarts("[N:1]-[C:2]-[C:3](=[O:4])")
+    m = mol.GetSubstructMatch(patt)
+    if not m:
+        return {}
+
+    iN, iCA, iC, iOcarbonyl = m  # mapped order in patt
+
+    # Identify a terminal OXT if present:
+    iOXT = None
+    c_atom = mol.GetAtomWithIdx(iC)
+
+    # Check neighbors of the carbonyl carbon
+    has_N_neighbor = False
+    for b in c_atom.GetBonds():
+        nb = b.GetOtherAtom(c_atom)
+        # Carbonyl O already known via SMARTS (=O)
+        if nb.GetIdx() == iOcarbonyl:
+            continue
+        # Peptide/amidation link?
+        if nb.GetAtomicNum() == 7:  # N
+            has_N_neighbor = True
+        # Candidate OXT: single-bond O to the carbonyl carbon
+        if nb.GetAtomicNum() == 8 and b.GetBondType() == Chem.BondType.SINGLE:
+            # Free carboxyl O if it doesn't connect to any heavy atom besides the carbonyl C
+            # i.e., degree 1 (just C) or degree 2 where the other is H
+            heavy_neighbors = [a for a in nb.GetNeighbors() if a.GetAtomicNum() > 1 and a.GetIdx() != iC]
+            if len(heavy_neighbors) == 0:
+                iOXT = nb.GetIdx()
+
+    # If carbonyl C has an N neighbor (peptide/amide/cyclized), we must not name OXT
+    if has_N_neighbor:
+        iOXT = None
+
+    return {"N": iN + offset, "CA": iCA + offset, "C": iC + offset, "O": iOcarbonyl + offset, "OXT": iOXT + offset if iOXT is not None else None}
 
 
+def build_coordmap_for_chain(romol, chain_backbone, atoms: List[str]=[]):
+    """
+    atoms: "CA" -> only anchor CA's (robust, minimal)
+           "NCA" -> N and CA per residue
+           "NCACO" -> N, CA, C, O per residue
+           "all" -> every backbone atom in `chain_backbone`
+    chain_backbone: list of dicts with keys 'N','CA','C','O','OXT'
+                    [{'N': 51, 'CA': 50, 'C': 52, 'O': 53, 'OXT': None}, ...]
+    Returns: dict[parentAtomIdx] -> Point3D
+    """
+    default_atoms = ["N","CA","C","O"]
+    atoms_to_map = default_atoms or atoms
+    conf = romol.GetConformer()
+
+    # ensure backbone entries have required keys
+    if isinstance(chain_backbone[0], list) or isinstance(chain_backbone[0], tuple):
+        bb_dicts = []  # convert bb_romol_atoms to list of dicts assuming (N,CA,C,O)
+        for bb in chain_backbone:
+            bb_dict = {'N': bb[0], 'CA': bb[1], 'C': bb[2], 'O': bb[3]}
+            bb_dicts.append(bb_dict)
+        chain_backbone = bb_dicts
+
+    cmap = {}
+    for atom_backbone in chain_backbone:
+        for atom in atoms_to_map:
+            idx = atom_backbone.get(atom)
+            if idx is None: 
+                continue
+            p = conf.GetAtomPosition(int(idx))
+            cmap[int(idx)] = Point3D(p.x, p.y, p.z)
+    return cmap
+
+def get_coordmap_for_template_fragment(mol_template: Chem.Mol) -> Dict[int, Point3D]:
+    """
+    Given a template fragment mol, return a coordmap of backbone atoms.
+    """
+    backbone_smarts = Chem.MolFromSmarts("[N:1]-[C:2]-[C:3](=[O:4])")
+    backbone_atoms = mol_template.GetSubstructMatches(backbone_smarts)
+
+    cmap = {}
+    conf = mol_template.GetConformer()
+    for idx in backbone_atoms:
+        for atom_idx in idx:
+            p = conf.GetAtomPosition(int(atom_idx))
+            cmap[int(atom_idx)] = Point3D(p.x, p.y, p.z)
+    return cmap
 
 
+def get_rms(mol, mol_ref, query_indices, target_indices):
+    import math
+    delta2 = 0.0
+    for mi, newmi in zip(query_indices, target_indices):
+        d = (mol.GetConformer().GetAtomPosition(mi) - mol_ref.GetConformer().GetAtomPosition(newmi)).LengthSq()
+        delta2 += d
+    print('aligned core RMSD:',math.sqrt(delta2/len(query_indices)))
+
+def get_distance_constraints(
+    query_backbone: List[Tuple[int, int, int, int]],  # list of (N, CA, C, O) index tuples
+    target_backbone: List[Tuple[int, int, int, int]],  # list of (N, CA, C, O) index tuples
+    target_conformer: Chem.Conformer,
+) -> List[Dict[str, float]]:
+    """
+    Given backbone atom index tuples for query and target fragments,
+    derive C(i)-N(i+1) distance constraints from the target conformer.
+    
+    Returns a list of dicts: {'i': ia, 'j': ja, 'd': target_dist_A, 'eps': tolerance_A}
+    ready to be applied with your _set_band(bounds, i, j, d, eps).
+    """
+    epsilon = 0.12  # Å tolerance for C-N distances
+    constraints: List[Dict[str, float]] = []
+
+    match_length = min(len(query_backbone), len(target_backbone))
+    query_backbone = query_backbone[:match_length]
+    target_backbone = target_backbone[:match_length]
+
+    # for i in range(match_length-1):
+    #     ci = query_backbone[i][2]  # C
+    #     ni1 = query_backbone[i+1][0]  # N(i+1)
+    #     cti = target_backbone[i][2]  # C
+    #     nti1 = target_backbone[i+1][0]  # N(i+1)
+
+    #     target_dist = dist_from_conf(target_conformer, cti, nti1)
+    #     constraints.append({'i': ci, 'j': ni1, 'd': target_dist, 'eps': epsilon})
+
+    # for i in range(match_length-2):
+    #     ci = query_backbone[i][2]  # C
+    #     ni1 = query_backbone[i+2][0]  # N(i+1)
+    #     cti = target_backbone[i][2]  # C
+    #     nti1 = target_backbone[i+2][0]  # N(i+1)
+
+    #     target_dist = dist_from_conf(target_conformer, cti, nti1)
+    #     constraints.append({'i': ci, 'j': ni1, 'd': target_dist, 'eps': epsilon})
+
+
+    for i in range(match_length-3):
+        query_ci = query_backbone[i][2]  # C
+        query_ni_3 = query_backbone[i+3][0]  # N(i+3)
+        target_ci = target_backbone[i][2]  # C
+        target_ni_3 = target_backbone[i+3][0]  # N(i+31)
+
+        target_dist = dist_from_conf(target_conformer, target_ci, target_ni_3)
+        constraints.append({'i': query_ci, 'j': query_ni_3, 'd': target_dist, 'eps': epsilon})
+
+        # query_ni = query_backbone[i][0]  # N
+        # query_ci_3 = query_backbone[i+3][2]  # C(i+3)
+        # target_ni = target_backbone[i][0]  # N
+        # target_ci_3 = target_backbone[i+3][2]  # C(i+3)
+
+        # target_dist = dist_from_conf(target_conformer, target_ni, target_ci_3)
+        # constraints.append({'i': query_ni, 'j': query_ci_3, 'd': target_dist, 'eps': epsilon})
+
+    return constraints
+
+
+def get_distance_constraints_all_pairs(
+    query_backbone: List[Tuple[int, int, int, int]],
+    target_backbone: List[Tuple[int, int, int, int]],
+    target_conformer,
+    *,
+    max_span: Optional[int] = None,   # e.g., 2 limits to |i-j| <= 2; None = no limit
+    eps_intra: float = 0.08,          # same-residue tolerance
+    eps_inter: float = 0.12,          # across-residues tolerance
+) -> List[Dict[str, float]]:
+    """
+    Build distance constraints for *all-vs-all* pairs of backbone atoms
+    (N, CA, C, O) across the matched portion of query/target.
+    Each constraint is {'i': qi, 'j': qj, 'd': target_dist_A, 'eps': tol_A}.
+    """
+    def dist_from_conf(conf, a, b):
+        pa = conf.GetAtomPosition(int(a))
+        pb = conf.GetAtomPosition(int(b))
+        dx = pa.x - pb.x; dy = pa.y - pb.y; dz = pa.z - pb.z
+        return (dx*dx + dy*dy + dz*dz) ** 0.5
+
+    # align lengths
+    L = min(len(query_backbone), len(target_backbone))
+    qbb = query_backbone[:L]
+    tbb = target_backbone[:L]
+
+    constraints: List[Dict[str, float]] = []
+    atom_ids = (0, 1, 2, 3)  # indices within (N, CA, C, O)
+
+    for i in range(L):
+        for j in range(L):
+            if max_span is not None and abs(i - j) > max_span:
+                continue
+            same_res = (i == j)
+            eps = eps_intra if same_res else eps_inter
+
+            q_iN, q_iCA, q_iC, q_iO = qbb[i]
+            t_iN, t_iCA, t_iC, t_iO = tbb[i]
+            q_jN, q_jCA, q_jC, q_jO = qbb[j]
+            t_jN, t_jCA, t_jC, t_jO = tbb[j]
+
+            q_atoms_i = (q_iN, q_iCA, q_iC, q_iO)
+            t_atoms_i = (t_iN, t_iCA, t_iC, t_iO)
+            q_atoms_j = (q_jN, q_jCA, q_jC, q_jO)
+            t_atoms_j = (t_jN, t_jCA, t_jC, t_jO)
+
+            # all-vs-all across the 4 backbone atoms
+            for ai in atom_ids:
+                qi = int(q_atoms_i[ai])
+                ti = int(t_atoms_i[ai])
+                for aj in atom_ids:
+                    qj = int(q_atoms_j[aj])
+                    tj = int(t_atoms_j[aj])
+
+                    if qi == qj:          # skip zero-distance self pair
+                        continue
+
+                    d = dist_from_conf(target_conformer, ti, tj)
+                    constraints.append({'i': qi, 'j': qj, 'd': float(d), 'eps': float(eps)})
+
+    return constraints
+
+
+if __name__ == "__main__":
+    from pypeptdb.core.sequence import Sequence, correct_pdb_atoms
+    from pypeptdb.core.molecule import Molecule
+    from pypeptdb.core.conformer import Conformer
+    from app.prototypes import ROOT_PATH
+
+    def get_molecule(biln: str) -> Chem.Mol:
+        seq = Sequence(biln)
+        seq = correct_pdb_atoms(seq)
+        mol = Molecule(seq)
+        romol = mol.get_molecule(fmt="ROMol")
+        romol = Chem.AddHs(romol)
+        Conformer.fix_hydrogen_atom_names(romol)
+        return romol, mol, seq
+
+
+    # frag1: A-G-A-T, DSSP: H-H-H-H
+    dssp = "HHHHHHHHHH"
+    # dssp = "EEEEEEEEEE"
+    frag, molecule, seq = get_molecule("A-G-A-P-A-A-G-A-G-A")
+
+    mol = molecule.mol
+    frag, bb, cons = minimize_fragment_with_dssp(mol, dssp_labels=dssp, maxIters=1000)
+
+    AllChem.MMFFOptimizeMolecule(frag, maxIters=2000)
+    pdb_string = Chem.MolToPDBBlock(frag)
+
+
+    pdb_ref = ROOT_PATH / "data"
+    with open(pdb_ref / "frag_dssp.pdb", "w") as f:
+        f.write(pdb_string)
+
+# --------------------------------------------------------------------------
+# -------------- Testing backbone map from unlinked fragments --------------
+# --------------------------------------------------------------------------
+
+    romol, molecule, seq = get_molecule("P-A-K(1,3)-A-A-G-A-D.A(1,1)-G-A-H-E")
+    bounds = Chem.rdDistGeom.GetMoleculeBoundsMatrix(romol)
+    dssp = ["HHHHHHHH", "LLLLL"]  # by chain "LLLLL", "EEEEE", "HHHHH"
+    backbone_smiles = Chem.MolFromSmiles("NCC(=O)")
+    backbone_atoms = romol.GetSubstructMatches(backbone_smiles)
+
+    fragments = Chem.GetMolFrags(romol, asMols=False, sanitizeFrags=False)
+    print(len(fragments), "fragments found")
+
+    backbone_by_chain = {}
+    for monomer in molecule.monomers:
+        if monomer['m_type'] != "aa":
+            continue
+        chain_id = monomer['m_chainID']
+        if chain_id not in backbone_by_chain:
+            backbone_by_chain[chain_id] = []
+        bb_atoms = _find_backbone_indices(monomer['m_romol'], offset=monomer['offset'])
+        if bb_atoms:
+            backbone_by_chain[chain_id].append(bb_atoms)
+        else:
+            print(f"Warning: could not find backbone for residue {monomer['m_name']} in chain {chain_id}")
+
+    cmap = None
+    for i, chain in enumerate(backbone_by_chain.values()):
+        print(f"Chain {i}, length {len(chain)}")
+        if 'L' in dssp[i]:
+            preset_backbone_dihedrals(romol, chain, dssp[i])
+            conf = romol.GetConformer()
+            cmap = build_coordmap_for_chain(romol, chain, atoms=["CA","N","C","O"])
+        else:
+            conf = None
+        constraints = get_dssp_constraints(backbone=chain, dssp_labels=dssp[i], ref_conf=conf)
+        set_constraints_to_bounds(bounds, constraints)
+
+    # Generate 3D conformation with constraints
+    parameters = AllChem.ETKDGv3()
+    parameters.randomSeed = 0xF00D
+    parameters.useRandomCoords = True
+    parameters.enforceChirality = True
+    DistanceGeometry.DoTriangleSmoothing(bounds)
+    parameters.SetBoundsMat(bounds)
+    if cmap:
+        parameters.SetCoordMap(cmap)
+
+    AllChem.EmbedMolecule(romol, parameters)
+    pdb_string = Chem.MolToPDBBlock(romol)
+    pdb_ref = ROOT_PATH / "data"
+    with open(pdb_ref / "peptide_dssp_by_chain.pdb", "w") as f:
+        f.write(pdb_string)
+
+        # Write mpdb with all conformers
+    conf_ids = AllChem.EmbedMultipleConfs(romol, numConfs=10, params=parameters)
+    pdb_string = Chem.MolToPDBBlock(romol, confId=-1)
+    with open(pdb_ref / "peptide_dssp_by_chain_multiple.pdb", "w") as f:
+        f.write(pdb_string)
+
+# --------------------------------------------------------------------------
+# ------------------- Testing backbone map to 3D template ------------------
+# --------------------------------------------------------------------------
+    import requests
+    from itertools import chain as chain_ittertools
+    from app.prototypes.lib.pdb_template import load_template_fragment_as_rdkit
+    from app.prototypes.map_pdbmol2res import compute_mcs_match
+
+    backbone_smarts = Chem.MolFromSmarts("[N:1]-[C:2]-[C:3](=[O:4])")
+    # backbone_smiles = Chem.MolFromSmiles("NCC(=O)")
+
+    offset = 8
+    # get pypept molecule
+    romol, molecule, seq = get_molecule("dT-dT-dC-C-P-S-I-V-A-R-S-N-A-A-A-A-A-A")
+    dssp = ["HHHHHHHHHHHHHHHHHH", "EEEEE"]  # by chain 'EEEEEEEEEEEEEEEEEE', "HHHHHHHHHHHHHHHHHH", "LLLLLLLLLLLLLLLLLL"
+
+    # get backbone atoms from molecule
+    bb_romol_atoms = romol.GetSubstructMatches(backbone_smarts)
+    if offset > 0 and len(bb_romol_atoms) > offset:
+        bb_romol_atoms_offset = bb_romol_atoms[offset:]
+
+    # get template fragment from PDB
+    pdb_id = "1CRN"
+    url = f"https://files.rcsb.org/download/{pdb_id}.pdb"
+    pdb_source = requests.get(url).text
+
+    mol_template, amap, pdb_block = load_template_fragment_as_rdkit(
+        pdb_source=pdb_source,
+        chain_id="A",
+        residues="7-15",
+        keep_hetatm=False,
+        sanitize=True,
+        remove_hs=False,
+    )
+
+    # get backbone atoms from molecule
+    bb_template_atoms = mol_template.GetSubstructMatches(backbone_smarts)
+
+    match_length = min(len(bb_romol_atoms_offset), len(bb_template_atoms))
+    # use first chain's DSSP and mask dssp overlapping with template later
+    dssp_segment = dssp[0]
+    dssp_segment_masked = []
+    for i, letter in enumerate(dssp_segment):
+        if i < offset or i >= offset + match_length:
+            dssp_segment_masked.append(letter)
+        else:
+            dssp_segment_masked.append("-")
+
+
+    # map pypept bb_atoms to template bb_atoms coordinates
+    conformer_template = mol_template.GetConformer()
+    cmap = {}
+    for i in range(match_length):
+        bb_atom = bb_romol_atoms_offset[i]
+        tgt_bb_atom = bb_template_atoms[i]
+        for j, atom_idx in enumerate(bb_atom):
+            tgt_atom_idx = tgt_bb_atom[j]
+            p = conformer_template.GetAtomPosition(int(tgt_atom_idx))
+            cmap[int(atom_idx)] = Point3D(p.x, p.y, p.z)
+
+
+    # set up distance geometry with constraints
+    bounds = Chem.rdDistGeom.GetMoleculeBoundsMatrix(romol)
+    # derive some constraints from template to help guide embedding
+    constraints = get_distance_constraints(
+        query_backbone=bb_romol_atoms_offset,
+        target_backbone=bb_template_atoms,
+        target_conformer=conformer_template,
+    )
+    set_constraints_to_bounds(bounds, constraints)
+
+    # apply constraints from DSSP to non-matching regions if any
+    cmap_dihedrals = {}
+    if any(x != '-' for x in dssp_segment_masked):
+        if 'L' in dssp_segment_masked:
+            preset_backbone_dihedrals(romol, bb_romol_atoms, dssp_segment_masked)
+            extended_conf = romol.GetConformer()
+            # cmap_dihedrals = build_coordmap_for_chain(romol, bb_romol_atoms)
+        else:
+            extended_conf = None
+        dssp_constraints = get_dssp_constraints(
+            backbone=bb_romol_atoms,
+            dssp_labels=dssp_segment_masked,
+            ref_conf=extended_conf
+        )
+        set_constraints_to_bounds(bounds, dssp_constraints)
+
+    merged_cmap = {**cmap_dihedrals, **cmap}  # keys from cmap take precedence
+    cmap = merged_cmap
+
+    # Generate 3D conformation with constraints
+    parameters = AllChem.ETKDGv3()  # ETKDGv3, KDG
+    parameters.randomSeed = 0xF00D
+    parameters.useRandomCoords = True  # True, False
+    parameters.enforceChirality = False
+    parameters.verbose = False
+    if cmap:
+        parameters.SetCoordMap(cmap)
+    DistanceGeometry.DoTriangleSmoothing(bounds)
+    parameters.SetBoundsMat(bounds)
+
+
+    # embed with time computation duration
+    import time
+    for i in range(1):
+        print(f"Embedding trial {i+1}...")
+        start_time = time.time()
+        AllChem.EmbedMolecule(romol, parameters)
+        end_time = time.time()
+        print(f"Embedding completed in {end_time - start_time:.2f} seconds.")
+        # get_rms(
+        #     romol,
+        #     mol_template,
+        #     query_indices=list(chain_ittertools.from_iterable(bb_romol_atoms_offset[:match_length])),
+        #     target_indices=list(chain_ittertools.from_iterable(bb_template_atoms[:match_length]))
+        # )
+        # print(f"RMSD after embedding trial {i+1} computed.")
+
+    
+    atom_map_pairs = [
+        (q_idx, t_idx)
+        for q_tuple, t_tuple in zip(bb_romol_atoms_offset[:match_length], bb_template_atoms)
+        for q_idx, t_idx in zip(q_tuple, t_tuple)
+        if q_idx is not None and t_idx is not None
+    ]
+
+    AllChem.AlignMol(romol, mol_template, atomMap=atom_map_pairs)
+    get_rms(
+        romol,
+        mol_template,
+        query_indices=list(chain_ittertools.from_iterable(bb_romol_atoms_offset[:match_length])),
+        target_indices=list(chain_ittertools.from_iterable(bb_template_atoms[:match_length]))
+    )
+
+    from rdkit.Chem import rdForceFieldHelpers
+    mcp = Chem.Mol(romol)
+    mmffps = rdForceFieldHelpers.MMFFGetMoleculeProperties(mcp)
+    ff = rdForceFieldHelpers.MMFFGetMoleculeForceField(mcp,mmffps)
+    for bb in bb_romol_atoms:
+        if bb not in bb_romol_atoms_offset:
+            for atom_idx in bb:
+                ff = rdForceFieldHelpers.MMFFGetMoleculeForceField(mcp,mmffps)
+    maxIters = 10            
+    while ff.Minimize(maxIts=1000) and maxIters>0:
+        maxIters -= 1
+
+     # Write pdb of aligned molecule
+    pdb_string = Chem.MolToPDBBlock(romol)
+    pdb_ref = ROOT_PATH / "data"
+    with open(pdb_ref / "peptide_pdb-template.pdb", "w") as f:
+        f.write(pdb_string)
+
+    # Write mpdb with all conformers
+    conf_ids = AllChem.EmbedMultipleConfs(romol, numConfs=5, params=parameters)
+    pdb_string = Chem.MolToPDBBlock(romol, confId=-1)
+    with open(pdb_ref / "peptide_pdb-template_multiple.pdb", "w") as f:
+        f.write(pdb_string)
+
+
+    # look at bounds distances
+    
+    for i in range(bounds.shape[0]):
+        for j in range(i+1, bounds.shape[1]):
+            lb = bounds[j, i]
+            ub = bounds[i, j]
+            if lb > ub:
+                buf_lb = lb
+                lb = ub
+                ub = buf_lb
+                bounds[j, i] = lb
+                bounds[i, j] = ub
+                print(f"Atom pair {i}-{j} - lb: {lb:.2f} Å;  ub: {ub:.2f} Å")
+
+    for atom_idx_i in cmap.keys():
+        for atom_idx_j in cmap.keys():
+            if atom_idx_i >= atom_idx_j:
+                continue
+            ub = bounds[atom_idx_i, atom_idx_j]
+            lb = bounds[atom_idx_j, atom_idx_i]
+            d = (cmap[atom_idx_i] - cmap[atom_idx_j]).Length()
+            print(f"Backbone pair {atom_idx_i}-{atom_idx_j} - lb: {lb:.2f} Å;  ub: {ub:.2f} Å;  target: {d:.2f} Å")
+
+
+    # check coordinates in cmap_dihedrals
+    for atom_idx, point in merged_cmap.items():
+        p = romol.GetConformer().GetAtomPosition(int(atom_idx))
+        d = (point - Point3D(p.x, p.y, p.z)).Length()
+        print(f"Dihedral-mapped atom {atom_idx} deviation: {d:.2f} Å")
