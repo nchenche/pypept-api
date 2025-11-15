@@ -1,6 +1,8 @@
+import itertools
 from typing import List, Dict, Tuple, Optional, Set
+import random
 from rdkit import Chem, DistanceGeometry
-from rdkit.Chem import AllChem, rdMolTransforms, rdFMCS
+from rdkit.Chem import AllChem, rdMolTransforms, rdFMCS, rdDistGeom
 from rdkit.Chem.rdForceFieldHelpers import UFFGetMoleculeForceField
 from rdkit.Chem import rdMolTransforms
 from rdkit.Geometry import Point3D
@@ -632,6 +634,33 @@ def get_distance_constraints_all_pairs(
     return constraints
 
 
+def set_parameters(*args, **kwargs):
+    """ Set parameters for embedding
+    
+    Handles:
+        - distance geometry method
+        - randomSeed
+        - useRandomCoords
+        - enforceChirality
+        - verbose
+        - coordMap if exists
+        - bounds matrix if exists
+    """
+    parameters = kwargs.get('method', AllChem.ETKDGv3())
+    parameters.randomSeed = kwargs.get('randomSeed', 0xF00D)
+    parameters.useRandomCoords = kwargs.get('useRandomCoords', True)  # True, False
+    parameters.enforceChirality = kwargs.get('enforceChirality', False)
+    parameters.verbose = kwargs.get('verbose', False)
+    parameters.trackFailures = kwargs.get('trackFailures', False)
+    if 'cmap' in kwargs and kwargs['cmap']:
+        parameters.SetCoordMap(kwargs['cmap'])
+    if 'bounds' in kwargs and kwargs['bounds']:
+        DistanceGeometry.DoTriangleSmoothing(kwargs['bounds'])
+        parameters.SetBoundsMat(kwargs['bounds'])
+
+    return parameters
+
+
 if __name__ == "__main__":
     from pypeptdb.core.sequence import Sequence, correct_pdb_atoms
     from pypeptdb.core.molecule import Molecule
@@ -907,17 +936,18 @@ if __name__ == "__main__":
 
 # --------------------------------------------------------------------------
 # --------- Testing backbone map to 3D template for multiple chains --------
+# --------- STRATEGY 1: EMBEDDING WITH SIMULTANEOUSLY MAPPED CHAINS --------
 # --------------------------------------------------------------------------
     # backbone_smarts = Chem.MolFromSmarts("[N:1]-[C:2]-[C:3](=[O:4])")
     # get template fragment from PDB
-    pdb_id = "1CRN"
+    pdb_id = "9RV6" # "1CRN"
     url = f"https://files.rcsb.org/download/{pdb_id}.pdb"
     pdb_source = requests.get(url).text
     
     mol_template1, amap, pdb_block = load_template_fragment_as_rdkit(
         pdb_source=pdb_source,
         chain_id="A",
-        residues="1-10",
+        residues="4-15",
         keep_hetatm=False,
         sanitize=True,
         remove_hs=False,
@@ -926,7 +956,7 @@ if __name__ == "__main__":
     mol_template2, amap, pdb_block = load_template_fragment_as_rdkit(
         pdb_source=pdb_source,
         chain_id="A",
-        residues="11-20",
+        residues="21-30",
         keep_hetatm=False,
         sanitize=True,
         remove_hs=False,
@@ -935,7 +965,8 @@ if __name__ == "__main__":
 
     offset = 0
     # get pypept molecule
-    romol, molecule, seq = get_molecule("P-A-K(1,3)-A-A-G-A-D.A(1,1)-G-A-H-E-F-R-T-I")
+    romol, molecule, seq = get_molecule("P-A-A-A-G-A-K(1,3)-D.S(1,1)-N-F-N-V-C-R-L-P-G")
+    romol, molecule, seq = get_molecule("P-A-A-A-G-A-K-D-G-R-E-A(1,2).S(1,1)-N-F-N-V-C-R-L-P-G")
     
     # get backbone atoms by chain
     backbone_by_chain = {}
@@ -985,15 +1016,268 @@ if __name__ == "__main__":
             tgt_atom_idx = tgt_bb_atom[j]
             p = conformer_template_2.GetAtomPosition(int(tgt_atom_idx))
             cmap_2[int(atom_idx)] = Point3D(p.x, p.y, p.z)
-    
+
+    # align molecule to template
+    at_idx_chain_1 = [tuple(x.values()) for x in backbone_by_chain[0][:match_length_1]]
+    atom_map_pairs_1 = [
+        (q_idx, t_idx)
+        for q_tuple, t_tuple in zip(at_idx_chain_1, bb_atoms_template1[:match_length_1])
+        for q_idx, t_idx in zip(q_tuple, t_tuple)
+        if q_idx is not None and t_idx is not None
+    ]
+
+    at_idx_chain_2 = [tuple(x.values()) for x in backbone_by_chain[1][:match_length_2]]
+    atom_map_pairs_2 = [
+        (q_idx, t_idx)
+        for q_tuple, t_tuple in zip(at_idx_chain_2, bb_atoms_template2[:match_length_2])
+        for q_idx, t_idx in zip(q_tuple, t_tuple)
+        if q_idx is not None and t_idx is not None
+    ]
+
+
+    mapping_ratio = 0.6
+    res = -1
+    while mapping_ratio >= 0.1 and res == -1:
+        max_attempts = 20
+        for attempt in range(max_attempts):
+
+            # create cmap from both chains; select random atoms from both cmaps
+            selected_cmap_keys_1 = random.sample(list(cmap_1.keys()), k=int(len(cmap_1) * mapping_ratio))
+            selected_cmap_keys_2 = random.sample(list(cmap_2.keys()), k=int(len(cmap_2) * mapping_ratio))
+            selected_cmap = {}
+            for key in selected_cmap_keys_1:
+                selected_cmap[key] = cmap_1[key]
+            for key in selected_cmap_keys_2:
+                selected_cmap[key] = cmap_2[key]
+            
+            # set parameters with selected cmap
+            parameters_1 = set_parameters(
+                clearConfs=True,
+                useRandomCoords=True,
+                cmap=selected_cmap,
+                trackFailures=True,
+            )
+
+            seed =  random.randint(0, 2**16)
+            parameters_1.randomSeed = (attempt+1) * seed
+            start_time = time.time()
+            print(f"Embedding attempt {attempt+1}...")
+            res = AllChem.EmbedMolecule(romol, parameters_1)
+            if res == 0:
+                end_time = time.time()
+                print(f"Embedding succeeded in {end_time - start_time:.2f} seconds.")
+
+                # align molecule to template if useRandomCoords=False
+                if parameters_1.useRandomCoords == False:
+                    AllChem.AlignMol(romol, mol_template1, atomMap=atom_map_pairs_1)
+                    get_rms(
+                        romol,
+                        mol_template1,
+                        query_indices=list(chain_ittertools.from_iterable(at_idx_chain_1)),
+                        target_indices=list(chain_ittertools.from_iterable(bb_atoms_template1[:match_length_1]))
+                    )
+
+                    AllChem.AlignMol(romol, mol_template2, atomMap=atom_map_pairs_2)
+                    get_rms(
+                        romol,
+                        mol_template2,
+                        query_indices=list(chain_ittertools.from_iterable(at_idx_chain_2)),
+                        target_indices=list(chain_ittertools.from_iterable(bb_atoms_template2[:match_length_2]))
+                    )
+
+                pdb_string = Chem.MolToPDBBlock(romol)
+                pdb_ref = ROOT_PATH / "data"
+                with open(pdb_ref / "peptide_pdb-template_by_chain.pdb", "w") as f:
+                    f.write(pdb_string)
+                break
+            else:
+                print(f"Embedding failed (seed={parameters_1.randomSeed}; mapping_ratio={mapping_ratio}), retrying...")
+        else:
+            print(f"Embedding failed after {max_attempts} attempts. Now reducing mapping ratio to {mapping_ratio - 0.1:.2f} and retrying...")
+            mapping_ratio -= 0.1
+
+
+# --------------------------------------------------------------------------
+# --------- Testing backbone map to 3D template for multiple chains --------
+# --------- STRATEGY 2: EMBEDDING WITH SEQUENTIAL MAPPING OF CHAINS --------
+# --------------------------------------------------------------------------
+import math
+from rdkit.Geometry import Point3D
+
+def rigidly_fix_link_distance(mol, chain2_atom_indices, a_idx, b_idx, target_dist):
+    """
+    mol: ROMol with current conformer
+    chain2_atom_indices: list/set of atom indices belonging to chain 2
+    a_idx: link atom on chain 1
+    b_idx: link atom on chain 2 (this one will be moved)
+    target_dist: desired distance (e.g. 2.05 for S-S, 1.33 for C-N)
+    """
+    conf = mol.GetConformer()
+    pA = conf.GetAtomPosition(int(a_idx))
+    pB = conf.GetAtomPosition(int(b_idx))
+
+    vx = pB.x - pA.x
+    vy = pB.y - pA.y
+    vz = pB.z - pA.z
+    d = math.sqrt(vx*vx + vy*vy + vz*vz)
+    if d == 0:
+        return  # degenerate, nothing to do
+
+    # New target position for B along the same direction A→B but with desired length
+    scale = target_dist / d
+    pB_new = Point3D(
+        pA.x + vx * scale,
+        pA.y + vy * scale,
+        pA.z + vz * scale,
+    )
+
+    # Translation vector applied to all atoms of chain 2
+    dx = pB_new.x - pB.x
+    dy = pB_new.y - pB.y
+    dz = pB_new.z - pB.z
+
+    for idx in chain2_atom_indices:
+        p = conf.GetAtomPosition(int(idx))
+        conf.SetAtomPosition(int(idx), Point3D(p.x + dx, p.y + dy, p.z + dz))
+
+    def pick_linker_with_backbone(linker_matches: Tuple[Tuple[int,...], ...], bb_dict: Dict[str,int]):
+        bb_set = set(bb_dict.values())
+        # pick tuple with maximum overlap
+        best = max(linker_matches, key=lambda t: sum(x in bb_set for x in t))
+        overlap = [x for x in best if x in bb_set]
+        return best, overlap
     
 
-    # # generate conformer with contrainedEmbed
-    # parameters = AllChem.ETKDGv3()  # ETKDGv3, KDG
-    # parameters.randomSeed = 0xF00D
-    # parameters.useRandomCoords = True  # True, False
-    # parameters.enforceChirality = False
-    # parameters.verbose = False
-    # if cmap:
-    #     parameters.SetCoordMap(cmap)
-        
+
+    # backbone_smarts = Chem.MolFromSmarts("[N:1]-[C:2]-[C:3](=[O:4])")
+    # get template fragment from PDB
+    pdb_id = "9RV6" # "1CRN"
+    url = f"https://files.rcsb.org/download/{pdb_id}.pdb"
+    pdb_source = requests.get(url).text
+    
+    mol_template1, amap, pdb_block = load_template_fragment_as_rdkit(
+        pdb_source=pdb_source,
+        chain_id="A",
+        residues="4-15",
+        keep_hetatm=False,
+        sanitize=True,
+        remove_hs=False,
+    )
+    
+    mol_template2, amap, pdb_block = load_template_fragment_as_rdkit(
+        pdb_source=pdb_source,
+        chain_id="A",
+        residues="71-80",
+        keep_hetatm=False,
+        sanitize=True,
+        remove_hs=False,
+    )
+
+
+    offset = 0
+    # get pypept molecule
+    # romol, molecule, seq = get_molecule("P-A-A-A-G-A-K(1,3)-D.S(1,1)-N-F-N-V-C-R-L-P-G")
+    romol, molecule, seq = get_molecule("P-A-A-A-G-A-K-D-G-R-E-A(1,2).S(1,1)-N-F-N-V-C-R-L-P-G-A-G-T-E")
+    
+    # get backbone atoms by chain
+    backbone_by_chain = {}
+    for monomer in molecule.monomers:
+        if monomer['m_type'] != "aa":
+            continue
+        chain_id = monomer['m_chainID']
+        if chain_id not in backbone_by_chain:
+            backbone_by_chain[chain_id] = []
+        bb_atoms = _find_backbone_indices(monomer['m_romol'], offset=monomer['offset'])
+        if bb_atoms:
+            backbone_by_chain[chain_id].append(bb_atoms)
+        else:
+            print(f"Warning: could not find backbone for residue {monomer['m_name']} in chain {chain_id}")
+
+
+    # get backbone atoms from templates
+    bb_atoms_template1 = mol_template1.GetSubstructMatches(backbone_smarts)
+    bb_atoms_template2 = mol_template2.GetSubstructMatches(backbone_smarts)
+
+    # determine match length
+    match_length_1 = min(len(backbone_by_chain.get(0)), len(bb_atoms_template1))
+    match_length_2 = min(len(backbone_by_chain.get(1)), len(bb_atoms_template2))
+    
+    # map pypept bb_atoms to template bb_atoms coordinates
+    conformer_template_1 = mol_template1.GetConformer()
+    conformer_template_2 = mol_template2.GetConformer()
+    
+    cmap_1 = {}
+    for i in range(match_length_1):
+        bb_atom = backbone_by_chain.get(0)[i]
+        tgt_bb_atom = bb_atoms_template1[i]
+        for j, atom_idx in enumerate(bb_atom.values()):
+            if atom_idx is None:
+                continue
+            tgt_atom_idx = tgt_bb_atom[j]
+            p = conformer_template_1.GetAtomPosition(int(tgt_atom_idx))
+            cmap_1[int(atom_idx)] = Point3D(p.x, p.y, p.z)
+
+    # embed first chain
+    parameters = set_parameters(
+        clearConfs=True,
+        useRandomCoords=True,
+        cmap=cmap_1,
+        trackFailures=True,
+    )
+    AllChem.EmbedMolecule(romol, parameters)
+
+    pdb_string = Chem.MolToPDBBlock(romol)
+    pdb_ref = ROOT_PATH / "data"
+    with open(pdb_ref / "peptide_pdb-template_chain_1.pdb", "w") as f:
+        f.write(pdb_string)
+
+    # map pypept bb_atoms to template bb_atoms coordinates for second chain
+    cmap_2 = {}
+    for i in range(match_length_2):
+        bb_atom = backbone_by_chain.get(1)[i]
+        tgt_bb_atom = bb_atoms_template2[i]
+        for j, atom_idx in enumerate(bb_atom.values()):
+            if atom_idx is None:
+                continue
+            tgt_atom_idx = tgt_bb_atom[j]
+            p = conformer_template_2.GetAtomPosition(int(tgt_atom_idx))
+            cmap_2[int(atom_idx)] = Point3D(p.x, p.y, p.z)
+
+    # set coordinates for second chain
+    for atom_idx, point in cmap_2.items():
+        romol.GetConformer().SetAtomPosition(int(atom_idx), point)
+
+    pdb_string = Chem.MolToPDBBlock(romol)
+    pdb_ref = ROOT_PATH / "data"
+    with open(pdb_ref / "peptide_pdb-template_chain_2.pdb", "w") as f:
+        f.write(pdb_string)
+    
+    from rdkit.Chem import rdForceFieldHelpers
+    ff_mol_prop = rdForceFieldHelpers.MMFFGetMoleculeProperties(romol)
+    ff = rdForceFieldHelpers.MMFFGetMoleculeForceField(romol, ff_mol_prop)
+
+    # define flexible linkers
+    linker_smarts = Chem.MolFromSmarts("C(=O)NCC(=O)N")  # peptide bond + CA + peptide bond
+    linker_matches = romol.GetSubstructMatches(linker_smarts)
+    last_bb_atoms_chain_1 = backbone_by_chain.get(0)[match_length_1 - 1]
+    first_bb_atoms_chain_2 = backbone_by_chain.get(1)[0]
+    linker_atoms = set(last_bb_atoms_chain_1.values()).union(set(first_bb_atoms_chain_2.values()))
+    linker_atoms, _ = pick_linker_with_backbone(linker_matches, last_bb_atoms_chain_1)
+
+
+    # minimize entire moleculue by keeping mapped atoms fixed
+    for i in range(romol.GetNumAtoms()):
+        if i not in linker_atoms:
+            ff.AddFixedPoint(i)
+
+    for i in range(5):
+        ff.Minimize(maxIts=500)
+
+
+    pdb_string = Chem.MolToPDBBlock(romol)
+    pdb_ref = ROOT_PATH / "data"
+    with open(pdb_ref / "peptide_pdb-template_both_chains_minimized.pdb", "w") as f:
+        f.write(pdb_string)
+
+
+    # remap atom
