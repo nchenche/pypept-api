@@ -15,6 +15,32 @@ logger = get_logger(__name__)
 bp = Blueprint('monomers', __name__)
 
 
+@bp.route('/status', methods=['GET'])
+def get_monomers_status():
+    """Get the status of the monomers database.
+    
+    Examples:
+        GET /api/db/status
+    """
+    try:
+        response = {
+            "status": "success",
+            "data": "Monomers API is operational.",
+            "meta": {
+                "timestamp": datetime.datetime.now().isoformat() + "Z"
+            }
+        }
+        return jsonify(response), 200
+    except Exception as e:
+        return jsonify({
+            "status": "error",
+            "message": f"An unexpected error occurred: {str(e)}",
+            "meta": {
+                "timestamp": datetime.datetime.now().isoformat() + "Z",
+                "error_code": 500
+            }
+        }), 500
+
 @bp.route('/monomers', methods=['GET'])
 def get_monomers():
     """Fetch a list of monomers based on query parameters.
