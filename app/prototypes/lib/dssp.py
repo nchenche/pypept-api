@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 import itertools
 from typing import List, Dict, Tuple, Optional, Set
 import random
@@ -663,6 +664,50 @@ def get_distance_constraints_all_pairs(
     return constraints
 
 
+def rigidly_fix_link_distance(mol, chain2_atom_indices, a_idx, b_idx, target_dist):
+    """
+    mol: ROMol with current conformer
+    chain2_atom_indices: list/set of atom indices belonging to chain 2
+    a_idx: link atom on chain 1
+    b_idx: link atom on chain 2 (this one will be moved)
+    target_dist: desired distance (e.g. 2.05 for S-S, 1.33 for C-N)
+    """
+    conf = mol.GetConformer()
+    pA = conf.GetAtomPosition(int(a_idx))
+    pB = conf.GetAtomPosition(int(b_idx))
+
+    vx = pB.x - pA.x
+    vy = pB.y - pA.y
+    vz = pB.z - pA.z
+    d = math.sqrt(vx*vx + vy*vy + vz*vz)
+    if d == 0:
+        return  # degenerate, nothing to do
+
+    # New target position for B along the same direction A→B but with desired length
+    scale = target_dist / d
+    pB_new = Point3D(
+        pA.x + vx * scale,
+        pA.y + vy * scale,
+        pA.z + vz * scale,
+    )
+
+    # Translation vector applied to all atoms of chain 2
+    dx = pB_new.x - pB.x
+    dy = pB_new.y - pB.y
+    dz = pB_new.z - pB.z
+
+    for idx in chain2_atom_indices:
+        p = conf.GetAtomPosition(int(idx))
+        conf.SetAtomPosition(int(idx), Point3D(p.x + dx, p.y + dy, p.z + dz))
+
+    def pick_linker_with_backbone(linker_matches: Tuple[Tuple[int,...], ...], bb_dict: Dict[str,int]):
+        bb_set = set(bb_dict.values())
+        # pick tuple with maximum overlap
+        best = max(linker_matches, key=lambda t: sum(x in bb_set for x in t))
+        overlap = [x for x in best if x in bb_set]
+        return best, overlap
+
+
 def set_parameters(*args, **kwargs):
     """ Set parameters for embedding
     
@@ -991,7 +1036,6 @@ if __name__ == "__main__":
         remove_hs=False,
     )
 
-
     offset = 0
     # get pypept molecule
     romol, molecule, seq = get_molecule("P-A-A-A-G-A-K(1,3)-D.S(1,1)-N-F-N-V-C-R-L-P-G")
@@ -1130,53 +1174,6 @@ if __name__ == "__main__":
 # --------- Testing backbone map to 3D template for multiple chains --------
 # --------- STRATEGY 2: EMBEDDING WITH SEQUENTIAL MAPPING OF CHAINS --------
 # --------------------------------------------------------------------------
-import math
-from rdkit.Geometry import Point3D
-
-def rigidly_fix_link_distance(mol, chain2_atom_indices, a_idx, b_idx, target_dist):
-    """
-    mol: ROMol with current conformer
-    chain2_atom_indices: list/set of atom indices belonging to chain 2
-    a_idx: link atom on chain 1
-    b_idx: link atom on chain 2 (this one will be moved)
-    target_dist: desired distance (e.g. 2.05 for S-S, 1.33 for C-N)
-    """
-    conf = mol.GetConformer()
-    pA = conf.GetAtomPosition(int(a_idx))
-    pB = conf.GetAtomPosition(int(b_idx))
-
-    vx = pB.x - pA.x
-    vy = pB.y - pA.y
-    vz = pB.z - pA.z
-    d = math.sqrt(vx*vx + vy*vy + vz*vz)
-    if d == 0:
-        return  # degenerate, nothing to do
-
-    # New target position for B along the same direction A→B but with desired length
-    scale = target_dist / d
-    pB_new = Point3D(
-        pA.x + vx * scale,
-        pA.y + vy * scale,
-        pA.z + vz * scale,
-    )
-
-    # Translation vector applied to all atoms of chain 2
-    dx = pB_new.x - pB.x
-    dy = pB_new.y - pB.y
-    dz = pB_new.z - pB.z
-
-    for idx in chain2_atom_indices:
-        p = conf.GetAtomPosition(int(idx))
-        conf.SetAtomPosition(int(idx), Point3D(p.x + dx, p.y + dy, p.z + dz))
-
-    def pick_linker_with_backbone(linker_matches: Tuple[Tuple[int,...], ...], bb_dict: Dict[str,int]):
-        bb_set = set(bb_dict.values())
-        # pick tuple with maximum overlap
-        best = max(linker_matches, key=lambda t: sum(x in bb_set for x in t))
-        overlap = [x for x in best if x in bb_set]
-        return best, overlap
-    
-
 
     # backbone_smarts = Chem.MolFromSmarts("[N:1]-[C:2]-[C:3](=[O:4])")
     # get template fragment from PDB
@@ -1328,3 +1325,55 @@ create obj4-15, resi 4-15 in 9RV6
 create obj71-80, resi 71-80 in 9RV6
 load /home/nche/projects/pypept-api/app/prototypes/data/peptide_pdb-
 """
+
+
+# --------------------------------------------------------------------------
+# --------- Implement embedding logic including each constraints -----------
+# --------- STRATEGY 2: EMBEDDING WITH SEQUENTIAL MAPPING OF CHAINS --------
+# --------------------------------------------------------------------------
+
+
+
+query_mol, molecule, seq = get_molecule("P-A-K(1,3)-A-A-G-A-D.A(1,1)-G-A-H-E")
+dssp_str = "HHHHHHHH.LLLLL"
+template_str =  "1crn_A_1-5_2.1crn_A_20-24_0"  # PDBID_CHAINID_START-END_OFFSET
+
+n_chains = seq.s_chains['s_nChains']
+fragments = Chem.GetMolFrags(query_mol, asMols=False, sanitizeFrags=False)
+n_fragments = len(fragments)
+
+# Split DSSP and template strings by chain and limit to number of chains
+dssp_by_chain = dssp_str.split(".")[:n_chains] if dssp_str else []
+template_by_chain = template_str.split(".")[:n_chains] if template_str else []
+
+# Ensure DSSP lengths match chain lengths
+for chain_idx in range(n_chains):
+    dssp_by_chain[chain_idx] = dssp_by_chain[chain_idx][:len(seq.s_chains['s_monomerIDs'][chain_idx])]
+
+@dataclass
+class TemplateSpec:
+    pdb_id: str
+    chain_id: str
+    residues: str
+    query_offset: int = 0
+
+def _parse_template_string(template: str) -> List[TemplateSpec]:
+    if not template:
+        return []
+    specs: List[TemplateSpec] = []
+    for chunk in template.split("."):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        parts = chunk.split("_")
+        if len(parts) < 3:
+            raise ValueError(f"Invalid template segment '{chunk}'. Expected 'PDB_CHAIN_RES'.")
+        pdb_id, chain_id, residues, *extras = parts
+        spec = TemplateSpec(pdb_id=pdb_id, chain_id=chain_id, residues=residues)
+        for token in extras:
+            if token.startswith("chain-"):
+                spec.query_chain = int(token.split("-", 1)[1])
+            elif token.startswith("off-"):
+                spec.query_offset = int(token.split("-", 1)[1])
+        specs.append(spec)
+    return specs
