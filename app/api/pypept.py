@@ -1,4 +1,3 @@
-import datetime
 from pathlib import Path
 from flask import Blueprint, jsonify, request
 from datetime import datetime
@@ -8,138 +7,146 @@ from app.config import Config
 from app.services import pypept_service, utils
 
 from pypeptdb.log import get_logger
+
 logger = get_logger(__name__)
 
 
-bp = Blueprint('pypept', __name__)
+bp = Blueprint("pypept", __name__)
 
 
-@bp.route('/conversions/helm-to-biln', methods=['POST'])
+@bp.route("/conversions/helm-to-biln", methods=["POST"])
 def convert_helm_to_biln():
-    # Assuming the sequence is sent in the JSON body of the request
-    data = request.get_json()
-    sequence = data.get('sequence', None)
-    
-    if sequence is None:
-        return jsonify({"error": "No sequence provided"}), 400
+    payload = request.get_json(silent=True) or {}
+    sequence = payload.get("sequence")
 
-    # Your conversion logic here
-    conversion, error = pypept_service.format_to(sequence=sequence, format_dest="biln")
+    if not sequence:
+        return jsonify({"status": "error", "message": "No sequence provided"}), 400
 
-    result = {
-        'data': conversion,
-        'error': error
-    }
+    biln, error = pypept_service.format_to(sequence=sequence, format_dest="biln")
+    if error:
+        return jsonify({"status": "error", "message": error}), 400
 
-    return jsonify(result)
+    return (
+        jsonify(
+            {
+                "status": "success",
+                "data": {"biln": biln},
+                "meta": {"timestamp": datetime.utcnow().isoformat() + "Z"},
+            }
+        ),
+        200,
+    )
 
-
-@bp.route('/conversions/biln-to-helm', methods=['POST'])
+@bp.route("/conversions/biln-to-helm", methods=["POST"])
 def convert_biln_to_helm():
-    # Assuming the sequence is sent in the JSON body of the request
-    data = request.get_json()
-    sequence = data.get('sequence')
+    payload = request.get_json(silent=True) or {}
+    sequence = payload.get("sequence")
+
+    if not sequence:
+        return jsonify({"status": "error", "message": "No sequence provided"}), 400
+
+    helm, error = pypept_service.format_to(sequence=sequence, format_dest="helm")
+    if error:
+        return jsonify({"status": "error", "message": error}), 400
     
-    if sequence is None:
-        return jsonify({"error": "No sequence provided"}), 400
+    return (
+        jsonify(
+            {
+                "status": "success",
+                "data": {"helm": helm},
+                "meta": {"timestamp": datetime.utcnow().isoformat() + "Z"},
+            }
+        ),
+        200,
+    )
 
-    # Your conversion logic here
-    conversion, error = pypept_service.format_to(sequence=sequence, format_dest="helm")
-
-    result = {
-        'data': conversion,
-        'error': error
-    }
-
-    return jsonify(result)
-
-
-@bp.route('/conversions/smiles-to-biln', methods=['POST'])
+@bp.route("/conversions/smiles-to-biln", methods=["POST"])
 def convert_biln_to_smiles():
     # Assuming the sequence is sent in the JSON body of the request
     data = request.get_json()
-    sequence = data.get('sequence', None)
-    
+    sequence = data.get("sequence", None)
+
     if sequence is None:
         return jsonify({"error": "No sequence provided"}), 400
 
     # convert to smiles
-    conversion, error = pypept_service.format_to(sequence=sequence, format_dest="smiles")
+    conversion, error = pypept_service.format_to(
+        sequence=sequence, format_dest="smiles"
+    )
 
-    result = {
-        'data': conversion,
-        'error': error
-    }
+    result = {"data": conversion, "error": error}
 
     return jsonify(result)
 
 
-@bp.route('/pdb_from_seq', methods=['POST'])
+@bp.route("/pdb_from_seq", methods=["POST"])
 def get_pdb_from_sequence():
     # Assuming the sequence is sent in the JSON body of the request
     data = request.get_json()
-    sequence = data.get('sequence')
-    
+    sequence = data.get("sequence")
+
     if sequence is None:
         return jsonify({"error": "No sequence provided"}), 400
 
     # get pdb as a string
     pdb_string, error = pypept_service.get_pdb(biln_sequence=sequence)
 
-    result = {
-        'data': pdb_string,
-        'error': error
-    }
+    result = {"data": pdb_string, "error": error}
 
     return jsonify(result)
 
 
-@bp.route('/predict_secondary_structure', methods=['POST'])
+@bp.route("/predict_secondary_structure", methods=["POST"])
 def predict_secondary_structure():
     # Assuming the sequence is sent in the JSON body of the request
     data = request.get_json()
-    sequence = data.get('sequence')
-    
+    sequence = data.get("sequence")
+
     if sequence is None:
         return jsonify({"error": "No sequence provided"}), 400
 
     # predict secondary structure
-    secondary_structure, error = pypept_service.predict_secondary_structure(sequence=sequence)
+    secondary_structure, error = pypept_service.predict_secondary_structure(
+        sequence=sequence
+    )
 
-    result = {
-        'data': secondary_structure,
-        'error': error
-    }
+    result = {"data": secondary_structure, "error": error}
 
     return jsonify(result)
 
 
-@bp.route('/generate_secondary_structure', methods=['POST'])
+@bp.route("/generate_secondary_structure", methods=["POST"])
 def generate_secondary_structure():
     # Assuming the sequence is sent in the JSON body of the request
     data = request.get_json()
     # print(data)
-    sequence = data.get('sequence', None)
+    sequence = data.get("sequence", None)
     seq_structure = data.get("ss_value", None)
-    
+
     if not sequence:
         return jsonify({"error": "No sequence provided"}), 400
     if not seq_structure:
         logger.info("No secondary structure (ss_value) provided...")
         # predict secondary structure
         try:
-            seq_structure, error = pypept_service.predict_secondary_structure(sequence=sequence)
+            seq_structure, error = pypept_service.predict_secondary_structure(
+                sequence=sequence
+            )
         except:
             logger.info("Error in predicting the secondary structure...")
-            return jsonify({data: "", error: "Error in predicting the secondary structure..."}), 400
+            return (
+                jsonify(
+                    {data: "", error: "Error in predicting the secondary structure..."}
+                ),
+                400,
+            )
 
     # predict secondary structure
-    pdb_string, error = pypept_service.generate_secondary_structure(sequence=sequence, sec_struct=seq_structure)
+    pdb_string, error = pypept_service.generate_secondary_structure(
+        sequence=sequence, sec_struct=seq_structure
+    )
 
-    result = {
-        'data': pdb_string,
-        'error': error
-    }
+    result = {"data": pdb_string, "error": error}
 
     return jsonify(result)
 
@@ -147,23 +154,27 @@ def generate_secondary_structure():
 from pymongo.errors import PyMongoError
 
 
-@bp.route('/molecules/depiction/2d', methods=['GET'])
+@bp.route("/molecules/depiction/2d", methods=["GET"])
 def generate_peptide_2d_depiction():
     try:
-        # Extract query parameters 
-        sequence = request.args.get('sequence', None)
-        mode = request.args.get('mode', 'local')
-        mode = mode.lower() if mode in ('local', 'rdkit') else 'local'
-        svg_structure = request.args.get('svg-structure', 'modified')
-        svg_structure = svg_structure.lower() if svg_structure in ('modified', 'original') else 'modified'
-        width = request.args.get('width', 400)
-        height = request.args.get('height', 400)
-        is_atom_indices = request.args.get('show-atom-indices', 'false')
-        is_atom_indices = is_atom_indices.lower() == 'true'
+        # Extract query parameters
+        sequence = request.args.get("sequence", None)
+        mode = request.args.get("mode", "local")
+        mode = mode.lower() if mode in ("local", "rdkit") else "local"
+        svg_structure = request.args.get("svg-structure", "modified")
+        svg_structure = (
+            svg_structure.lower()
+            if svg_structure in ("modified", "original")
+            else "modified"
+        )
+        width = request.args.get("width", 400)
+        height = request.args.get("height", 400)
+        is_atom_indices = request.args.get("show-atom-indices", "false")
+        is_atom_indices = is_atom_indices.lower() == "true"
 
         if not sequence:
             return jsonify({"error": "No sequence provided"}), 400
-        
+
         # Compute 2d depiction
         svg, molecule, smiles, helm = pypept_service.generate_2d_depiction(
             sequence=sequence,
@@ -171,74 +182,91 @@ def generate_peptide_2d_depiction():
             svg_structure=svg_structure,
             width=width,
             height=height,
-            is_atom_indices=is_atom_indices
+            is_atom_indices=is_atom_indices,
         )
 
         # print(svg)
-        
+
         # Build response
         response = {
             "status": "success",
-            "data": {'svg': svg, 'monomers': molecule.monomers, 'smiles': smiles, 'helm': helm},
-            "meta": {
-                "timestamp": datetime.now().isoformat() + "Z"
-            }
+            "data": {
+                "svg": svg,
+                "monomers": molecule.monomers,
+                "smiles": smiles,
+                "helm": helm,
+            },
+            "meta": {"timestamp": datetime.now().isoformat() + "Z"},
         }
         return jsonify(response), 200
     except PyMongoError as ce:
-        return jsonify({
-            "status": "error",
-            "message": f"Database connection error: {str(ce)}",
-            "meta": {
-                "timestamp": datetime.now().isoformat() + "Z",
-                "error_code": 500
-            }
-        }), 500
+        return (
+            jsonify(
+                {
+                    "status": "error",
+                    "message": f"Database connection error: {str(ce)}",
+                    "meta": {
+                        "timestamp": datetime.now().isoformat() + "Z",
+                        "error_code": 500,
+                    },
+                }
+            ),
+            500,
+        )
     except ValueError as e:
-        return jsonify({
-            "status": "error",
-            "message": f"Invalid query parameter values: {str(e)} ",
-            "meta": {
-                "timestamp": datetime.now().isoformat() + "Z",
-                "error_code": 400
-            }
-        }), 400
+        return (
+            jsonify(
+                {
+                    "status": "error",
+                    "message": f"Invalid query parameter values: {str(e)} ",
+                    "meta": {
+                        "timestamp": datetime.now().isoformat() + "Z",
+                        "error_code": 400,
+                    },
+                }
+            ),
+            400,
+        )
     except Exception as e:
-        return jsonify({
-            "status": "error",
-            "message": f"An unexpected error occurred: {str(e)}",
-            "meta": {
-                "timestamp": datetime.now().isoformat() + "Z",
-                "error_code": 500
-            }
-        }), 500
+        return (
+            jsonify(
+                {
+                    "status": "error",
+                    "message": f"An unexpected error occurred: {str(e)}",
+                    "meta": {
+                        "timestamp": datetime.now().isoformat() + "Z",
+                        "error_code": 500,
+                    },
+                }
+            ),
+            500,
+        )
 
 
-@bp.route('/molecules/generate_3d', methods=['POST'])
+@bp.route("/molecules/generate_3d", methods=["POST"])
 def generate_3d():
     try:
         data = request.get_json()
-        sequence = data.get('sequence')
-        secstruct = data.get('secstruct', None)
+        sequence = data.get("sequence")
+        secstruct = data.get("secstruct", None)
 
         query_params = request.args
         # Extract query parameters
-        without_ss = query_params.get('without_ss', 'true')
-        without_ss = without_ss.lower() == 'true'
+        without_ss = query_params.get("without_ss", "true")
+        without_ss = without_ss.lower() == "true"
 
         if not sequence:
             return _error_response("No sequence provided", 400)
 
         # Generate output path
         basename = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
-        basename = 'tmp_structure'
+        basename = "tmp_structure"
         output_path = Config.UPLOAD_FOLDER / f"{basename}"
-        pdb_path = output_path.with_suffix('.pdb')
-        sdf_path = output_path.with_suffix('.sdf')
-        smiles_path = output_path.with_suffix('.smi')
+        pdb_path = output_path.with_suffix(".pdb")
+        sdf_path = output_path.with_suffix(".sdf")
+        smiles_path = output_path.with_suffix(".smi")
         zip_output_path = Config.EXPORT_FOLDER / f"bundle_{basename}.zip"
         pdf_path = None
-        
 
         # Generate and write the PDB file, SMILES, and SDF strings
         logger.info(f"Generating 3D structure for sequence: {sequence}")
@@ -246,7 +274,7 @@ def generate_3d():
             biln_sequence=sequence,
             without_ss=without_ss,
             secstruct=secstruct,
-            outname=str(output_path.absolute())  
+            outname=str(output_path.absolute()),
         )
 
         # Generate an archive for the output files
@@ -255,7 +283,7 @@ def generate_3d():
             sdf_path=sdf_path,
             smiles_path=smiles_path,
             zip_output_path=zip_output_path,
-            pdf_path=None  # or set if you generate it later
+            pdf_path=None,  # or set if you generate it later
         )
 
         response = {
@@ -267,13 +295,15 @@ def generate_3d():
                 "biln": sequence,
                 "pdb_download_url": f"/download/uploads/{pdb_path.name}",
                 "zip_download_url": f"/download/exports/{zip_output_path.name}",
-                "pdf_download_url": f"/download/uploads/{pdf_path.name}" if pdf_path else None
+                "pdf_download_url": (
+                    f"/download/uploads/{pdf_path.name}" if pdf_path else None
+                ),
             },
             "meta": {
                 "timestamp": datetime.now().isoformat() + "Z",
                 "inputs": data,
                 "query_params": query_params.to_dict(),
-            }
+            },
         }
         return jsonify(response), 200
 
@@ -286,11 +316,16 @@ def generate_3d():
 
 
 def _error_response(message, status_code):
-    return jsonify({
-        "status": "error",
-        "message": message,
-        "meta": {
-            "timestamp": datetime.now().isoformat() + "Z",
-            "error_code": status_code
-        }
-    }), status_code
+    return (
+        jsonify(
+            {
+                "status": "error",
+                "message": message,
+                "meta": {
+                    "timestamp": datetime.now().isoformat() + "Z",
+                    "error_code": status_code,
+                },
+            }
+        ),
+        status_code,
+    )

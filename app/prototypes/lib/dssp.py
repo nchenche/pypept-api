@@ -1377,3 +1377,18 @@ def _parse_template_string(template: str) -> List[TemplateSpec]:
                 spec.query_offset = int(token.split("-", 1)[1])
         specs.append(spec)
     return specs
+
+
+# Bis-aminodiethoxyacetic acid
+# Bae
+# X
+# BAE
+
+#O=C(O)COCCOCCNC(=O)COCCOCCN
+#O=C(O)COCCOCCNC(=O)COCCOCCNC(=O)CCC(C(=O)O)NC(=O)CCCCCCCCCCCCCCCCC(=O)O
+
+from pypeptdb.core.converter import Converter
+
+helm = "PEPTIDE1{P.E.P.T.C.I.D.E}|PEPTIDE2{A.G.V.I.C}$PEPTIDE1,PEPTIDE2,5:R3-5:R3$$$V2.0"
+b = Converter(helm=helm)
+biln = b.get_biln()

@@ -1,4 +1,5 @@
 import json
+from typing import Callable, Dict, Optional, Tuple
 
 from pypeptdb.core.sequence import Sequence, correct_pdb_atoms
 from pypeptdb.core.molecule import Molecule
@@ -33,36 +34,39 @@ def get_pdb_from_mol(mol: Mol):
     return pdb_string, error
 
 
-def format_to(sequence: str, format_dest: str):
-    result, error = None, None
+_CONVERTERS: Dict[str, Callable[[str], str]] = {
+    "biln": lambda seq: Converter(helm=seq).get_biln(),
+    "helm": lambda seq: Converter(biln=seq).get_helm(),
+    "smiles": lambda seq: Chem.MolToSmiles(
+        Molecule(correct_pdb_atoms(Sequence(seq))).get_molecule(fmt="ROMol"),
+        canonical=True,
+        isomericSmiles=True,
+    ),
+}
 
-    if format_dest == "biln":
-        try:
-            result = Converter(helm=sequence).get_biln()
-        except Exception as error:
-            logger.error("Error in converting helm to biln...")
-            logger.error("Error description: {}".format(error))
-    elif format_dest == "helm":
-        try:
-            result = Converter(biln=sequence).get_helm()
-        except Exception as error:
-            logger.error("Error in converting biln to helm...")
-            logger.error("Error description: {}".format(error))
-    elif format_dest == "smiles":
-        try:
-            seq = Sequence(sequence)
-            seq = correct_pdb_atoms(seq)  # Correct atom names in the sequence object
+def format_to(sequence: str, format_dest: str) -> Tuple[Optional[str], Optional[str]]:
+    """
+    Convert sequences between HELM, BILN, and SMILES.
 
-            # Generate the RDKit object
-            mol = Molecule(seq)
-            romol = mol.get_molecule(fmt="ROMol")
+    Returns (result, error_message). `result` is None on failure.
+    """
+    if not sequence:
+        return None, "Empty sequence provided."
 
-            result = Chem.MolToSmiles(romol)
-        except Exception as error:
-            logger.error("Error in converting biln to SMILES...")
-            logger.error("Error description: {}".format(error))
+    target = (format_dest or "").strip().lower()
+    if target not in _CONVERTERS:
+        return None, f"Unsupported target format '{format_dest}'."
 
-    return result, error
+    converter = _CONVERTERS[target]
+    print(converter)
+    print(sequence)
+    
+
+    try:
+        return converter(sequence), None
+    except Exception as exc:
+        logger.exception("Failed converting sequence to %s", target)
+        return None, f"Conversion to {target} failed: {exc}"
 
 
 def get_pdb(biln_sequence: str):
