@@ -280,25 +280,5 @@ def set_molblock(
 
 
 if __name__ == "__main__":
-
-    r_group_idx = [6, 8, 11, None]
-    r_group_idx = [10, 9, None, None]
-    r_group_idx = [6, 7, None, None]
-
-
-    rgroup_pairs = [
-        (atom_idx + 1, i + 1)
-        for i, atom_idx in enumerate(r_group_idx)
-        if atom_idx is not None
-    ]
-
-    count = len(rgroup_pairs)
-    # Header: fixed-width prefix + right-aligned count in 3 spaces
-    header = f"M  RGP{count:>3}"
-
-    # Body: each atom/rgroup pair in two 5-character right-aligned fields
-    body = ''.join(f"{atom:>4}{rnum:>4}" for atom, rnum in rgroup_pairs)
-
-
-    # Print the formatted line
-    print(header + body)
+    # do nothing
+    pass
