@@ -1021,7 +1021,7 @@ def minimize_with_ff(
         has_not_converged = ff.Minimize(steps_per_iter, energyTol=energy_tol, forceTol=force_tol)
         energy = ff.CalcEnergy()
         energies.append(energy)
-        # print(f"Minimization iteration {current_iter}, energy: {energy:.2f} kcal/mol")
+        print(f"Minimization iteration {current_iter}, energy: {energy:.2f} kcal/mol")
 
         block = Chem.MolToPDBBlock(rd_mol)
         block = f"MODEL     {current_iter}\n{block.strip()}\nENDMDL\n"
@@ -1089,6 +1089,59 @@ def set_ff_with_internal_distance_constraints(
     return ff
 
 
+# Embedding final structure to relieve any residual strain
+def iterative_embedding_with_cmap(
+    rd_mol: Chem.Mol,
+    coord_maps: List[Dict[int, Point3D]],
+    output_path: Path,
+    mapping_ratios: List[Tuple[float, int]] = [(0.8, 5), (0.5, 30)]
+):
+    """Iteratively embed the molecule using decreasing mapping ratios.
+
+    Args:
+        rd_mol (Chem.Mol): Molecule to embed.
+        coord_maps (List[Dict[int, Point3D]]): List of coordinate maps for each chain.
+        output_path (Path): Path to save the output PDB file.
+        mapping_ratios (List[Tuple[float, int]], optional): List of tuples where each
+            tuple contains (mapping_ratio, max_attempts). mapping_ratio is the fraction
+            of atoms to use from each mapping (0.0-1.0), and max_attempts is the number
+            of embedding attempts for that ratio. Defaults to [(0.8, 5), (0.5, 30)].
+    """
+    res = -1
+    for mapping_ratio, attempts in mapping_ratios:
+        if res == 0:
+            break
+        for attempt in range(attempts):
+            # Create combined cmap with selected atoms from each chain
+            combined_cmap: Dict[int, Point3D] = {}                
+            for cmap in coord_maps:
+                n_select = int(len(cmap) * mapping_ratio)
+                selected_keys = random.sample(list(cmap.keys()), k=n_select)
+                for key in selected_keys:
+                    combined_cmap[key] = cmap[key]
+
+            # Set embedding parameters
+            parameters = set_parameters(
+                useRandomCoords=True,
+                cmap=combined_cmap,
+                trackFailures=True,
+                enforceChirality=False,
+                ignoreSmoothingFailures=True,
+                numThreads=4,
+            )
+            seed = random.randint(0, 2**16)
+            parameters.randomSeed = (attempt + 1) * seed
+
+            # # Embed molecule
+            print(f"Embedding attempt {attempt+1} with mapping ratio {mapping_ratio}...")
+            res = AllChem.EmbedMolecule(rd_mol, parameters)
+            if res == 0:
+                print(f"Embedding succeeded.")                
+                write_pdb(rd_mol, Path(output_path) / "prefit_final_embedded.pdb")
+                break
+            else:
+                print(f"Embedding failed (seed={parameters.randomSeed}; mapping_ratio={mapping_ratio}), retrying...")
+    return res
 
 
 if __name__ == "__main__":
@@ -1162,7 +1215,7 @@ if __name__ == "__main__":
     with open(pdb_ref / "peptide_dssp_by_chain.pdb", "w") as f:
         f.write(pdb_string)
 
-        # Write mpdb with all conformers
+    # Write mpdb with all conformers
     conf_ids = AllChem.EmbedMultipleConfs(romol, numConfs=10, params=parameters)
     pdb_string = Chem.MolToPDBBlock(romol, confId=-1)
     with open(pdb_ref / "peptide_dssp_by_chain_multiple.pdb", "w") as f:
@@ -2053,12 +2106,14 @@ def prefit_molecule_to_template(
     
             
     # Get ff with distance constraints to templates from mapped backbone atoms
-    ff = set_ff_with_distance_constraints(rd_mol=rd_mol, atom_mappings=atom_mappings)
+    ff = set_ff_with_distance_constraints(rd_mol=rd_mol, atom_mappings=atom_mappings, force_constant=50000.0, )
     energies, pdb_frames = minimize_with_ff(
         ff=ff,
         rd_mol=rd_mol,
-        n_iters=50,
-        steps_per_iter=10
+        n_iters=80,
+        steps_per_iter=10,
+        # energy_tol=5e-2,
+        # force_tol=1e-2
     )
     # Write out minimized trajectory
     out_path = Path(output_path) / "prefit_pdb_trajectory.pdb"
@@ -2074,24 +2129,73 @@ def prefit_molecule_to_template(
             rd_mol=rd_mol,
             atom_mappings=atom_mappings,
             atoms_to_exclude=backbone_to_exclude,
-            force_constant=1000.0,
+            force_constant=50000.0,
             bound_slack=0.05,
         )
         energies, pdb_frames = minimize_with_ff(
             ff=ff,
             rd_mol=rd_mol,
-            n_iters=100,
-            steps_per_iter=10
+            n_iters=80,
+            steps_per_iter=15,
+            # energy_tol=5e-2,
+            # force_tol=1e-2
         )
         # Write out minimized trajectory
         out_path = Path(output_path) / "prefit_pdb_trajectory_internal_constraints.pdb"
         with open(out_path, "w") as handle:
             handle.write("".join(pdb_frames))
 
+    # Set final cmap with current mapped backbone positions excluding linker atoms
+    final_cmap = []
+    conformer = rd_mol.GetConformer()
+    for chain_idx, atom_mapping in enumerate(atom_mappings):
+        cmap = {}
+        for atom_idx, position in atom_mapping.position_map.items():
+            if atom_idx in backbone_to_exclude:
+                continue
+            cmap[atom_idx] = conformer.GetAtomPosition(int(atom_idx))
+        final_cmap.append(cmap)
+
+    # Final iterative embedding with refined cmap
+    iterative_embedding_with_cmap(
+        rd_mol=rd_mol,
+        coord_maps=final_cmap,
+        output_path=Path(output_path),
+        mapping_ratios=[(0.8, 10), (0.5, 30)]
+    )
 
 
+# Case 1: Single chain peptide -> OK
 prefit_molecule_to_template(
-        biln="P-A-A-A-G-A-K(1,3)-D-R-G-E-T-A.S-N-F-N-V-C(1,3)-R-L-P-G-A-F-H-N-I-L-A",
+        biln="P-A-A-A-G-A-K-D-R-G-E-T-A",
+        template_str="9rv6_A_18-30_0",
+        output_path=ROOT_PATH / "data",
+    )
+
+# Case 2: Two chain peptide, two templates -> OK
+prefit_molecule_to_template(
+        biln="P-A-A-A-G-A-K(1,3)-D-R-G-E-T-A.S-N-F-N-V-K(1,3)-R-L-P-G-A-F-H-N-I-L-A",
         template_str="9rv6_A_18-30_0.9rv6_A_96-110_0",
+        output_path=ROOT_PATH / "data",
+    )
+
+# Case 3: Two chain peptide, one template
+prefit_molecule_to_template(
+        biln="P-A-A-A-G-A-K-D-R-G-E-T-A(1,2).S(1,1)-N-F-N-V-K-R-L-P-G-A-F-H-N-I-L-A",
+        template_str="9rv6_A_18-30_0",
+        output_path=ROOT_PATH / "data",
+    )
+
+# Case 4: Two chain peptide, one template, only for the second chain 
+prefit_molecule_to_template(
+        biln="P-A-A-A-G-A-K-D-R-G-E-T-A(1,2).S(1,1)-N-F-N-V-K-R-L-P-G-A-F-H-N-I-L-A",
+        template_str="none.9rv6_A_18-30_0",
+        output_path=ROOT_PATH / "data",
+    )
+
+# Case 5: Two chain peptide, 2 templates, one for the first chain and another for the 3rd chain
+prefit_molecule_to_template(
+        biln="P-A-A-A-G-A-K-D-R-G-E-T-A(1,2).G(1,1)-G-G-G-G(2,2).R(2,1)-L-P-G-A-F-H-N-I-L-A",
+        template_str="9rv6_A_18-30_0.none.9rv6_A_55-69_0",
         output_path=ROOT_PATH / "data",
     )
