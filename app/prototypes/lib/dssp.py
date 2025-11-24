@@ -1008,20 +1008,25 @@ def minimize_with_ff(
     rd_mol: Chem.Mol,
     n_iters: int = 20,
     steps_per_iter: int = 10,
+    energy_tol: float = 1e-4,
+    force_tol: float = 1e-3,
 ):
     ff.Initialize()
     energies = []
     pdb_frames = []
-    for i in range(n_iters):
-        res = ff.Minimize(steps_per_iter)
+
+    current_iter = 1
+    has_not_converged = 1  # ff.Minimize() returns 0 on convergence
+    while has_not_converged and current_iter <= n_iters:
+        has_not_converged = ff.Minimize(steps_per_iter, energyTol=energy_tol, forceTol=force_tol)
         energy = ff.CalcEnergy()
         energies.append(energy)
-        # print(f"Minimization iteration {i+1}, energy: {energy:.4f} kcal/mol")
+        # print(f"Minimization iteration {current_iter}, energy: {energy:.2f} kcal/mol")
 
         block = Chem.MolToPDBBlock(rd_mol)
-        block = f"MODEL     {i+1}\n{block.strip()}\nENDMDL\n"
+        block = f"MODEL     {current_iter}\n{block.strip()}\nENDMDL\n"
         pdb_frames.append(block)
-                
+        current_iter += 1                
     return energies, pdb_frames
 
 
@@ -2033,7 +2038,8 @@ def prefit_molecule_to_template(
         backbone_by_chain=backbone_by_chain,
         atom_mappings=atom_mappings,
         pp_mol=pp_mol,
-    )    
+    )
+        
     
     # # Preset mol conformer with backbone dihedrals from templates for better starting pose
     # rd_mol = _preset_dihedral_torsions_from_specs(
