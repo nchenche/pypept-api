@@ -14,14 +14,12 @@ from copy import deepcopy
 import requests
 from itertools import chain as chain_ittertools
 from itertools import combinations
+import string
 
 from pypeptdb.core.sequence import Sequence, correct_pdb_atoms
 from pypeptdb.core.molecule import Molecule
 from pypeptdb.core.conformer import Conformer
 from app.prototypes import ROOT_PATH
-
-
-
 from app.prototypes.lib.pdb_template import load_template_fragment_as_rdkit
 from app.prototypes.map_pdbmol2res import compute_mcs_match
 
@@ -752,6 +750,7 @@ def set_parameters(*args, **kwargs):
     parameters.enforceChirality = kwargs.get('enforceChirality', False)
     parameters.verbose = kwargs.get('verbose', False)
     parameters.trackFailures = kwargs.get('trackFailures', False)
+    parameters.timeout = kwargs.get('timeout', 10)  # seconds
     if 'cmap' in kwargs and kwargs['cmap']:
         parameters.SetCoordMap(kwargs['cmap'])
     if 'bounds' in kwargs and kwargs['bounds']:
@@ -799,6 +798,60 @@ def _parse_template_string(template: str) -> List[TemplateSpec]:
             spec.offset = int(extras[0])
         specs.append(spec)
     return specs
+
+def parse_template_string_per_chain(template: str, n_chains: int) -> List[Optional[TemplateSpec]]:
+    """
+    Returns a list of length n_chains with either TemplateSpec or None per chain.
+
+    Rules:
+    - If template_str contains '.', segments correspond to chains (0..n_chains-1),
+      with 'none' meaning no template for that chain.
+    - If there is only one segment and n_chains>1, apply it to chain 0 only.
+    """
+    if not template:
+        return [None] * n_chains
+
+    chunks = template.split(".")
+    chunks = [c.strip() for c in chunks]
+
+    specs_by_chain: List[Optional[TemplateSpec]] = []
+
+    if len(chunks) == 1 and n_chains > 1 and chunks[0].lower() != "none":
+        # single template for first chain, rest none
+        chunk = chunks[0]
+        parts = chunk.split("_")
+        if len(parts) < 3:
+            raise ValueError(f"Invalid template segment '{chunk}'. Expected 'PDB_CHAIN_RES[_OFFSET]'.")
+        pdb_id, chain_id, residues, *extras = parts
+        spec = TemplateSpec(pdb_id=pdb_id, chain_id=chain_id, residues=residues)
+        if extras:
+            spec.offset = int(extras[0])
+        specs_by_chain.append(spec)
+        # pad remaining chains with None
+        specs_by_chain.extend([None] * (n_chains - 1))
+    else:
+        # one chunk per chain (or fewer, pad at end)
+        for chunk in chunks:
+            if not chunk or chunk.lower() == "none":
+                specs_by_chain.append(None)
+            else:
+                parts = chunk.split("_")
+                if len(parts) < 3:
+                    raise ValueError(f"Invalid template segment '{chunk}'. Expected 'PDB_CHAIN_RES[_OFFSET]'.")
+                pdb_id, chain_id, residues, *extras = parts
+                spec = TemplateSpec(pdb_id=pdb_id, chain_id=chain_id, residues=residues)
+                if extras:
+                    spec.offset = int(extras[0])
+                specs_by_chain.append(spec)
+
+        # pad to n_chains if needed
+        if len(specs_by_chain) < n_chains:
+            specs_by_chain.extend([None] * (n_chains - len(specs_by_chain)))
+        # or truncate extras if user provides too many
+        if len(specs_by_chain) > n_chains:
+            specs_by_chain = specs_by_chain[:n_chains]
+
+    return specs_by_chain
 
 def _preset_dihedral_torsions_from_specs(
     rd_mol: Chem.Mol,
@@ -928,18 +981,19 @@ def _get_overlap_match_lengths(
     match_length = min(len(l1), len(l2))
     return match_length
 
-def collect_linker_atoms(pp_mol, chain_atom_set: Set[int]) -> Set[int]:
-    linkers = set()
+def collect_linker_atoms(pp_mol, chain_atom_set: Set[int]) -> Set[tuple[int,int]]:
+    linkers = []
     for bond in pp_mol.bonds:
         a, b = bond["atoms"]
         in_a = a in chain_atom_set
         in_b = b in chain_atom_set
         if in_a ^ in_b:  # exactly one in chain
-            linkers.update((a, b))
-    return linkers
+            linkers.append((a, b))            
+    return set(linkers)
 
-def mark_backbones_to_exclude(backbone_by_chain, linker_atoms: Set[int]) -> List[Dict[str,int]]:
+def mark_backbones_to_exclude(backbone_by_chain, linker_atom_pairs: List[Tuple[int,int]]) -> List[Dict[str,int]]:
     exclude = []
+    linker_atoms = [ x for pair in linker_atom_pairs for x in pair ]
     for chain_idx, residues in backbone_by_chain.items():
         for bb in residues:
             if any(atom in linker_atoms for atom in bb.values() if atom is not None):
@@ -948,7 +1002,7 @@ def mark_backbones_to_exclude(backbone_by_chain, linker_atoms: Set[int]) -> List
 
 def get_backbone_to_exclude(
     backbone_by_chain: Dict[int, List[Dict[str, int]]],
-    atom_mappings: List[AtomMapping],
+    linker_atom_pairs: List[Tuple[int,int]],
     pp_mol: Molecule,
 ) -> Set[int]:
     """
@@ -961,12 +1015,8 @@ def get_backbone_to_exclude(
     Returns:
         Set[int]: Set of backbone atom indices to exclude.
     """
-    linker_atoms = set()
-    for mapping in atom_mappings:
-        chain_atoms = set(mapping.position_map.keys())
-        linker_atoms |= collect_linker_atoms(pp_mol, chain_atoms)
-
-    backbone_to_exclude = mark_backbones_to_exclude(backbone_by_chain, linker_atoms)
+    linker_atom_pairs = set(linker_atom_pairs)
+    backbone_to_exclude = mark_backbones_to_exclude(backbone_by_chain, linker_atom_pairs)
     excluded_atoms: Set[int] = {
         atom_idx
         for backbone in backbone_to_exclude
@@ -974,6 +1024,197 @@ def get_backbone_to_exclude(
         if atom_idx is not None
     }
     return excluded_atoms
+
+
+def get_atom_map_for_chain(atom_mapping: AtomMapping):
+    """
+    Convert AtomMapping.index_map into RDKit's (template_idx, query_idx) format.
+    """
+    # index_map: List[Tuple[int, int]]  -> (rd_idx, tmpl_idx)
+    # AlignMol expects (tmpl_idx, query_idx)
+    return [(tmpl_idx, rd_idx) for (rd_idx, tmpl_idx) in atom_mapping.index_map]
+
+
+def rigid_prefit_chain_on_template(
+    rd_mol: Chem.Mol,
+    template: Template,
+    atom_mapping: AtomMapping,
+    chain_atom_indices: set,
+    confId: int = -1,
+    reflect: bool = False,
+    maxIters: int = 50,
+):
+    """
+    Rigid-body fit a single chain onto its template using mapped backbone atoms.
+
+    - rd_mol: full molecule (all chains)
+    - template.rdmol: template molecule (single chain)
+    - atom_mapping: mapping for this chain only
+    - chain_atom_indices: set of atom indices belonging to this chain in rd_mol
+    """
+    # amap = get_atom_map_for_chain(atom_mapping)  # list[(tmpl_idx, query_idx)]
+    amap = atom_mapping.index_map
+
+    # Get the 4x4 transform matrix T that maps rd_mol -> template
+    # Note: GetAlignmentTransform(template, query, atomMap) returns (RMSD, T)
+    _, T = Chem.rdMolAlign.GetAlignmentTransform(        
+        rd_mol,
+        template.rdmol,
+        atomMap=amap,
+        prbCid=confId,
+        refCid=0,
+        reflect=reflect,
+        maxIters=maxIters
+        )
+
+    # Apply transform only to atoms of this chain
+    conf = rd_mol.GetConformer(confId)
+    M = np.array(T).reshape(4, 4)
+
+    for idx in chain_atom_indices:
+        p = conf.GetAtomPosition(int(idx))
+        v = np.array([p.x, p.y, p.z, 1.0])
+        v_new = M.dot(v)
+        conf.SetAtomPosition(int(idx), Chem.rdGeometry.Point3D(float(v_new[0]), float(v_new[1]), float(v_new[2])))
+
+
+def neighbors_within_n_bonds(mol, seeds, n=2, include_seeds=False):
+    """
+    Get atom indices within n bonds of the seed atoms.
+
+    Args:
+        mol (Chem.Mol): RDKit molecule.
+        seeds (Iterable[int]): Seed atom indices.
+        n (int, optional): Number of bonds. Defaults to 2.
+        include_seeds (bool, optional): Whether to include seed atoms in the result. Defaults to False.
+    Returns:
+        Set[int]: Set of atom indices within n bonds of the seeds.
+    """
+    allowed = set(seeds)
+    frontier = set(seeds)
+    for _ in range(n):
+        nxt = set()
+        for v in frontier:
+            for nb in mol.GetAtomWithIdx(v).GetNeighbors():
+                j = nb.GetIdx()
+                if j not in allowed:
+                    nxt.add(j)
+        frontier = nxt
+        allowed |= frontier
+
+    if not include_seeds:
+        allowed -= set(seeds)
+    return allowed
+
+
+# Set internal distance constraints for unmapped backbone atoms
+def set_force_field(mol: Chem.Mol, ff_variant: str="MMFF94s", **kwargs) -> AllChem.ForceField.ForceField:
+    """Set up MMFF force field for the given molecule.
+
+    Args:
+        mol (Chem.Mol): RDKit molecule.
+        ff_variant (str, optional): Force field variant to use. Defaults to "MMFF94s".
+
+    Returns:
+        AllChem.MMFFForceField: Initialized MMFF force field.
+    """
+    verbosity = kwargs.get("verbosity", 0)
+    non_bonded_thresh = kwargs.get("nonBondedThresh", 6.0)
+
+    mmfp = AllChem.MMFFGetMoleculeProperties(mol, mmffVariant=ff_variant, mmffVerbosity=verbosity)
+    ff = AllChem.MMFFGetMoleculeForceField(mol, mmfp, nonBondedThresh=non_bonded_thresh)
+    return ff
+
+def get_non_bonded_distance_constraints(
+    mol: Chem.Mol, 
+    atom_indices: Set[int], 
+    skip_bonded: bool = True
+) -> List[Tuple[int, int, float]]:
+    """
+    Calculates non-bonded inter-atomic distances for a set of atom indices, 
+    used to create rigid domain constraints in a Force Field minimization.
+
+    Args:
+        mol (Chem.Mol): The RDKit molecule containing the reference conformation.
+        atom_indices (Set[int]): Set of atom indices defining the rigid domain core.
+        skip_bonded (bool): If True, skips covalently bonded atom pairs 
+                            (highly recommended for MMFF/UFF).
+
+    Returns:
+        List[Tuple[int, int, float]]: List of tuples (idx1, idx2, target_distance).
+    """
+    if not mol.GetNumConformers():
+        raise ValueError("Molecule must contain at least one conformer to calculate distances.")
+        
+    constraints = []
+    # Access the conformer ONCE (assuming the first one)
+    conformer = mol.GetConformer(0) 
+
+    # Ensure indices are handled correctly regardless of input type
+    indices_list = sorted(list(atom_indices))
+    
+    for idx1, idx2 in combinations(indices_list, 2):
+        
+        # Check if atoms are covalently bonded (no casting needed if inputs are ints)
+        if skip_bonded and mol.GetBondBetweenAtoms(idx1, idx2):
+            continue 
+
+        # Calculate the reference distance (distance in the current conformation)
+        p1 = conformer.GetAtomPosition(idx1)
+        p2 = conformer.GetAtomPosition(idx2)
+        target_dist = p1.Distance(p2)
+
+        constraints.append((idx1, idx2, target_dist))
+
+    return constraints
+
+def set_distance_constraints_to_ff(
+    ff: AllChem.ForceField.ForceField,
+    constraints: List[Tuple[int, int, float]],
+    force_constant: float = 1000.0,
+    bound_slack: float = 0.05,
+):
+    for idx1, idx2, target_dist in constraints:
+        ff.AddDistanceConstraint(
+            int(idx1),
+            int(idx2),
+            target_dist - bound_slack,
+            target_dist + bound_slack,
+            force_constant
+        )
+
+def set_mapping_distance_constraints(
+    ff: AllChem.ForceField.ForceField,
+    atom_mappings: List[AtomMapping],
+    min_dist: float = 0.0,
+    max_dist: float = 0.1,
+    force_constant: float = 5000.0
+) -> None:
+    """ Set distance constraints in the force field based on atom mappings.
+    
+    Args:
+        ff (AllChem.ForceField.ForceField): The force field to set constraints on.
+        atom_mappings (List[AtomMapping]): List of atom mappings.
+        min_dist (float): Minimum distance for the constraint.
+        max_dist (float): Maximum distance for the constraint.
+        force_constant (float): Force constant for the constraint.
+
+    """
+    for atom_mapping in atom_mappings:
+        for atom_idx, position in atom_mapping.position_map.items():
+            extra_point = ff.AddExtraPoint(
+                position.x,
+                position.y,
+                position.z,
+                fixed=True
+            )
+            ff.AddDistanceConstraint(
+                extra_point-1,
+                int(atom_idx),
+                min_dist,
+                max_dist,
+                force_constant
+            )
 
 def set_ff_with_distance_constraints(
     rd_mol: Chem.Mol,
@@ -1015,6 +1256,11 @@ def minimize_with_ff(
     energies = []
     pdb_frames = []
 
+    # Add current pdb frame before minimization
+    block = Chem.MolToPDBBlock(rd_mol)
+    block = f"MODEL     0\n{block.strip()}\nENDMDL\n"
+    pdb_frames.append(block)
+
     current_iter = 1
     has_not_converged = 1  # ff.Minimize() returns 0 on convergence
     while has_not_converged and current_iter <= n_iters:
@@ -1053,10 +1299,6 @@ def set_ff_with_internal_distance_constraints(
     conformer = rd_mol.GetConformer()
     
     excluded = set(atoms_to_exclude)  # ensure O(1) lookups
-
-    def is_bonded(i: int, j: int) -> bool:
-        bond = rd_mol.GetBondBetweenAtoms(int(i), int(j))
-        return bond is not None
     
     for i, atom_mapping in enumerate(atom_mappings):
         core_indices = [
@@ -1068,9 +1310,7 @@ def set_ff_with_internal_distance_constraints(
         for idx1, idx2 in combinations(core_indices, 2): # <-- Using filtered indices!
             
             # Check if atoms are covalently bonded. This prevents conflict with MMFF bond potential.
-            atom1 = rd_mol.GetAtomWithIdx(int(idx1))
-            atom2 = rd_mol.GetAtomWithIdx(int(idx2))
-            if rd_mol.GetBondBetweenAtoms(atom1.GetIdx(), atom2.GetIdx()):
+            if rd_mol.GetBondBetweenAtoms(int(idx1), int(idx2)):
                 continue # Skip bonded atoms (let MMFF handle them)
                 
             # 1. Calculate the reference distance (from the current geometry, which aligns with template)
@@ -1094,7 +1334,8 @@ def iterative_embedding_with_cmap(
     rd_mol: Chem.Mol,
     coord_maps: List[Dict[int, Point3D]],
     output_path: Path,
-    mapping_ratios: List[Tuple[float, int]] = [(0.8, 5), (0.5, 30)]
+    mapping_ratios: List[Tuple[float, int]] = [(0.8, 5), (0.5, 30)],
+    method: Chem.rdDistGeom.EmbedParameters = AllChem.ETKDGv3(),
 ):
     """Iteratively embed the molecule using decreasing mapping ratios.
 
@@ -1122,11 +1363,13 @@ def iterative_embedding_with_cmap(
 
             # Set embedding parameters
             parameters = set_parameters(
+                method=method,
                 useRandomCoords=True,
                 cmap=combined_cmap,
                 trackFailures=True,
                 enforceChirality=False,
                 ignoreSmoothingFailures=True,
+                timeout=10,
                 numThreads=4,
             )
             seed = random.randint(0, 2**16)
@@ -2054,148 +2297,335 @@ def prefit_molecule_to_template(
         template_str (str): The template specification string.
         output_path (Path): The path to save the output PDB file.
     """
-    # Get molecule
-    rd_mol, pp_mol, pp_seq = get_molecule(biln)
-    # Write initial structure for reference
-    write_pdb(rd_mol, Path(output_path) / "prefit_initial.pdb")
-    
-    # Set template specs
-    specs = _parse_template_string(template_str)
-    
-    # Load templates
-    templates = load_templates_from_specs(specs)
-    # Write out loaded templates for verification
-    for i, template in enumerate(templates):
-        write_pdb(template.rdmol, Path(output_path) / f"prefit_template_chain_{i}.pdb")
-    
-    # Get backbone atoms by chain from pypept molecule
-    backbone_by_chain = get_backbones(molecule=pp_mol, template_offsets=[spec.offset for spec in specs])
-    
-    # Determine match lengths
-    overlap_match_lengths = [ _get_overlap_match_lengths(backbone_by_chain[i], templates[i].bb_atoms) for i in range(len(templates)) ]
+    # SETUP ATOM MAPPINGS AND TEMPLATES
+    print("Setting up atom mappings and templates...")
 
-    # Map query backbone atoms to their respective template coordinates
-    atom_mappings: List[AtomMapping] = []
-    for i, bb_atoms in enumerate(backbone_by_chain.values()):
-        template = templates[i]
-        match_length = overlap_match_lengths[i]
+    # 1. Build pyPept molecule
+    rd_mol, pp_mol, pp_seq = get_molecule(biln)
+    write_pdb(rd_mol, Path(output_path) / "prefit_initial.pdb")
+
+    # 2. Number of chains from sequence (or pp_mol)
+    n_chains = pp_seq.s_chains['s_nChains']
+
+    # 3. Collect all atom indices by chain from rd_mol
+    all_atoms_by_chain = {}
+    for chain_idx in range(n_chains):
+        all_atoms_by_chain[chain_idx] = []
+    for atom in rd_mol.GetAtoms():
+        pdb_info = atom.GetPDBResidueInfo()
+        chain_id = pdb_info.GetChainId()
+        chain_idx = string.ascii_uppercase.index(chain_id)
+        all_atoms_by_chain[chain_idx].append(atom.GetIdx())
+
+    # 4.Identify linker atom pairs bridging chains
+    linkers: List[tuple[int,int]] = []
+    for chain_idx in range(n_chains - 1):
+        linkers += collect_linker_atoms(
+            pp_mol=pp_mol,
+            chain_atom_set=all_atoms_by_chain.get(chain_idx)
+        )
+
+
+    # 5. Parse template string per chain (some entries may be None)
+    specs_by_chain: List[Optional[TemplateSpec]] = parse_template_string_per_chain(
+        template_str, n_chains=n_chains
+    )
+
+    # 6. Load only non-None templates, but remember which chain they belong to
+    chain_spec_pairs = [(chain_idx, spec)
+                        for chain_idx, spec in enumerate(specs_by_chain)
+                        if spec is not None]
+    templates_list = load_templates_from_specs([spec for _, spec in chain_spec_pairs])
+
+    # Map back to chains
+    templates_by_chain: Dict[int, Template] = {}
+    for (chain_idx, _), template in zip(chain_spec_pairs, templates_list):
+        templates_by_chain[chain_idx] = template
+        write_pdb(template.rdmol, Path(output_path) / f"prefit_template_chain_{chain_idx}.pdb")
+
+
+    # 7. Get backbones per chain from pyPept molecule
+    template_offsets = [
+        spec.offset if spec is not None else 0 for spec in specs_by_chain
+    ]
+    backbone_by_chain = get_backbones(
+        molecule=pp_mol,
+        template_offsets=template_offsets,
+    )
+
+    # check backbone_by_chain atoms from rd_mol
+    # for chain_idx, bb_atoms in backbone_by_chain.items():
+    #     for res_idx, bb_atom in enumerate(bb_atoms):
+    #         for atom_name, atom_idx in bb_atom.items():
+    #             if atom_idx is None:
+    #                 continue
+    #             atom = rd_mol.GetAtomWithIdx(int(atom_idx))
+    #             pdb_info = atom.GetPDBResidueInfo()
+    #             atom_name_check = pdb_info.GetName().strip()
+    #             chain_id = pdb_info.GetChainId()
+    #             print(f"Resname: {pdb_info.GetResidueName()} - Atom {atom_idx}: | name: {atom_name_check}/{atom_name}")
+
+
+    # 8. Determine match lengths only for chains that have templates
+    overlap_match_lengths: Dict[int, int] = {}
+    for chain_idx, template in templates_by_chain.items():
+        bb_chain = backbone_by_chain[chain_idx]
+        match_len = _get_overlap_match_lengths(bb_chain, template.bb_atoms)
+        overlap_match_lengths[chain_idx] = match_len
+
+    # 9. Build backbone atom mappings only for templated chains
+    atom_mappings_by_chain: Dict[int, AtomMapping] = {}
+    for chain_idx, bb_chain in backbone_by_chain.items():
+        template = templates_by_chain.get(chain_idx)
+        if template is None:
+            continue  # no template for this chain
+        match_length = overlap_match_lengths[chain_idx]
         atom_mapping = _set_atom_mapping(
-            backbone_chain=bb_atoms,
+            backbone_chain=bb_chain,
             template=template,
             match_length=match_length
         )
-        atom_mappings.append(atom_mapping)
-        
-    # Get atoms to exclude for final optimization
-    backbone_to_exclude = get_backbone_to_exclude(
-        backbone_by_chain=backbone_by_chain,
-        atom_mappings=atom_mappings,
-        pp_mol=pp_mol,
-    )
-        
-    
-    # # Preset mol conformer with backbone dihedrals from templates for better starting pose
-    # rd_mol = _preset_dihedral_torsions_from_specs(
-    #     rd_mol=rd_mol,
-    #     backbone_by_chain=backbone_by_chain,
-    #     templates=templates,
-    #     overlap_match_lengths=overlap_match_lengths
-    # )
-    # # Write preset dihedral structure for verification
-    # write_pdb(rd_mol, Path(output_path) / "prefit_preset_dihedrals.pdb")
-    
-            
-    # Get ff with distance constraints to templates from mapped backbone atoms
-    ff = set_ff_with_distance_constraints(rd_mol=rd_mol, atom_mappings=atom_mappings, force_constant=50000.0, )
+        atom_mappings_by_chain[chain_idx] = atom_mapping
+    # For convenience, keep your original list interface if needed:
+    atom_mappings = list(atom_mappings_by_chain.values())
+
+
+    # RIGID PRE-FITTING TO TEMPLATES
+    print("Rigid pre-alignment of each chain on its template...")
+    # 10. Rigid pre-alignment of each chain on its template
+    chain_letters = string.ascii_uppercase  # because PDB chain IDs are letters and our chains are indexed 0,1,2,...
+    for chain_idx, atom_mapping in atom_mappings_by_chain.items():
+        template = templates_by_chain[chain_idx]
+
+        # collect all atom indices belonging to this chain in rd_mol
+        chain_atom_indices = set()
+        for atom in rd_mol.GetAtoms():
+            pdb_info = atom.GetPDBResidueInfo()
+            if pdb_info.GetChainId() == chain_letters[chain_idx]:
+                chain_atom_indices.add(atom.GetIdx())
+
+        rigid_prefit_chain_on_template(
+            rd_mol=rd_mol,
+            template=template,
+            atom_mapping=atom_mapping,
+            chain_atom_indices=chain_atom_indices,
+            confId=0,
+            reflect=False,
+            maxIters=100,
+        )
+    # Write pre-fitted pose for debugging
+    write_pdb(rd_mol, Path(output_path) / "prefit_after_rigid_fit.pdb")
+
+
+    # SNAP BACKBONE ATOMS TO TEMPLATE POSITIONS
+    print("Snapping mapped backbone atoms to template positions...")
+
+    # 11. Snap mapped backbone atoms exactly to template positions
+    main_conf = rd_mol.GetConformer()
+    for chain_idx, atom_mapping in atom_mappings_by_chain.items():
+        template = templates_by_chain[chain_idx]
+        tconf = template.conformer  # or template.rdmol.GetConformer()
+        for rd_idx, tmpl_idx in atom_mapping.index_map:
+            pos = tconf.GetAtomPosition(int(tmpl_idx))
+            main_conf.SetAtomPosition(int(rd_idx), pos)
+    # Write snapped pose for debugging
+    write_pdb(rd_mol, Path(output_path) / "prefit_after_snapping.pdb")
+
+
+    # SETUP FOR RIGID DOMAINS AND FLEXIBLE LINKERS MINIMIZATION
+    """
+    At this point, each chain is roughly aligned to its template, and mapped backbone atoms
+    are snapped to exact template positions. Now we set up a force field with:
+    - High-force-constant distance constraints among all non-bonded atom pairs within each chain
+      to maintain the rigid domain structure.
+    - Moderate-force-constant distance constraints on linker atom pairs bridging chains
+      to bring them closer while allowing some flexibility.
+    """
+    ################################################################################
+    print("Setting up rigid domain minimization with flexible linkers...")
+
+    # 12. Set up force field for rigid domain minimization
+    ff = set_force_field(rd_mol, non_bonded_thresh=0.0)
+
+    # 13. Set internal distance constraints for each chain separately
+    for chain_idx in range(n_chains):
+        constraints = get_non_bonded_distance_constraints(
+            mol=rd_mol,
+            atom_indices=set(all_atoms_by_chain.get(chain_idx, [])),
+            skip_bonded=True
+        )
+        set_distance_constraints_to_ff(
+            ff=ff,
+            constraints=constraints,
+            force_constant=50000.0,
+            bound_slack=0.05
+        )
+
+    # 14.Add linker distance constraints with higher force constant
+    target_dist = 1.33   # typical C–N distance across a peptide bond
+    for atom_idx1, atom_idx2 in linkers:
+        ff.AddDistanceConstraint(
+            int(atom_idx1),
+            int(atom_idx2),
+            target_dist - 0.03,
+            target_dist + 0.2,
+            5000.0
+        )
+
+    # 15. Minimize with rigid domain constraints
     energies, pdb_frames = minimize_with_ff(
         ff=ff,
         rd_mol=rd_mol,
-        n_iters=80,
-        steps_per_iter=10,
-        # energy_tol=5e-2,
-        # force_tol=1e-2
+        n_iters=1,
+        steps_per_iter=250,
+        energy_tol=1e-6,
+        force_tol=1e-5
     )
     # Write out minimized trajectory
-    out_path = Path(output_path) / "prefit_pdb_trajectory.pdb"
+    out_path = Path(output_path) / "prefit_pdb_trajectory_rigid_domains.pdb"
     with open(out_path, "w") as handle:
         handle.write("".join(pdb_frames))
 
 
-    # If multiple chains, perform additional minimization with internal distance constraints
-    # to preserve chain conformations while allowing inter-chain adjustments
-    if pp_seq.s_chains['s_nChains'] > 1:
-        # Get ff with internal distance constraints excluding mapped backbone atoms
-        ff = set_ff_with_internal_distance_constraints(
-            rd_mol=rd_mol,
-            atom_mappings=atom_mappings,
-            atoms_to_exclude=backbone_to_exclude,
-            force_constant=50000.0,
-            bound_slack=0.05,
-        )
-        energies, pdb_frames = minimize_with_ff(
-            ff=ff,
-            rd_mol=rd_mol,
-            n_iters=80,
-            steps_per_iter=15,
-            # energy_tol=5e-2,
-            # force_tol=1e-2
-        )
-        # Write out minimized trajectory
-        out_path = Path(output_path) / "prefit_pdb_trajectory_internal_constraints.pdb"
-        with open(out_path, "w") as handle:
-            handle.write("".join(pdb_frames))
+    # SETUP FOR LOCAL GEOMETRY REPAIR AROUND MAPPED BACKBONE ATOMS
+    """
+    After rigid domain minimization, local geometry around mapped backbone atoms
+    may still be distorted. We now set up a local minimization where:
+    - Mapped backbone atoms are fixed in space.
+    - A shell of neighboring atoms around the mapped backbone atoms is allowed to move
+      to repair local geometry.
+    """
+    ################################################################################
+    print("Setting up local geometry repair minimization...")
 
-    # Set final cmap with current mapped backbone positions excluding linker atoms
+    # 10. Determine backbone atoms to exclude for local repair minimization
+    backbone_to_exclude = get_backbone_to_exclude(
+        backbone_by_chain=backbone_by_chain,
+        linker_atom_pairs=linkers,
+        pp_mol=pp_mol,
+    )
+
+    # 11. Set backbone atoms to fix during local repair minimization
+    #     i.e., all templated backbone atoms except those in backbone_to_exclude
+    fixed_backbone_atoms: set[int] = set()
+    for chain_idx, atom_mapping in atom_mappings_by_chain.items():
+        for rd_idx in atom_mapping.position_map.keys():
+            if int(rd_idx) not in backbone_to_exclude:
+                fixed_backbone_atoms.add(int(rd_idx))
+
+    # Set movable atoms 
+    #     i.e., all atoms except fixed_backbone_atoms
+    movable = set()
+    for chain_idx, bb_atoms in all_atoms_by_chain.items():
+        for atom_idx in bb_atoms:
+            if atom_idx not in fixed_backbone_atoms:
+                movable.add(atom_idx)
+
+    # 11. Define a movable shell around mapped backbone atoms
+    #     include_seeds=False => backbone atoms themselves are fixed;
+    #     their neighborhood is allowed to move to repair geometry.
+    # movable = neighbors_within_n_bonds(
+    #     rd_mol,
+    #     seeds=mapped_backbone_atoms,
+    #     n=3,                # shell size tunable (2–3 is usually enough)
+    #     include_seeds=False
+    # )
+
+    # Relax the *whole chain(s)* instead of just a shell:
+    # for chain_idx in atom_mappings_by_chain:
+    #     for rd_mol_atom in rd_mol.GetAtoms():
+    #         pdb_info = rd_mol_atom.GetPDBResidueInfo()
+    #         if pdb_info.GetChainId() == chain_letters[chain_idx]:
+    #             atom_idx = rd_mol_atom.GetIdx()
+    #             print(f"Chain {chain_idx} atom idx: {atom_idx} residue {pdb_info.GetResidueNumber()} name {pdb_info.GetName().strip()}")
+    #             if atom_idx not in mapped_backbone_atoms:
+    #                 movable.add(rd_mol_atom.GetIdx())
+    
+
+    # 12. Set up a local FF for repair minimization
+    ff = set_force_field(rd_mol, non_bonded_thresh=8.0)  # your helper, e.g. MMFF or UFF
+
+    # Fix all atoms that are NOT in the movable set
+    for i in range(rd_mol.GetNumAtoms()):
+        if i not in movable:
+            ff.AddFixedPoint(int(i))
+
+    energies, pdb_frames = minimize_with_ff(
+        ff=ff,
+        rd_mol=rd_mol,
+        n_iters=3,
+        steps_per_iter=200,
+        energy_tol=1e-6,
+        force_tol=1e-5
+    )
+    with open(Path(output_path) / "prefit_repair_trajectory.pdb", "w") as handle:
+        handle.write("".join(pdb_frames))
+
+    # # Set final cmap with current mapped backbone positions excluding linker atoms
     final_cmap = []
     conformer = rd_mol.GetConformer()
-    for chain_idx, atom_mapping in enumerate(atom_mappings):
+    for chain_idx, atom_mapping in atom_mappings_by_chain.items():
         cmap = {}
-        for atom_idx, position in atom_mapping.position_map.items():
+        for atom_idx in atom_mapping.position_map.keys():
             if atom_idx in backbone_to_exclude:
                 continue
             cmap[atom_idx] = conformer.GetAtomPosition(int(atom_idx))
         final_cmap.append(cmap)
 
-    # Final iterative embedding with refined cmap
+    # # Final iterative embedding with refined cmap
     iterative_embedding_with_cmap(
         rd_mol=rd_mol,
         coord_maps=final_cmap,
         output_path=Path(output_path),
-        mapping_ratios=[(0.8, 10), (0.5, 30)]
+        mapping_ratios=[(0.8, 10), (0.6, 10), (0.5, 30)],
+        method=AllChem.KDG()
     )
+
 
 
 # Case 1: Single chain peptide -> OK
 prefit_molecule_to_template(
-        biln="P-A-A-A-G-A-K-D-R-G-E-T-A",
+        biln="M-A-A-A-G-A-K-D-R-G-E-T-A",
         template_str="9rv6_A_18-30_0",
         output_path=ROOT_PATH / "data",
     )
 
 # Case 2: Two chain peptide, two templates -> OK
 prefit_molecule_to_template(
-        biln="P-A-A-A-G-A-K(1,3)-D-R-G-E-T-A.S-N-F-N-V-K(1,3)-R-L-P-G-A-F-H-N-I-L-A",
+        biln="P-A-A-A-G-A-C(1,3)-D-R-G-E-T-A.S-N-F-N-V-C(1,3)-R-L-P-G-A-F-H-N-I-L-A",
         template_str="9rv6_A_18-30_0.9rv6_A_96-110_0",
         output_path=ROOT_PATH / "data",
     )
 
-# Case 3: Two chain peptide, one template
+# Case 2.1: Two chain peptide, two templates from 2 pdbs-> OK
 prefit_molecule_to_template(
-        biln="P-A-A-A-G-A-K-D-R-G-E-T-A(1,2).S(1,1)-N-F-N-V-K-R-L-P-G-A-F-H-N-I-L-A",
-        template_str="9rv6_A_18-30_0",
+        biln="P-A-A-A-G-A-C(1,3)-D-R-G-E-T-A.S-N-F-N-V-C(1,3)-R-L-P-G-A-F-H-N-I-L-A",
+        template_str="1crn_A_5-20_0.9rv6_A_96-110_0",
         output_path=ROOT_PATH / "data",
     )
 
-# Case 4: Two chain peptide, one template, only for the second chain 
+# Case 3: Two chain peptide, one template -> TODO
+prefit_molecule_to_template(
+        biln="P-A-A-A-G-A-K-D-R-G-E-T-A(1,2).S(1,1)-N-F-N-V-K-R-L-P-G-A-F-H-N-I-L-A",
+        template_str="9rv6_A_18-30_0.none",
+        output_path=ROOT_PATH / "data",
+    )
+
+# Case 4: Two chain peptide, one template, only for the second chain -> TODO
 prefit_molecule_to_template(
         biln="P-A-A-A-G-A-K-D-R-G-E-T-A(1,2).S(1,1)-N-F-N-V-K-R-L-P-G-A-F-H-N-I-L-A",
         template_str="none.9rv6_A_18-30_0",
         output_path=ROOT_PATH / "data",
     )
 
-# Case 5: Two chain peptide, 2 templates, one for the first chain and another for the 3rd chain
+# Case 5: Two chain peptide, 2 templates, one for the first chain and another for the 3rd chain -> TODO
 prefit_molecule_to_template(
         biln="P-A-A-A-G-A-K-D-R-G-E-T-A(1,2).G(1,1)-G-G-G-G(2,2).R(2,1)-L-P-G-A-F-H-N-I-L-A",
         template_str="9rv6_A_18-30_0.none.9rv6_A_55-69_0",
         output_path=ROOT_PATH / "data",
     )
+
+
+
+
+
