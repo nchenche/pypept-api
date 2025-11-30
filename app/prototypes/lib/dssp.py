@@ -1,5 +1,6 @@
 from pathlib import Path
 from dataclasses import dataclass
+from datetime import datetime
 from typing import List, Dict, Tuple, Optional, Set
 import random
 from rdkit import Chem, DistanceGeometry
@@ -2316,6 +2317,8 @@ def prefit_molecule_to_template(
         chain_id = pdb_info.GetChainId()
         chain_idx = string.ascii_uppercase.index(chain_id)
         all_atoms_by_chain[chain_idx].append(atom.GetIdx())
+        # print residue info, atom idx, name
+        # print(f"Resname: {pdb_info.GetResidueName()} - Atom {atom.GetIdx()}: | name: {pdb_info.GetName().strip()} | chain: {chain_id}")
 
     # 4.Identify linker atom pairs bridging chains
     linkers: List[tuple[int,int]] = []
@@ -2462,7 +2465,7 @@ def prefit_molecule_to_template(
         )
 
     # 14.Add linker distance constraints with higher force constant
-    target_dist = 1.33   # typical C–N distance across a peptide bond
+    target_dist = 1.4   # typical C–N distance across a peptide bond
     for atom_idx1, atom_idx2 in linkers:
         ff.AddDistanceConstraint(
             int(atom_idx1),
@@ -2476,7 +2479,7 @@ def prefit_molecule_to_template(
     energies, pdb_frames = minimize_with_ff(
         ff=ff,
         rd_mol=rd_mol,
-        n_iters=1,
+        n_iters=5,
         steps_per_iter=250,
         energy_tol=1e-6,
         force_tol=1e-5
@@ -2553,7 +2556,7 @@ def prefit_molecule_to_template(
     energies, pdb_frames = minimize_with_ff(
         ff=ff,
         rd_mol=rd_mol,
-        n_iters=3,
+        n_iters=4,
         steps_per_iter=200,
         energy_tol=1e-6,
         force_tol=1e-5
@@ -2589,6 +2592,29 @@ prefit_molecule_to_template(
         template_str="9rv6_A_18-30_0",
         output_path=ROOT_PATH / "data",
     )
+
+# Case ...
+prefit_molecule_to_template(
+        biln="P-S-I-V-A-R-S-N-F-V-C-R-L-P-G(1,2).P(1,1)-E-A-I-T-Y-T-G-I-I-I-P-Q-A-T-C",
+        template_str="1crn_A_5-20_0.none",
+        output_path=ROOT_PATH / "data",
+    )
+
+# Case ...
+prefit_molecule_to_template(
+        biln="P-S-I-V-A-R-S-N-F-V-C-R-L-P-G(1,2).P(1,1)-E-A-I-T-Y-T-G-I-I-I-P-Q-A-T-C",
+        template_str="none.1crn_A_5-20_0",
+        output_path=ROOT_PATH / "data",
+    )
+
+
+# Case ...
+prefit_molecule_to_template(
+        biln="P-S-I-V-A-R-S-N-F-V-C-R-L-P-G(1,2).P(1,1)-E-A-I-T-Y-T-G-I-I-I-P-Q-A-T-C",
+        template_str="1crn_A_5-20_0.1crn_A_21-40_0",
+        output_path=ROOT_PATH / "data",
+    )
+
 
 # Case 2: Two chain peptide, two templates -> OK
 prefit_molecule_to_template(
