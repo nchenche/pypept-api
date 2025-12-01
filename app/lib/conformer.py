@@ -1,3 +1,5 @@
+import click
+import matplotlib.pyplot as plt
 from pathlib import Path
 from dataclasses import dataclass
 from datetime import datetime
@@ -1416,6 +1418,10 @@ def embed_with_iterative_coordmap(
 
     if not coord_maps or not all(len(cmap) for cmap in coord_maps):
         raise ValueError("coord_maps must contain at least one non-empty mapping")
+    
+    # Get number of fragments in the molecule
+    fragments = Chem.GetMolFrags(rd_mol, asMols=False, sanitizeFrags=False)
+    n_fragments = len(fragments)
 
     mapping_ratios = mapping_ratios or [(0.8, 10), (0.6, 10), (0.5, 30)]
     base_params = parameters or default_params
@@ -1437,6 +1443,7 @@ def embed_with_iterative_coordmap(
             if not hasattr(params, "trackFailures"):
                 params.trackFailures = True
             params.randomSeed = random.randrange(1, 2 ** 31)
+            params.embedFragmentsSeparately = not (n_fragments > 1)
             
             print(f"Embedding attempt {attempt+1} with mapping ratio {mapping_ratio}...")
 
@@ -1454,7 +1461,210 @@ def embed_with_iterative_coordmap(
     return False
 
 
+def update_bounds_matrix_from_templates(rd_mol, atom_mappings_by_chain, templates_by_chain):
+    """
+    Updates the distance bounds matrix of rd_mol to enforce template geometries
+    for mapped regions (1-2 up to 1-5 interactions).
+    """
+    n_atoms = rd_mol.GetNumAtoms()
+    
+    # 1. Initialize the bounds matrix from topological distance data
+    #    This calculates the default bounds based on connectivity (1-2, 1-3, etc.)
+    bounds_mat = AllChem.GetMoleculeBoundsMatrix(rd_mol)
+    
+    # 2. Iterate through mapped chains
+    for chain_idx, atom_mapping in atom_mappings_by_chain.items():
+        template = templates_by_chain[chain_idx]
+        template_conf = template.rdmol.GetConformer()
+        
+        # Get the sorted list of mapped atom indices (query indices)
+        # We need them sorted to easily check for 1-2, 1-3 relationships in sequence
+        # Assuming mapped atoms are sequential backbone atoms here.
+        # If your mapping is not sequential, you need to be careful with the loop below.
+        mapped_query_indices = sorted(list(atom_mapping.position_map.keys()))
+        
+        # We also need a way to map query_idx back to template_idx to get coordinates
+        # atom_mapping.index_map is usually [(query_idx, template_idx), ...]
+        query_to_temp = dict(atom_mapping.index_map)
 
+        # 3. Apply constraints for 1-k relationships (local geometry)
+        max_neighbor_distance = 5 # 1-2, 1-3, 1-4, 1-5
+        
+        for i in range(len(mapped_query_indices)):
+            q_idx_i = mapped_query_indices[i]
+            
+            # Look ahead up to 5 atoms in the mapped sequence
+            for j in range(1, max_neighbor_distance + 1):
+                if i + j >= len(mapped_query_indices):
+                    break
+                    
+                q_idx_j = mapped_query_indices[i+j]
+                
+                # Verify these two atoms are actually mapped to the template
+                if q_idx_i in query_to_temp and q_idx_j in query_to_temp:
+                    t_idx_i = query_to_temp[q_idx_i]
+                    t_idx_j = query_to_temp[q_idx_j]
+                    
+                    # Get positions from template
+                    pos_i = template_conf.GetAtomPosition(t_idx_i)
+                    pos_j = template_conf.GetAtomPosition(t_idx_j)
+                    
+                    # Calculate template distance
+                    dist = (pos_i - pos_j).Length()
+                    
+                    # Update the bounds matrix
+                    # bounds_mat[i, j] is the UPPER bound (max distance)
+                    # bounds_mat[j, i] is the LOWER bound (min distance)
+                    
+                    # We allow a small tolerance (slack) so we don't make it impossible
+                    slack = [0.2, 0.5]  # Angstroms
+                    
+                    # Set Lower Bound (j, i)
+                    if dist - slack[0] > bounds_mat[q_idx_j, q_idx_i]:
+                        bounds_mat[q_idx_j, q_idx_i] = dist - slack[0]
+                        
+                    # Set Upper Bound (i, j)
+                    if dist + slack[1] < bounds_mat[q_idx_i, q_idx_j]:
+                        bounds_mat[q_idx_i, q_idx_j] = dist + slack[1]
+    return bounds_mat
+
+def plot_bounds_matrix(rd_mol, bounds_matrix, title="Distance Bounds Matrix", max_dist_visual=20.0):
+    """
+    Plots the Distance Bounds Matrix with Residue and Chain annotations.
+    
+    Args:
+        rd_mol: The RDKit molecule (must contain PDBResidueInfo).
+        bounds_matrix: The NxN numpy array from AllChem.GetMoleculeBoundsMatrix.
+        title: Title of the plot.
+        max_dist_visual: Cap the colorbar at this distance (in Angstroms) 
+                         to prevent 'infinity' or long-range bounds from washing out details.
+    """
+    
+    # 1. Extract Labels and Chain Boundaries
+    atom_labels = []
+    tick_locs = []
+    tick_labels = []
+    chain_boundaries = []
+    
+    last_chain = None
+    last_residue_uid = None # Unique ID to track residue changes
+    
+    for idx, atom in enumerate(rd_mol.GetAtoms()):
+        info = atom.GetPDBResidueInfo()
+        
+        if info:
+            chain = info.GetChainId()
+            res_name = info.GetResidueName()
+            res_num = info.GetResidueNumber()
+            atom_name = info.GetName().strip()
+            
+            # Create a label for hover or detailed inspection
+            label = f"{chain}:{res_name}{res_num}.{atom_name}"
+            
+            # Track residue changes for Axis Ticks
+            res_uid = f"{chain}_{res_num}"
+            if res_uid != last_residue_uid:
+                tick_locs.append(idx)
+                # Label format: "A:ALA12"
+                tick_labels.append(f"{chain}:{res_name}{res_num}")
+                last_residue_uid = res_uid
+            
+            # Track chain changes for Grid Lines
+            if last_chain is not None and chain != last_chain:
+                chain_boundaries.append(idx)
+            last_chain = chain
+            
+        else:
+            # Fallback if no PDB info
+            label = f"Idx:{idx}"
+            if idx % 10 == 0: # Arbitrary ticking for non-PDB mols
+                tick_locs.append(idx)
+                tick_labels.append(str(idx))
+        
+        atom_labels.append(label)
+
+    # 2. Prepare Data for Plotting
+    # We clip the data for visualization because unconstrained bounds might be 1000.0+
+    # This ensures the color scale focuses on the relevant constraints (0 to 20A)
+    plot_data = np.clip(bounds_matrix, 0, max_dist_visual)
+
+    # 3. Create Plot
+    fig, ax = plt.subplots(figsize=(10, 8))
+    
+    # Plot heatmap
+    # cmap='viridis' is good (Dark=0/Low, Yellow=High)
+    im = ax.imshow(plot_data, cmap='viridis', origin='upper', interpolation='nearest')
+    
+    # 4. Configure Axes
+    # Only show a subset of ticks to avoid clutter
+    # If molecule is huge (>100 residues), sample ticks further
+    if len(tick_locs) > 50:
+        display_step = len(tick_locs) // 30
+        visual_ticks = tick_locs[::display_step]
+        visual_labels = tick_labels[::display_step]
+    else:
+        visual_ticks = tick_locs
+        visual_labels = tick_labels
+
+    ax.set_xticks(visual_ticks)
+    ax.set_xticklabels(visual_labels, rotation=90, fontsize=8)
+    ax.set_yticks(visual_ticks)
+    ax.set_yticklabels(visual_labels, fontsize=8)
+    
+    # 5. Add Grid Lines for Chain Boundaries
+    for boundary in chain_boundaries:
+        # Horizontal line
+        ax.axhline(boundary - 0.5, color='white', linewidth=2, linestyle='--')
+        # Vertical line
+        ax.axvline(boundary - 0.5, color='white', linewidth=2, linestyle='--')
+        # Add text label for the boundary
+        ax.text(boundary, 0, "Chain Break", color='white', rotation=90, verticalalignment='bottom')
+
+    # 6. Add Colorbar and Labels
+    cbar = plt.colorbar(im)
+    cbar.set_label(f'Distance (Å) [Capped at {max_dist_visual}Å]')
+    
+    ax.set_title(f"{title}\n(Upper Right = Max Bounds | Lower Left = Min Bounds)")
+    ax.set_xlabel("Atom Index (Residues)")
+    ax.set_ylabel("Atom Index (Residues)")
+    
+    plt.tight_layout()
+    plt.show()
+
+
+
+
+# implement list of tuples type class for click ;[(0.8, 10), (0.6, 10), (0.5, 30)]
+class MappingRatioParamType(click.ParamType):
+    name = "mapping_ratios"
+
+    def convert(self, value, param, ctx):
+        try:
+            ratios = []
+            for pair_str in value.split(","):
+                ratio_str, attempts_str = pair_str.split(":")
+                ratios.append((float(ratio_str), int(attempts_str)))
+            return ratios
+        except Exception as e:
+            self.fail(f"Invalid mapping_ratios format: {value}. Expected format: '0.8:10,0.6:10,0.5:30'", param, ctx)
+
+
+@click.command()
+@click.argument("biln")
+@click.argument("template_str")
+@click.argument("output_path", type=Path)
+@click.option("--mapping-ratios", "-M", default="0.8:10,0.6:10,0.5:30", type=MappingRatioParamType(),
+              help="Comma-separated list of mapping_ratio:max_attempts pairs. Default: '0.8:10,0.6:10,0.5:30'")
+@click.option("--num-confs", "-N", default=1, help="Number of conformers to generate. Default is 1.")
+@click.option("--add-hs/--no-add-hs", "-H", default=False, help="Whether to add hydrogens to the molecule. Default is True.")
+# @click.option("--default-params", default=None, help="Default embedding parameters to use. Default is ETKDGv3.")
+@click.option("--use-random-coords", "-R", is_flag=True, default=False, help="Use random coordinates for embedding. Default is False.")
+@click.option("--enforce-chirality", "-C", is_flag=True, default=False, help="Enforce chirality during embedding. Default is False.")
+@click.option("--ignore-smoothing-failures", is_flag=True, default=True, help="Ignore smoothing failures during embedding. Default is True.")
+@click.option("--timeout", default=10, help="Timeout for embedding in seconds. Default is 10.")
+@click.option("--num-threads", default=4, help="Number of threads for embedding. Default is 4.")
+@click.option("--use-basic-knowledge", "-K", is_flag=True, default=True, help="Use basic knowledge during embedding. Default is True.")
+@click.option("--use-custom-bounds/--no-use-custom-bounds", is_flag=True, default=False, help="Use custom distance bounds from templates. Default is True.")
 def embed_from_template(
     biln: str,
     template_str: str,
@@ -1462,7 +1672,15 @@ def embed_from_template(
     *args,
     mapping_ratios: List[Tuple[float, int]] = [(0.8, 10), (0.6, 10), (0.5, 30)],
     num_confs: int = 1,
+    add_hs: bool = False,
     default_params: Chem.rdDistGeom.EmbedParameters = AllChem.ETKDGv3(),
+    use_random_coords: bool = False,
+    enforce_chirality: bool = False,
+    ignore_smoothing_failures: bool = True,
+    use_basic_knowledge: bool = True,
+    timeout: int = 10,
+    num_threads: int = 4,
+    use_custom_bounds: bool = False,
     **kwargs
 ):
     """
@@ -1535,16 +1753,32 @@ def embed_from_template(
     # Set parameters for iterative embedding
     parameters = set_parameters(
         method=default_params,  # ETKDGv3
-        useRandomCoords=kwargs.get("useRandomCoords", False),
+        useRandomCoords=use_random_coords,
         trackFailures=kwargs.get("trackFailures", True),
-        enforceChirality=kwargs.get("enforceChirality", False),
-        ignoreSmoothingFailures=kwargs.get("ignoreSmoothingFailures", True),
-        useBasicKnowledge=kwargs.get("useBasicKnowledge", True),
-        timeout=kwargs.get("timeout", 10),
-        numThreads=kwargs.get("numThreads", 4),
+        enforceChirality=enforce_chirality,
+        ignoreSmoothingFailures=ignore_smoothing_failures,
+        useBasicKnowledge=use_basic_knowledge,
+        timeout=timeout,
+        numThreads=num_threads,
     )
+
+    # 1. Generate the custom bounds matrix
+    if use_custom_bounds:
+        print("Updating distance bounds matrix from templates...")
+        custom_bounds = update_bounds_matrix_from_templates(
+                rd_mol, 
+                atom_mappings_by_chain, 
+                templates_by_chain
+            )
+        parameters.SetBoundsMat(custom_bounds)
+        # plot_bounds_matrix(rd_mol, custom_bounds, title="Constraint Matrix: Linker Region Analysis")
+
     
     coord_maps = [ mapping.position_map for mapping in atom_mappings_by_chain.values() ]
+
+    # Add hydrogens if specified
+    if add_hs:
+        rd_mol = Chem.AddHs(rd_mol)
     
     success = embed_with_iterative_coordmap(
         rd_mol,
@@ -1578,83 +1812,29 @@ def embed_from_template(
         write_pdb(rd_mol, Path(output_path) / "prefit_final_embedded.pdb")
 
 
-
 if __name__ == "__main__":
-    
-    # Case 1: Single chain peptide -> OK
-    # embed_from_template(
-    #     biln="M-A-A-A-G-A-K-D-R-G-E-T-A",
-    #     template_str="9rv6_A_1-30_0",
-    #     output_path=ROOT_PATH / "data",
-    #     default_params=AllChem.ETKDGv3(),
-    #     num_confs=5,
-    # )
-
-    # # Case ...
-    # embed_from_template(
-    #     biln="P-S-I-V-A-R-S-N-F-V-C-R-L-P-G(1,2).P(1,1)-E-A-I-T-Y-T-G-I-I-I-P-Q-A-T-C",
-    #     template_str="1crn_A_5-20_0.none",
-    #     output_path=ROOT_PATH / "data",
-    #     default_params=AllChem.ETKDGv3(),
-    #     num_confs=3,
-    #     useRandomCoords=True,
-    # )
-
-    # # # Case ...
-    embed_from_template(
-        biln="P-S-I-V-A-R-S-N-F-V-C-R-L-P-G(1,2).P(1,1)-E-A-I-T-Y-T-G-I-I-I-P-Q-A-T-C",
-        template_str="none.1crn_A_5-20_0",
-        output_path=ROOT_PATH / "data",
-        default_params=AllChem.ETKDGv3(),
-        num_confs=3,
-        useRandomCoords=True,
-    )
+    embed_from_template()
 
 
-    # Case ...
-    embed_from_template(
-        biln="P-S-I-V-A-R-S-N-F-V-C-R-L-P-G(1,2).P(1,1)-E-A-I-T-Y-T-G-I-I-I-P-Q-A-T-C",
-        template_str="1crn_A_5-20_0.1crn_A_21-40_0",
-        output_path=ROOT_PATH / "data",
-        default_params=AllChem.ETKDGv3(),
-        num_confs=2,
-        useRandomCoords=False,
-        mapping_ratios=[(0.8, 5)],
-    )
+    """    TEST CASES
+    ###############################
+python conformer.py "M-A-A-A-G-A-K-D-R-G-E-T-A" "9rv6_A_1-30_0" "../prototypes/data/" --num-confs 2 --use-random-coords
+python conformer.py "P-S-I-V-A-R-S-N-F-V-C-R-L-P-G(1,2).P(1,1)-E-A-I-T-Y-T-G-I-I-I-P-Q-A-T-C" "1crn_A_5-20_0.none" "../prototypes/data/" --num-confs 3 --use-random-coords
+python conformer.py "P-S-I-V-A-R-S-N-F-V-C-R-L-P-G(1,2).P(1,1)-E-A-I-T-Y-T-G-I-I-I-P-Q-A-T-C" "none.1crn_A_5-20_0" "../prototypes/data/" --num-confs 3 --use-random-coords
+python conformer.py "P-S-I-V-A-R-S-N-F-V-C-R-L-P-G(1,2).P(1,1)-E-A-I-T-Y-T-G-I-I-I-P-Q-A-T-C" "1crn_A_5-20_0.1crn_A_21-40_0" "../prototypes/data/" --num-confs 2 -R"
+
+python conformer.py "P-A-A-A-G-A-C(1,3)-D-R-G-E-T-A.S-N-F-N-V-C(1,3)-R-L-P-G-A-F-H-N-I-L-A" "9rv6_A_18-30_0.9rv6_A_96-110_0" "../prototypes/data/"  @FAILURE
+python conformer.py "P-A-A-A-G-A-C(1,3)-D-R-G-E-T-A.S-N-F-N-V-C(1,3)-R-L-P-G-A-F-H-N-I-L-A" "1crn_A_5-20_0.9rv6_A_96-110_0" "../prototypes/data/"   @FAILURE
+
+python conformer.py "P-A-A-A-G-A-K-D-R-G-E-T-A(1,2).S(1,1)-N-F-N-V-K-R-L-P-G-A-F-H-N-I-L-A" "9rv6_A_18-30_0.none" "../prototypes/data/" -R
+python conformer.py "P-A-A-A-G-A-K-D-R-G-E-T-A(1,2).S(1,1)-N-F-N-V-K-R-L-P-G-A-F-H-N-I-L-A" "none.9rv6_A_18-30_0" "../prototypes/data/" -R
+python conformer.py "P-A-A-A-G-A-K-D-R-G-E-T-A(1,2).G(1,1)-G-G-G-G(2,2).R(2,1)-L-P-G-A-F-H-N-I-L-A" "9rv6_A_18-30_0.none.9rv6_A_55-69_0" "../prototypes/data/" -R
+
+python conformer.py "P-S-I-V-A-R-S-N-F-V-C-R-L-P-G.P-E-A-I-T-Y-T-G-I-I-I-P-Q-A-T-C" "1crn_A_5-20_0.none" "../prototypes/data/" -R
 
 
-    # # Case 2: Two chain peptide, two templates -> OK
-    # embed_from_template(
-    #         biln="P-A-A-A-G-A-C(1,3)-D-R-G-E-T-A.S-N-F-N-V-C(1,3)-R-L-P-G-A-F-H-N-I-L-A",
-    #         template_str="9rv6_A_18-30_0.9rv6_A_96-110_0",
-    #         output_path=ROOT_PATH / "data",
-    #     )
+biln = "P-S-I-V-A-R-S-N-F-V-C-R-L-P-G.P-E-A-I-T-Y-T-G-I-I-I-P-Q-A-T-C"
+template_str = "1crn_A_5-20_0.none"
+output_path = pdb_ref
 
-    # # Case 2.1: Two chain peptide, two templates from 2 pdbs-> OK
-    # embed_from_template(
-    #         biln="P-A-A-A-G-A-C(1,3)-D-R-G-E-T-A.S-N-F-N-V-C(1,3)-R-L-P-G-A-F-H-N-I-L-A",
-    #         template_str="1crn_A_5-20_0.9rv6_A_96-110_0",
-    #         output_path=ROOT_PATH / "data",
-    #     )
-
-    # # Case 3: Two chain peptide, one template -> TODO
-    # embed_from_template(
-    #         biln="P-A-A-A-G-A-K-D-R-G-E-T-A(1,2).S(1,1)-N-F-N-V-K-R-L-P-G-A-F-H-N-I-L-A",
-    #         template_str="9rv6_A_18-30_0.none",
-    #         output_path=ROOT_PATH / "data",
-    #     )
-
-    # # Case 4: Two chain peptide, one template, only for the second chain -> TODO
-    # embed_from_template(
-    #         biln="P-A-A-A-G-A-K-D-R-G-E-T-A(1,2).S(1,1)-N-F-N-V-K-R-L-P-G-A-F-H-N-I-L-A",
-    #         template_str="none.9rv6_A_18-30_0",
-    #         output_path=ROOT_PATH / "data",
-    #     )
-
-    # # Case 5: Two chain peptide, 2 templates, one for the first chain and another for the 3rd chain -> TODO
-    # embed_from_template(
-    #         biln="P-A-A-A-G-A-K-D-R-G-E-T-A(1,2).G(1,1)-G-G-G-G(2,2).R(2,1)-L-P-G-A-F-H-N-I-L-A",
-    #         template_str="9rv6_A_18-30_0.none.9rv6_A_55-69_0",
-    #         output_path=ROOT_PATH / "data",
-    #     )
-
+    """
