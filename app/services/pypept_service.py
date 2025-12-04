@@ -12,16 +12,16 @@ from dimorphite_dl import protonate_smiles
 
 # RDKit modules
 from rdkit import Chem
-from rdkit.Chem import MolToPDBBlock
+from rdkit.Chem import AllChem, MolToPDBBlock, rdDepictor
 from rdkit.Chem.rdchem import Mol
 from rdkit.Chem.Draw import rdMolDraw2D, MolsToGridImage
 
 from pymongo.errors import PyMongoError
 
 from app.services.utils import modify_svg
+from app.lib.molecules import handle_protonation
 
 from pypeptdb.log import get_logger
-
 logger = get_logger(__name__)
 
 
@@ -133,10 +133,32 @@ def generate_2d_depiction(
     height: int = 800,
     svg_structure: str = "modified",
     is_atom_indices: bool = False,
-):
+    is_protonated: bool = False,
+    ph_value: float = 7.4,
+) -> Tuple[str, Molecule, str, str]:
+    """
+    Generate a 2D depiction of the molecule from the given sequence.
+
+    Args:
+        sequence (str): Peptide sequence in BILN format.
+        mode (str, optional): Mode for computing 2D coordinates. Defaults to 'local'.
+        width (int, optional): Width of the SVG image. Defaults to 800.
+        height (int, optional): Height of the SVG image. Defaults to 800.
+        svg_structure (str, optional): Type of SVG structure ('modified' or 'original'). Defaults to 'modified'.
+        is_atom_indices (bool, optional): Whether to show atom indices. Defaults to False.
+        is_protonated (bool, optional): Whether to protonate the molecule. Defaults to False.
+        ph_value (float, optional): pH value for protonation. Defaults to 7.4.
+
+    Returns:
+        Tuple[str, Molecule, str, str]: SVG image string, Molecule object, SMILES string, HELM string.
+    """
+    logger.info("Generating 2D depiction for sequence")
+
     try:
         # Generate HELM format
         helm = Converter(biln=sequence).get_helm()
+
+        logger.info("pH value for protonation: {}".format(ph_value))
 
         # Generate the RDKit object
         sequence = Sequence(sequence)
@@ -147,11 +169,6 @@ def generate_2d_depiction(
 
         smiles = Chem.MolToSmiles(romol, canonical=True, isomericSmiles=True)
 
-        # Protonate the molecule using Dimorphite-DL
-        protonated_smiles = protonate_smiles(smiles, ph_min=7.4, ph_max=7.4, precision=0.0)
-        print("Original SMILES:    ", smiles)
-        print("Protonated SMILES: ", protonated_smiles)
-
         # Mapping of atom indices to residue names
         residue_from_atom = {}
         for atom in romol.GetAtoms():
@@ -160,8 +177,17 @@ def generate_2d_depiction(
                 res = atom.GetProp("resname")
                 residue_from_atom[idx] = res
 
-        # import json
-        # print("Molecule attachment indices: ", json.dumps(molecule.attachment_idx))
+        attachment_idx = molecule.attachment_idx
+
+        if is_protonated:
+            protonated_smiles, protonated_romol, residue_from_atom, attachment_idx = handle_protonation(
+                romol=romol,
+                smiles=smiles,
+                residue_from_atom=residue_from_atom,
+                molecule=molecule,
+                mode=mode,
+                ph_value=ph_value,
+            )
 
         # Draw molecule in svg format using rdkit rdMolDraw2D
         drawer = rdMolDraw2D.MolDraw2DSVG(width, height)
@@ -172,7 +198,7 @@ def generate_2d_depiction(
 
         # Generate the SVG image
         svg = MolsToGridImage(
-            [romol],
+            [protonated_romol if is_protonated else romol],
             useSVG=True,
             molsPerRow=1,
             subImgSize=(width, height),
@@ -183,7 +209,7 @@ def generate_2d_depiction(
             svg = modify_svg(
                 svg_content=svg,
                 residue_from_atom=residue_from_atom,
-                all_attachment_atom_indices=molecule.attachment_idx,
+                all_attachment_atom_indices=attachment_idx,
                 bounds_data=molecule.bonds,
             )
 

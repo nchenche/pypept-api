@@ -171,6 +171,11 @@ def generate_peptide_2d_depiction():
         height = request.args.get("height", 400)
         is_atom_indices = request.args.get("show-atom-indices", "false")
         is_atom_indices = is_atom_indices.lower() == "true"
+        is_protonated = request.args.get("is_protonated", "false")
+        is_protonated = is_protonated.lower() == "true"
+        ph_value = float(request.args.get("ph_value", 7.4))
+
+        logger.info(f"pH value for protonation: {ph_value}")
 
         if not sequence:
             return jsonify({"error": "No sequence provided"}), 400
@@ -183,6 +188,8 @@ def generate_peptide_2d_depiction():
             width=width,
             height=height,
             is_atom_indices=is_atom_indices,
+            is_protonated=is_protonated,
+            ph_value=ph_value,
         )
 
         # print(svg)

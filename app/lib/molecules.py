@@ -1,6 +1,23 @@
 import re
 from typing import List, Tuple
 
+from pypeptdb.core.sequence import Sequence, correct_pdb_atoms
+from pypeptdb.core.molecule import Molecule
+from pypeptdb.core.converter import Converter
+from pypeptdb.core.conformer import Conformer, ConformerConstants
+from pypeptdb.core.conformer import SecStructPredictor
+
+# dimorphite module
+from dimorphite_dl import protonate_smiles
+
+# RDKit modules
+from rdkit import Chem
+from rdkit.Chem import MolToPDBBlock, rdDepictor, AllChem
+from rdkit.Chem.rdchem import Mol
+
+from pypeptdb.log import get_logger
+logger = get_logger(__name__)
+
 
 def format_svg(svg_content: str, size: Tuple|List=(300, 300), grid: Tuple|List=(1, 1)) -> str:
     """Format original SVG content generated from rdkit to a restructured SVG with additional classes and components.
@@ -142,3 +159,82 @@ def format_svg(svg_content: str, size: Tuple|List=(300, 300), grid: Tuple|List=(
     modified_svg = svg_content_no_paths[:insertion_point] + '\n' + '\n'.join(processed_molecules) + '\n' + svg_content_no_paths[insertion_point:]
 
     return modified_svg
+
+
+def handle_protonation(
+    romol: Chem.Mol,
+    smiles: str,
+    residue_from_atom: dict,
+    molecule: Molecule,
+    ph_value: float = 7.4,
+    mode: str = 'local'):
+    """ Handle protonation of a molecule and remap atom indices and residue names.
+    
+    Args:
+        romol (Chem.Mol): Original RDKit molecule.
+        smiles (str): SMILES string of the original molecule.
+        residue_from_atom (dict): Mapping of atom indices to residue names for the original molecule.
+        molecule (Molecule): The Molecule object containing attachment indices.
+        mode (str, optional): Mode for computing 2D coordinates. Defaults to 'local'.
+        Returns:
+        Tuple[str, dict, dict]: Protonated SMILES, mapping of atom indices to residue names for the protonated molecule,
+                                and updated attachment indices.
+    """
+    class FakeMolecule:
+        mol = None
+    fake_mol = FakeMolecule()
+
+    # Protonate the molecule using Dimorphite-DL
+    protonated_smiles = protonate_smiles(smiles, ph_min=ph_value, ph_max=ph_value, precision=0.0)
+    protonated_smiles = protonated_smiles[0] if protonated_smiles else smiles
+
+    # Protonated molecule for drawing
+    protonated_romol = Chem.MolFromSmiles(protonated_smiles)
+    fake_mol.mol = protonated_romol  # Required because of __fixDihedrals method
+
+    # Compute 2D coordinates
+    if mode == 'rdkit':
+        rdDepictor.SetPreferCoordGen(True)
+        rdDepictor.Compute2DCoords(protonated_romol, clearConfs=True)
+
+    if mode =='local':
+        AllChem.Compute2DCoords(protonated_romol, clearConfs=True)
+        Chem.AssignAtomChiralTagsFromStructure(protonated_romol)
+        Molecule._Molecule__fixDihedrals(fake_mol)
+
+    # Remap romol to protonated romol
+    # Map atom indices from original to protonated molecule
+    orig_noH = Chem.RemoveHs(romol)
+    prot_noH = Chem.RemoveHs(protonated_romol)
+
+    match = prot_noH.GetSubstructMatch(orig_noH)  # tuple of indices in prot_noH
+    if not match:
+        raise ValueError("Could not map original molecule to protonated molecule")
+
+    # Map original heavy-atom index -> protonated heavy-atom index
+    orig_to_prot = {orig_idx: prot_idx for orig_idx, prot_idx in enumerate(match)}
+
+    # First, heavy atoms (direct mapping)
+    residue_from_atom_prot = {}
+    for orig_idx, prot_idx in orig_to_prot.items():
+        if orig_idx in residue_from_atom:
+            residue_from_atom_prot[prot_idx] = residue_from_atom[orig_idx]
+
+    # Then, hydrogens: assign residue of their heavy-atom neighbor
+    for atom in protonated_romol.GetAtoms():
+        if atom.GetAtomicNum() == 1:  # hydrogen
+            neighbors = [n for n in atom.GetNeighbors() if n.GetAtomicNum() != 1]
+            if not neighbors:
+                continue
+            heavy = neighbors[0]
+            heavy_idx = heavy.GetIdx()
+            if heavy_idx in residue_from_atom_prot:
+                residue_from_atom_prot[atom.GetIdx()] = residue_from_atom_prot[heavy_idx]
+
+    attachment_idx_prot = {}
+    for key, idx in molecule.attachment_idx.items():    
+        if int(idx) in orig_to_prot:
+            new_idx = str(orig_to_prot[int(idx)])
+        attachment_idx_prot[key] = new_idx
+
+    return protonated_smiles, protonated_romol, residue_from_atom_prot, attachment_idx_prot
