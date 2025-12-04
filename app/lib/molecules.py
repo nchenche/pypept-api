@@ -189,7 +189,7 @@ def handle_protonation(
     protonated_smiles = protonated_smiles[0] if protonated_smiles else smiles
 
     # Protonated molecule for drawing
-    protonated_romol = Chem.MolFromSmiles(protonated_smiles)
+    protonated_romol = Chem.MolFromSmiles(protonated_smiles, sanitize=True)
     fake_mol.mol = protonated_romol  # Required because of __fixDihedrals method
 
     # Compute 2D coordinates

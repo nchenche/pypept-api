@@ -256,6 +256,7 @@ def generate_pdb(
     without_ss: bool = True,
     secstruct: str = None,
     outname: str = None,
+    no_hydrogens: bool = False,
 ):
     """
     Generates a 3D structure for the given sequence and optionally saves it to a PDB file.
@@ -319,11 +320,13 @@ def generate_pdb(
         generate_pdb=True,
     )
 
-    romol_no_hydrogens = Chem.RemoveHs(romol)
-    pdb_string = MolToPDBBlock(romol_no_hydrogens)  # romol
+    if no_hydrogens:
+        logger.info("Removing hydrogens from the molecule")
+        romol = Chem.RemoveHs(romol)
+    pdb_string = MolToPDBBlock(romol)  # romol
 
     # smiles = Chem.MolToSmiles(romol_no_hydrogens, canonical=True, isomericSmiles=True)
-    sdf_string = Chem.MolToMolBlock(romol_no_hydrogens, includeStereo=True)
+    sdf_string = Chem.MolToMolBlock(romol, includeStereo=True)
 
     # Write SMILES string
     # with open(f"{outname}.smi", "w") as smi_out:

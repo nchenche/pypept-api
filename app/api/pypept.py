@@ -261,6 +261,8 @@ def generate_3d():
         # Extract query parameters
         without_ss = query_params.get("without_ss", "true")
         without_ss = without_ss.lower() == "true"
+        no_hydrogens = query_params.get("no_hydrogens", "true")
+        no_hydrogens = no_hydrogens.lower() == "true"
 
         if not sequence:
             return _error_response("No sequence provided", 400)
@@ -282,6 +284,7 @@ def generate_3d():
             without_ss=without_ss,
             secstruct=secstruct,
             outname=str(output_path.absolute()),
+            no_hydrogens=no_hydrogens,
         )
 
         # Generate an archive for the output files
