@@ -7,6 +7,8 @@ from pypeptdb.core.converter import Converter
 from pypeptdb.core.conformer import Conformer, ConformerConstants
 from pypeptdb.core.conformer import SecStructPredictor
 
+# dimorphite module
+from dimorphite_dl import protonate_smiles
 
 # RDKit modules
 from rdkit import Chem
@@ -127,8 +129,8 @@ def generate_secondary_structure(sequence, sec_struct: str):
 def generate_2d_depiction(
     sequence: str,
     mode: str = "local",
-    width: int = 400,
-    height: int = 400,
+    width: int = 800,
+    height: int = 800,
     svg_structure: str = "modified",
     is_atom_indices: bool = False,
 ):
@@ -144,6 +146,11 @@ def generate_2d_depiction(
         romol = molecule.get_molecule(fmt="ROMol")
 
         smiles = Chem.MolToSmiles(romol, canonical=True, isomericSmiles=True)
+
+        # Protonate the molecule using Dimorphite-DL
+        protonated_smiles = protonate_smiles(smiles, ph_min=7.4, ph_max=7.4, precision=0.0)
+        print("Original SMILES:    ", smiles)
+        print("Protonated SMILES: ", protonated_smiles)
 
         # Mapping of atom indices to residue names
         residue_from_atom = {}
