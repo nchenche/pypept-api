@@ -167,52 +167,73 @@ def handle_protonation(
     residue_from_atom: dict,
     molecule: Molecule,
     ph_value: float = 7.4,
-    mode: str = 'local'):
-    """ Handle protonation of a molecule and remap atom indices and residue names.
-    
-    Args:
-        romol (Chem.Mol): Original RDKit molecule.
-        smiles (str): SMILES string of the original molecule.
-        residue_from_atom (dict): Mapping of atom indices to residue names for the original molecule.
-        molecule (Molecule): The Molecule object containing attachment indices.
-        mode (str, optional): Mode for computing 2D coordinates. Defaults to 'local'.
-        Returns:
-        Tuple[str, dict, dict]: Protonated SMILES, mapping of atom indices to residue names for the protonated molecule,
-                                and updated attachment indices.
+    mode: str = "local",
+):
     """
+    Handle protonation of a molecule and remap atom indices and residue names.
+    """
+
     class FakeMolecule:
         mol = None
+
     fake_mol = FakeMolecule()
 
     # Protonate the molecule using Dimorphite-DL
-    protonated_smiles = protonate_smiles(smiles, ph_min=ph_value, ph_max=ph_value, precision=0.0)
-    protonated_smiles = protonated_smiles[0] if protonated_smiles else smiles
+    protonated_smiles_list = protonate_smiles(
+        smiles, ph_min=ph_value, ph_max=ph_value, precision=0.0
+    )
+    protonated_smiles = protonated_smiles_list[0] if protonated_smiles_list else smiles
 
     # Protonated molecule for drawing
     protonated_romol = Chem.MolFromSmiles(protonated_smiles, sanitize=True)
+    if protonated_romol is None:
+        # fallback
+        protonated_romol = Chem.MolFromSmiles(smiles, sanitize=True)
+        if protonated_romol is None:
+            raise ValueError("Failed to build protonated ROMol from SMILES")
+
     fake_mol.mol = protonated_romol  # Required because of __fixDihedrals method
 
     # Compute 2D coordinates
-    if mode == 'rdkit':
+    if mode == "rdkit":
         rdDepictor.SetPreferCoordGen(True)
         rdDepictor.Compute2DCoords(protonated_romol, clearConfs=True)
-
-    if mode =='local':
+    elif mode == "local":
         AllChem.Compute2DCoords(protonated_romol, clearConfs=True)
         Chem.AssignAtomChiralTagsFromStructure(protonated_romol)
         Molecule._Molecule__fixDihedrals(fake_mol)
 
-    # Remap romol to protonated romol
-    # Map atom indices from original to protonated molecule
-    orig_noH = Chem.RemoveHs(romol)
-    prot_noH = Chem.RemoveHs(protonated_romol)
+    # --- mapping original romol -> protonated_romol ---
 
-    match = prot_noH.GetSubstructMatch(orig_noH)  # tuple of indices in prot_noH
+    # map: romol heavy atom index -> index in orig_noH
+    orig_heavy_to_noH = {}
+    h_idx = 0
+    for atom in romol.GetAtoms():
+        if atom.GetAtomicNum() != 1:
+            orig_heavy_to_noH[atom.GetIdx()] = h_idx
+            h_idx += 1
+
+    orig_noH = Chem.RemoveHs(romol, sanitize=True)
+    prot_noH = Chem.RemoveHs(protonated_romol, sanitize=True)
+
+    match = prot_noH.GetSubstructMatch(orig_noH)
     if not match:
         raise ValueError("Could not map original molecule to protonated molecule")
 
-    # Map original heavy-atom index -> protonated heavy-atom index
-    orig_to_prot = {orig_idx: prot_idx for orig_idx, prot_idx in enumerate(match)}
+    # map: index in prot_noH -> heavy atom index in protonated_romol
+    prot_noH_to_heavy = {}
+    h_idx = 0
+    for atom in protonated_romol.GetAtoms():
+        if atom.GetAtomicNum() != 1:
+            prot_noH_to_heavy[h_idx] = atom.GetIdx()
+            h_idx += 1
+
+    # final map: romol heavy index -> protonated_romol heavy index
+    orig_to_prot = {}
+    for orig_heavy_idx, noH_idx in orig_heavy_to_noH.items():
+        prot_noH_idx = match[noH_idx]
+        prot_heavy_idx = prot_noH_to_heavy[prot_noH_idx]
+        orig_to_prot[orig_heavy_idx] = prot_heavy_idx
 
     # First, heavy atoms (direct mapping)
     residue_from_atom_prot = {}
@@ -226,15 +247,21 @@ def handle_protonation(
             neighbors = [n for n in atom.GetNeighbors() if n.GetAtomicNum() != 1]
             if not neighbors:
                 continue
-            heavy = neighbors[0]
-            heavy_idx = heavy.GetIdx()
+            heavy_idx = neighbors[0].GetIdx()
             if heavy_idx in residue_from_atom_prot:
                 residue_from_atom_prot[atom.GetIdx()] = residue_from_atom_prot[heavy_idx]
 
+    # Remap attachment indices
     attachment_idx_prot = {}
-    for key, idx in molecule.attachment_idx.items():    
-        if int(idx) in orig_to_prot:
-            new_idx = str(orig_to_prot[int(idx)])
-        attachment_idx_prot[key] = new_idx
+    for key, idx in molecule.attachment_idx.items():
+        if isinstance(idx, (list, tuple)):
+            new_list = []
+            for i in idx:
+                i = int(i)
+                new_list.append(orig_to_prot.get(i, i))
+            attachment_idx_prot[key] = new_list
+        else:
+            i = int(idx)
+            attachment_idx_prot[key] = orig_to_prot.get(i, i)
 
     return protonated_smiles, protonated_romol, residue_from_atom_prot, attachment_idx_prot
