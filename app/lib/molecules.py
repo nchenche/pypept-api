@@ -161,6 +161,163 @@ def format_svg(svg_content: str, size: Tuple|List=(300, 300), grid: Tuple|List=(
     return modified_svg
 
 
+
+def _clone_pdb_res_info(info: Chem.AtomPDBResidueInfo) -> Chem.AtomPDBResidueInfo:
+    """Deep-copy an AtomPDBResidueInfo object."""
+    if info is None:
+        return None
+    new = Chem.AtomPDBResidueInfo()
+    new.SetResidueName(info.GetResidueName())
+    new.SetResidueNumber(info.GetResidueNumber())
+    new.SetChainId(info.GetChainId())
+    new.SetInsertionCode(info.GetInsertionCode())
+    new.SetName(info.GetName())
+    new.SetAltLoc(info.GetAltLoc())
+    new.SetIsHeteroAtom(info.GetIsHeteroAtom())
+    return new
+
+
+
+def protonate_romol_for_ph(
+    romol: Chem.Mol,
+    ph_value: float = 7.4,
+) -> tuple[Chem.Mol, str]:
+    """
+    Protonate an RDKit ROMol using Dimorphite-DL, while preserving:
+      - heavy-atom order (same as input romol)
+      - PDB residue/atom info (if present)
+      - custom atom properties (e.g. 'resname', 'resid', etc.)
+
+    Returns:
+        protonated_romol (Chem.Mol): protonated molecule with explicit Hs, no coords
+        protonated_smiles (str): protonated SMILES used as template
+    """
+
+    # 1) Remove hydrogens to keep only heavy-atom skeleton (order preserved)
+    orig_noH = Chem.RemoveHs(romol)
+
+    # Save PDB info and custom props for each heavy atom
+    orig_pdb_infos = []
+    orig_atom_props = []
+    for atom in orig_noH.GetAtoms():
+        orig_pdb_infos.append(atom.GetPDBResidueInfo())
+        props = {}
+        for pn in atom.GetPropNames():
+            props[pn] = atom.GetProp(pn)
+        orig_atom_props.append(props)
+
+    # 2) Protonate the SMILES via Dimorphite-DL
+    base_smiles = Chem.MolToSmiles(orig_noH, canonical=True, isomericSmiles=True)
+
+    protonated_smiles_list = protonate_smiles(
+        base_smiles,
+        ph_min=ph_value,
+        ph_max=ph_value,
+        precision=0.0,
+    )
+    protonated_smiles = protonated_smiles_list[0] if protonated_smiles_list else base_smiles
+    logger.debug(f"Protonated SMILES selected: {protonated_smiles}")
+
+    prot_noH = Chem.MolFromSmiles(protonated_smiles, sanitize=True)
+    if prot_noH is None:
+        raise ValueError(
+            f"Failed to build protonated heavy-atom mol from SMILES: {protonated_smiles}"
+        )
+
+    # 3) Check heavy-atom graph compatibility and map indices
+    if orig_noH.GetNumAtoms() != prot_noH.GetNumAtoms():
+        raise ValueError(
+            "Heavy-atom count changed during protonation; cannot safely map."
+        )
+
+    # match[i_orig] = idx in prot_noH corresponding to orig_noH atom i_orig
+    match = prot_noH.GetSubstructMatch(orig_noH)
+    if (not match) or (len(match) != orig_noH.GetNumAtoms()):
+        raise ValueError(
+            "Failed to map heavy-atom skeleton after protonation; graph likely changed."
+        )
+
+    # 4) Build new heavy-atom molecule in **original order** but with protonated chemistry
+    em = Chem.RWMol()
+
+    # Add atoms in original order
+    for i in range(orig_noH.GetNumAtoms()):
+        a_orig = orig_noH.GetAtomWithIdx(i)
+        a_prot = prot_noH.GetAtomWithIdx(match[i])
+
+        new_a = Chem.Atom(a_orig.GetAtomicNum())
+        # chemistry from protonated version
+        new_a.SetFormalCharge(a_prot.GetFormalCharge())
+        new_a.SetIsAromatic(a_prot.GetIsAromatic())
+        new_a.SetChiralTag(a_prot.GetChiralTag())
+        new_a.SetHybridization(a_prot.GetHybridization())
+
+        # PDB info from original
+        info = orig_pdb_infos[i]
+        if info is not None:
+            new_a.SetMonomerInfo(_clone_pdb_res_info(info))
+
+        # custom props from original (e.g. "resname")
+        for pn, val in orig_atom_props[i].items():
+            new_a.SetProp(pn, val)
+
+        em.AddAtom(new_a)
+
+    # Add bonds using original connectivity, but protonated bond orders/aromaticity
+    for bond in orig_noH.GetBonds():
+        i = bond.GetBeginAtomIdx()
+        j = bond.GetEndAtomIdx()
+
+        i_p = match[i]
+        j_p = match[j]
+        b_prot = prot_noH.GetBondBetweenAtoms(i_p, j_p)
+
+        if b_prot is not None:
+            order = b_prot.GetBondType()
+            is_arom = b_prot.GetIsAromatic()
+        else:
+            order = bond.GetBondType()
+            is_arom = bond.GetIsAromatic()
+
+        em.AddBond(i, j, order)
+        b_new = em.GetBondBetweenAtoms(i, j)
+        b_new.SetIsAromatic(is_arom)
+
+    heavy_prot = em.GetMol()
+
+    # Try a full sanitize first, fall back to "no kekulize" if it fails
+    try:
+        Chem.SanitizeMol(heavy_prot)
+    except Exception:
+        Chem.SanitizeMol(
+            heavy_prot,
+            sanitizeOps=Chem.SanitizeFlags.SANITIZE_ALL
+            ^ Chem.SanitizeFlags.SANITIZE_KEKULIZE,
+        )
+
+    # 5) Add hydrogens, copying residue metadata / props from their heavy atom
+    protonated_romol = Chem.AddHs(heavy_prot)
+
+    for atom in protonated_romol.GetAtoms():
+        if atom.GetAtomicNum() != 1:
+            continue
+
+        neighbors = [n for n in atom.GetNeighbors() if n.GetAtomicNum() != 1]
+        if not neighbors:
+            continue
+        heavy = neighbors[0]
+
+        heavy_info = heavy.GetPDBResidueInfo()
+        if heavy_info is not None:
+            h_info = _clone_pdb_res_info(heavy_info)
+            atom.SetMonomerInfo(h_info)
+
+        # copy custom props like 'resname'
+        for pn in heavy.GetPropNames():
+            atom.SetProp(pn, heavy.GetProp(pn))
+
+    return protonated_romol, protonated_smiles
+
 def handle_protonation(
     romol: Chem.Mol,
     smiles: str,
@@ -265,3 +422,5 @@ def handle_protonation(
             attachment_idx_prot[key] = orig_to_prot.get(i, i)
 
     return protonated_smiles, protonated_romol, residue_from_atom_prot, attachment_idx_prot
+
+

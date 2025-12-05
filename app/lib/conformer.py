@@ -26,6 +26,8 @@ from app.prototypes import ROOT_PATH
 from app.prototypes.lib.pdb_template import load_template_fragment_as_rdkit
 from app.prototypes.map_pdbmol2res import compute_mcs_match
 
+from dimorphite_dl import protonate_smiles
+
 pdb_ref = ROOT_PATH / "data"
 
 
@@ -1630,6 +1632,8 @@ def plot_bounds_matrix(rd_mol, bounds_matrix, title="Distance Bounds Matrix", ma
     
     plt.tight_layout()
     plt.show()
+
+
 
 
 

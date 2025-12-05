@@ -19,7 +19,8 @@ from rdkit.Chem.Draw import rdMolDraw2D, MolsToGridImage
 from pymongo.errors import PyMongoError
 
 from app.services.utils import modify_svg
-from app.lib.molecules import handle_protonation
+from app.lib.molecules import handle_protonation, protonate_romol_for_ph
+
 
 from pypeptdb.log import get_logger
 logger = get_logger(__name__)
@@ -188,6 +189,9 @@ def generate_2d_depiction(
                 mode=mode,
                 ph_value=ph_value,
             )
+            smiles = protonated_smiles
+            logger.info("Protonation step completed from generate_2d_depiction")
+            logger.info(f"Protonated SMILES: {smiles}")
 
         # Draw molecule in svg format using rdkit rdMolDraw2D
         drawer = rdMolDraw2D.MolDraw2DSVG(width, height)
@@ -257,6 +261,8 @@ def generate_pdb(
     secstruct: str = None,
     outname: str = None,
     no_hydrogens: bool = False,
+    is_protonated: bool = False,
+    ph_value: float = 7.4,
 ):
     """
     Generates a 3D structure for the given sequence and optionally saves it to a PDB file.
@@ -280,6 +286,23 @@ def generate_pdb(
 
     # Get the SMILES string from the RDKit ROMol object
     smiles = Chem.MolToSmiles(romol, canonical=True, isomericSmiles=True)
+
+    if is_protonated:
+        # --- Protonate before conformer generation ---
+        logger.info("Protonating ROMol according to pH before conformer generation")
+        try:
+            romol_protonated, protonated_smiles = protonate_romol_for_ph(
+                romol, ph_value=ph_value
+            )
+            romol = romol_protonated
+            smiles = protonated_smiles
+        except Exception as e:
+            logger.warning(
+                f"Protonation before conformer generation failed ({e}); "
+                "falling back to non-protonated ROMol."
+            )
+        logger.info("Protonation step completed from generate_pdb")
+        logger.info(f"Protonated SMILES: {smiles}")
 
     ss_input = None
     if not without_ss:

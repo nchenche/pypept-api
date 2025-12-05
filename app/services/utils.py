@@ -91,7 +91,7 @@ def modify_svg(
                 if "r-group" in c and "atom-" in c and "bond-" not in c:
                     indices = c.split()[-1]
                     new_class = c.replace(f"{indices}", f"indices_{indices}")
-                    logger.info(new_class)
+                    logger.debug(new_class)
 
                     atom_groups.setdefault(new_class, []).append(child)
                     group.remove(child)

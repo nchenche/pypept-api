@@ -263,6 +263,10 @@ def generate_3d():
         without_ss = without_ss.lower() == "true"
         no_hydrogens = query_params.get("no_hydrogens", "true")
         no_hydrogens = no_hydrogens.lower() == "true"
+        is_protonated = query_params.get("is_protonated", "false")
+        is_protonated = is_protonated.lower() == "true"
+        ph_value = float(query_params.get("ph_value", 7.4))
+
 
         if not sequence:
             return _error_response("No sequence provided", 400)
@@ -285,6 +289,8 @@ def generate_3d():
             secstruct=secstruct,
             outname=str(output_path.absolute()),
             no_hydrogens=no_hydrogens,
+            is_protonated=is_protonated,
+            ph_value=ph_value,
         )
 
         # Generate an archive for the output files
