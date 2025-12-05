@@ -245,12 +245,16 @@ def protonate_romol_for_ph(
         a_orig = orig_noH.GetAtomWithIdx(i)
         a_prot = prot_noH.GetAtomWithIdx(match[i])
 
-        new_a = Chem.Atom(a_orig.GetAtomicNum())
         # chemistry from protonated version
+        new_a = Chem.Atom(a_prot.GetAtomicNum())
         new_a.SetFormalCharge(a_prot.GetFormalCharge())
         new_a.SetIsAromatic(a_prot.GetIsAromatic())
         new_a.SetChiralTag(a_prot.GetChiralTag())
         new_a.SetHybridization(a_prot.GetHybridization())
+        new_a.SetNumExplicitHs(a_prot.GetNumExplicitHs())
+        new_a.SetNoImplicit(a_prot.GetNoImplicit())
+        # new_a.SetExplicitValence(a_prot.GetExplicitValence())
+        # new_a.SetNumRadicalElectrons(a_prot.GetNumRadicalElectrons())
 
         # PDB info from original
         info = orig_pdb_infos[i]
@@ -286,14 +290,24 @@ def protonate_romol_for_ph(
     heavy_prot = em.GetMol()
 
     # Try a full sanitize first, fall back to "no kekulize" if it fails
-    # try:
-    #     Chem.SanitizeMol(heavy_prot)
-    # except Exception:
-    #     Chem.SanitizeMol(
-    #         heavy_prot,
-    #         sanitizeOps=Chem.SanitizeFlags.SANITIZE_ALL
-    #         ^ Chem.SanitizeFlags.SANITIZE_KEKULIZE,
-    #     )
+    try:
+        Chem.SanitizeMol(
+            heavy_prot,
+            sanitizeOps=(
+                Chem.SanitizeFlags.SANITIZE_ALL
+                ^ Chem.SanitizeFlags.SANITIZE_KEKULIZE
+            ),
+        )
+    except Exception:
+        # Last resort: avoid also SETAROMATICITY, but keep valence, charges, etc.
+        Chem.SanitizeMol(
+            heavy_prot,
+            sanitizeOps=(
+                Chem.SanitizeFlags.SANITIZE_ALL
+                ^ Chem.SanitizeFlags.SANITIZE_KEKULIZE
+                ^ Chem.SanitizeFlags.SANITIZE_SETAROMATICITY
+            ),
+        )
 
     # 5) Add hydrogens, copying residue metadata / props from their heavy atom
     protonated_romol = Chem.AddHs(heavy_prot)

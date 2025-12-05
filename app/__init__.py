@@ -15,10 +15,11 @@ def create_app(config_name):
     app.config.from_object(config_by_name[config_name])
     CORS(app, **app.config.get("CORS_KWARGS", {}))
 
-    from app.api import molecules, pypept, monomers
+    from app.api import molecules, pypept, monomers, structures
     app.register_blueprint(pypept.bp, url_prefix="/api/core")
     app.register_blueprint(molecules.bp, url_prefix="/api/molecules")
     app.register_blueprint(monomers.bp, url_prefix="/api/db")
+    app.register_blueprint(structures.bp, url_prefix="/api/structures")
 
     @app.route("/status", methods=(["GET"]))
     def status():
