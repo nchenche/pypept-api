@@ -286,14 +286,14 @@ def protonate_romol_for_ph(
     heavy_prot = em.GetMol()
 
     # Try a full sanitize first, fall back to "no kekulize" if it fails
-    try:
-        Chem.SanitizeMol(heavy_prot)
-    except Exception:
-        Chem.SanitizeMol(
-            heavy_prot,
-            sanitizeOps=Chem.SanitizeFlags.SANITIZE_ALL
-            ^ Chem.SanitizeFlags.SANITIZE_KEKULIZE,
-        )
+    # try:
+    #     Chem.SanitizeMol(heavy_prot)
+    # except Exception:
+    #     Chem.SanitizeMol(
+    #         heavy_prot,
+    #         sanitizeOps=Chem.SanitizeFlags.SANITIZE_ALL
+    #         ^ Chem.SanitizeFlags.SANITIZE_KEKULIZE,
+    #     )
 
     # 5) Add hydrogens, copying residue metadata / props from their heavy atom
     protonated_romol = Chem.AddHs(heavy_prot)
