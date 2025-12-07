@@ -749,6 +749,9 @@ def set_parameters(*args, **kwargs):
         - coordMap if exists
         - bounds matrix if exists
     """
+    cmap = kwargs.get('cmap', None)
+    bounds = kwargs.get('bounds', None)
+    
     parameters = kwargs.get('method', AllChem.ETKDGv3())
     parameters.randomSeed = kwargs.get('randomSeed', 0xF00D)
     parameters.useRandomCoords = kwargs.get('useRandomCoords', True)  # True, False
@@ -756,12 +759,11 @@ def set_parameters(*args, **kwargs):
     parameters.verbose = kwargs.get('verbose', False)
     parameters.trackFailures = kwargs.get('trackFailures', False)
     parameters.timeout = kwargs.get('timeout', 10)  # seconds
-    if 'cmap' in kwargs and kwargs['cmap']:
-        parameters.SetCoordMap(kwargs['cmap'])
-    if 'bounds' in kwargs and kwargs['bounds']:
-        DistanceGeometry.DoTriangleSmoothing(kwargs['bounds'])
-        parameters.SetBoundsMat(kwargs['bounds'])
-
+    if cmap:
+        parameters.SetCoordMap(cmap)
+    if bounds is not None:
+        DistanceGeometry.DoTriangleSmoothing(bounds)
+        parameters.SetBoundsMat(bounds)
     return parameters
 
 
@@ -1530,7 +1532,7 @@ def update_bounds_matrix_from_templates(rd_mol, atom_mappings_by_chain, template
                         bounds_mat[q_idx_i, q_idx_j] = dist + slack[1]
     return bounds_mat
 
-def plot_bounds_matrix(rd_mol, bounds_matrix, title="Distance Bounds Matrix", max_dist_visual=20.0):
+def plot_bounds_matrix(rd_mol, bounds_matrix, title="Distance Bounds Matrix", max_dist_visual=20.0, output_path: Path | None = None):
     """
     Plots the Distance Bounds Matrix with Residue and Chain annotations.
     
@@ -1631,7 +1633,10 @@ def plot_bounds_matrix(rd_mol, bounds_matrix, title="Distance Bounds Matrix", ma
     ax.set_ylabel("Atom Index (Residues)")
     
     plt.tight_layout()
-    plt.show()
+    if output_path:
+        plt.savefig(output_path)
+    else:
+        plt.show()
 
 
 
@@ -1754,6 +1759,18 @@ def embed_from_template(
         )
         atom_mappings_by_chain[chain_idx] = atom_mapping
 
+
+    # 1. Generate the custom bounds matrix
+    if use_custom_bounds:
+        print("Updating distance bounds matrix from templates...")
+        custom_bounds = update_bounds_matrix_from_templates(
+                rd_mol, 
+                atom_mappings_by_chain, 
+                templates_by_chain
+            )
+        plot_bounds_matrix(rd_mol, custom_bounds, title="Constraint Matrix: Linker Region Analysis")
+
+
     # Set parameters for iterative embedding
     parameters = set_parameters(
         method=default_params,  # ETKDGv3
@@ -1764,18 +1781,12 @@ def embed_from_template(
         useBasicKnowledge=use_basic_knowledge,
         timeout=timeout,
         numThreads=num_threads,
+        bounds=custom_bounds if use_custom_bounds else None,
     )
-
-    # 1. Generate the custom bounds matrix
+    
     if use_custom_bounds:
-        print("Updating distance bounds matrix from templates...")
-        custom_bounds = update_bounds_matrix_from_templates(
-                rd_mol, 
-                atom_mappings_by_chain, 
-                templates_by_chain
-            )
-        parameters.SetBoundsMat(custom_bounds)
-        # plot_bounds_matrix(rd_mol, custom_bounds, title="Constraint Matrix: Linker Region Analysis")
+        plot_bounds_matrix(rd_mol, custom_bounds, title="Constraint Matrix: Linker Region Analysis", output_path=Path(output_path) / "bounds_matrix.png")
+
 
     
     coord_maps = [ mapping.position_map for mapping in atom_mappings_by_chain.values() ]

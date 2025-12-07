@@ -1,0 +1,683 @@
+import click
+import matplotlib.pyplot as plt
+from pathlib import Path
+from dataclasses import dataclass
+from datetime import datetime
+from typing import List, Dict, Tuple, Optional, Set
+import random
+from rdkit import Chem, DistanceGeometry
+from rdkit.Chem import AllChem, rdMolTransforms, rdFMCS, rdDistGeom
+from rdkit.Chem.rdForceFieldHelpers import UFFGetMoleculeForceField
+from rdkit.Chem import rdMolTransforms
+from rdkit.Geometry import Point3D
+import numpy as np
+import math
+import time
+from copy import deepcopy
+import requests
+from itertools import chain as chain_ittertools
+from itertools import combinations
+import string
+
+from pypeptdb.core.sequence import Sequence, correct_pdb_atoms
+from pypeptdb.core.molecule import Molecule
+from pypeptdb.core.conformer import Conformer
+from app.prototypes import ROOT_PATH
+from app.prototypes.lib.pdb_template import load_template_fragment_as_rdkit
+from app.prototypes.map_pdbmol2res import compute_mcs_match
+
+from dimorphite_dl import protonate_smiles
+
+pdb_ref = ROOT_PATH / "data"
+
+
+@dataclass
+class AtomMapping:
+    position_map: Dict[int, Point3D]
+    index_map: List[Tuple[int, int]]
+    
+@dataclass
+class ScaffoldMapping:
+    enabled: bool
+    chainId: str               # template PDB chain ID
+    start: int                 # 1-based template residue index (inclusive)
+    end: int                   # 1-based template residue index (inclusive)
+    offset: int                # BILN/pypept residue offset (same semantic as before)
+    manualMasks: List[int]     # 0-based indices into templateResidues to *skip*
+    sequence: str              # not used for now
+    templateResidues: List[str]  # list of residue IDs in the template (1-based)
+
+@dataclass
+class Template:
+    rdmol: Chem.Mol
+    amap: Dict[int, int]
+    pdb_block: str
+    bb_atoms: Tuple[Tuple[int, ...], ...]
+    conformer: Chem.Conformer
+    bb_dihedrals: List[float] = None
+    
+@dataclass
+class TemplateSpec:
+    pdb_id: str
+    chain_id: str
+    residues: str
+    offset: int = 0
+
+def embed_with_iterative_coordmap(
+    rd_mol: Chem.Mol,
+    coord_maps: dict | List[Dict[int, Point3D]],
+    *,
+    parameters: Chem.rdDistGeom.EmbedParameters | None = None,
+    default_params: Chem.rdDistGeom.EmbedParameters = AllChem.ETKDGv3(),
+    mapping_ratios: List[Tuple[float, int]] | None = None,
+    numConfs: int = 1,
+) -> bool:
+    """
+    Iteratively try to embed `rd_mol` using partial coordMaps.
+    When `numConfs > 1`, EmbedMultipleConfs is used and success is determined
+    by the number of conformers returned.
+
+    Returns True on the first successful embedding, False otherwise.
+    """
+    if rd_mol is None:
+        raise ValueError("rd_mol is required")
+
+    if coord_maps is None:
+        raise ValueError("coord_maps is required")
+
+    # Always treat coord_maps as a list for uniform processing
+    if isinstance(coord_maps, dict):
+        coord_maps = [coord_maps]
+
+    if not coord_maps or not all(len(cmap) for cmap in coord_maps):
+        raise ValueError("coord_maps must contain at least one non-empty mapping")
+    
+    # Get number of fragments in the molecule
+    fragments = Chem.GetMolFrags(rd_mol, asMols=False, sanitizeFrags=False)
+    n_fragments = len(fragments)
+
+    mapping_ratios = mapping_ratios or [(0.8, 10), (0.6, 10), (0.5, 30)]
+    base_params = parameters or default_params
+
+    for mapping_ratio, attempts in mapping_ratios:
+        if not (0.0 < mapping_ratio <= 1.0):
+            continue
+
+        for attempt in range(attempts):
+            combined_cmap: Dict[int, Point3D] = {}
+            for cmap in coord_maps:
+                n_select = max(1, int(len(cmap) * mapping_ratio))
+                selected_keys = random.sample(list(cmap.keys()), k=min(n_select, len(cmap)))
+                for key in selected_keys:
+                    combined_cmap[key] = cmap[key]
+
+            params = base_params
+            params.SetCoordMap(combined_cmap)
+            if not hasattr(params, "trackFailures"):
+                params.trackFailures = True
+            params.randomSeed = random.randrange(1, 2 ** 31)
+            params.embedFragmentsSeparately = not (n_fragments > 1)
+            
+            print(f"Embedding attempt {attempt+1} with mapping ratio {mapping_ratio}...")
+
+            if numConfs > 1:
+                conf_ids = list(AllChem.EmbedMultipleConfs(rd_mol, numConfs=numConfs, params=params))
+                success = len(conf_ids) >= numConfs
+            else:
+                success = AllChem.EmbedMolecule(rd_mol, params) == 0
+
+            if success:
+                return True
+            else:
+                print(f"Embedding failed (seed={params.randomSeed}; mapping_ratio={mapping_ratio}), retrying...")
+    return False
+
+def _find_backbone_indices(mol: Chem.Mol, offset: int=0) -> Dict[str, Optional[int]]:
+    """
+    Return a dict with backbone atom indices for one residue:
+    {'N': iN, 'CA': iCA, 'C': iC, 'O': iO, 'OXT': iOXT or None}
+    If residue isn't an amino acid, returns {}.
+    """
+    # Match N-CA-C(=O) core with labeled atoms
+    patt = Chem.MolFromSmarts("[N:1]-[C:2]-[C:3](=[O:4])")
+    m = mol.GetSubstructMatch(patt)
+    if not m:
+        return {}
+    iN, iCA, iC, iOcarbonyl = m  # mapped order in pattern
+    return {"N": iN + offset, "CA": iCA + offset, "C": iC + offset, "O": iOcarbonyl + offset}
+
+def get_backbones(molecule: Molecule, template_offsets: List[int] = None) -> Dict[int, List[Tuple[int,...]]]:
+    """ Get backbone atom indices for each chain in the molecule. If template_offsets is provided,
+        adjust the backbone atom indices accordingly.
+        
+        Given a template offset of 2 for chain 0, and backbone residues:
+            Chain 0: [res0, res1, res2, res3, res4]
+        Then the adjusted backbone for chain 0 will be:
+            [res2, res3, res4]
+
+    Args:
+        molecule (Molecule): _pypept Molecule object
+        template_offsets (List[int], optional): List of residue offsets corresponding to template fragments. Defaults to None.
+
+    Returns:
+        Dict[int, List[Tuple[int,...]]]: Dictionary mapping chain IDs to lists of backbone atom index tuples
+    """
+    backbone_by_chain = {}
+    for monomer in molecule.monomers:
+        if monomer['m_type'] != "aa":
+            continue
+        chain_id = monomer['m_chainID']
+        if chain_id not in backbone_by_chain:
+            backbone_by_chain[chain_id] = []
+        bb_atoms = _find_backbone_indices(monomer['m_romol'], offset=monomer['offset'])
+        if bb_atoms:
+            backbone_by_chain[chain_id].append(bb_atoms)
+        else:
+            print(f"Warning: could not find backbone for residue {monomer['m_name']} in chain {chain_id}")
+            
+    if template_offsets:
+        # Adjust backbone_by_chain atoms with offsets from specs
+        for i, template_offset in enumerate(template_offsets):
+            if template_offset and i in backbone_by_chain:
+                backbone_atoms = backbone_by_chain[i]
+                if len(backbone_atoms) > template_offset:
+                    backbone_by_chain[i] = backbone_atoms[template_offset:]
+                else:
+                    backbone_by_chain[i] = []
+                    
+    return backbone_by_chain
+
+def get_molecule(biln: str) -> Chem.Mol:
+    seq = Sequence(biln)
+    seq = correct_pdb_atoms(seq)
+    mol = Molecule(seq)
+    romol = mol.get_molecule(fmt="ROMol")
+    # romol = Chem.AddHs(romol)
+    Conformer.fix_hydrogen_atom_names(romol)
+    return romol, mol, seq
+
+def _get_overlap_match_lengths(l1: List, l2: List) -> int:
+    return min(len(l1), len(l2))
+
+def load_templates_from_specs(
+    specs: List[TemplateSpec]
+) -> List[Template]:
+    """Load templates from given specifications.
+    
+    Args:
+        specs (List[TemplateSpec]): List of template specifications.
+    
+    Returns:
+        List[Template]: List of loaded templates.
+    """
+    backbone_smarts = Chem.MolFromSmarts("[N:1]-[C:2]-[C:3](=[O:4])")
+    templates: List[Template] = []
+
+    for spec in specs:
+        url = f"https://files.rcsb.org/download/{spec.pdb_id}.pdb"
+        pdb_source = requests.get(url).text
+        mol_template, amap, pdb_block = load_template_fragment_as_rdkit(
+            pdb_source=pdb_source,
+            chain_id=spec.chain_id,
+            residues=spec.residues,
+            keep_hetatm=False,
+            sanitize=True,
+            remove_hs=False,
+        )
+        template = Template(
+            rdmol=mol_template,
+            amap=amap,
+            pdb_block=pdb_block,
+            bb_atoms=mol_template.GetSubstructMatches(backbone_smarts),
+            conformer=mol_template.GetConformer(),
+        )
+        template.bb_dihedrals = [
+            rdMolTransforms.GetDihedralDeg(template.conformer, *bb_atom)
+            for bb_atom in template.bb_atoms
+        ]
+        templates.append(template)
+
+    return templates
+
+def plot_bounds_matrix(rd_mol, bounds_matrix, title="Distance Bounds Matrix", max_dist_visual=20.0, output_path: Path | None = None):
+    """
+    Plots the Distance Bounds Matrix with Residue and Chain annotations.
+    
+    Args:
+        rd_mol: The RDKit molecule (must contain PDBResidueInfo).
+        bounds_matrix: The NxN numpy array from AllChem.GetMoleculeBoundsMatrix.
+        title: Title of the plot.
+        max_dist_visual: Cap the colorbar at this distance (in Angstroms) 
+                         to prevent 'infinity' or long-range bounds from washing out details.
+    """
+    
+    # 1. Extract Labels and Chain Boundaries
+    atom_labels = []
+    tick_locs = []
+    tick_labels = []
+    chain_boundaries = []
+    
+    last_chain = None
+    last_residue_uid = None # Unique ID to track residue changes
+    
+    for idx, atom in enumerate(rd_mol.GetAtoms()):
+        info = atom.GetPDBResidueInfo()
+        
+        if info:
+            chain = info.GetChainId()
+            res_name = info.GetResidueName()
+            res_num = info.GetResidueNumber()
+            atom_name = info.GetName().strip()
+            
+            # Create a label for hover or detailed inspection
+            label = f"{chain}:{res_name}{res_num}.{atom_name}"
+            
+            # Track residue changes for Axis Ticks
+            res_uid = f"{chain}_{res_num}"
+            if res_uid != last_residue_uid:
+                tick_locs.append(idx)
+                # Label format: "A:ALA12"
+                tick_labels.append(f"{chain}:{res_name}{res_num}")
+                last_residue_uid = res_uid
+            
+            # Track chain changes for Grid Lines
+            if last_chain is not None and chain != last_chain:
+                chain_boundaries.append(idx)
+            last_chain = chain
+            
+        else:
+            # Fallback if no PDB info
+            label = f"Idx:{idx}"
+            if idx % 10 == 0: # Arbitrary ticking for non-PDB mols
+                tick_locs.append(idx)
+                tick_labels.append(str(idx))
+        
+        atom_labels.append(label)
+
+    # 2. Prepare Data for Plotting
+    # We clip the data for visualization because unconstrained bounds might be 1000.0+
+    # This ensures the color scale focuses on the relevant constraints (0 to 20A)
+    plot_data = np.clip(bounds_matrix, 0, max_dist_visual)
+
+    # 3. Create Plot
+    fig, ax = plt.subplots(figsize=(10, 8))
+    
+    # Plot heatmap
+    # cmap='viridis' is good (Dark=0/Low, Yellow=High)
+    im = ax.imshow(plot_data, cmap='viridis', origin='upper', interpolation='nearest')
+    
+    # 4. Configure Axes
+    # Only show a subset of ticks to avoid clutter
+    # If molecule is huge (>100 residues), sample ticks further
+    if len(tick_locs) > 50:
+        display_step = len(tick_locs) // 30
+        visual_ticks = tick_locs[::display_step]
+        visual_labels = tick_labels[::display_step]
+    else:
+        visual_ticks = tick_locs
+        visual_labels = tick_labels
+
+    ax.set_xticks(visual_ticks)
+    ax.set_xticklabels(visual_labels, rotation=90, fontsize=8)
+    ax.set_yticks(visual_ticks)
+    ax.set_yticklabels(visual_labels, fontsize=8)
+    
+    # 5. Add Grid Lines for Chain Boundaries
+    for boundary in chain_boundaries:
+        # Horizontal line
+        ax.axhline(boundary - 0.5, color='white', linewidth=2, linestyle='--')
+        # Vertical line
+        ax.axvline(boundary - 0.5, color='white', linewidth=2, linestyle='--')
+        # Add text label for the boundary
+        ax.text(boundary, 0, "Chain Break", color='white', rotation=90, verticalalignment='bottom')
+
+    # 6. Add Colorbar and Labels
+    cbar = plt.colorbar(im)
+    cbar.set_label(f'Distance (Å) [Capped at {max_dist_visual}Å]')
+    
+    ax.set_title(f"{title}\n(Upper Right = Max Bounds | Lower Left = Min Bounds)")
+    ax.set_xlabel("Atom Index (Residues)")
+    ax.set_ylabel("Atom Index (Residues)")
+    
+    plt.tight_layout()
+    if output_path:
+        plt.savefig(output_path)
+    else:
+        plt.show()
+
+def _set_atom_mapping_with_masks(
+    backbone_chain: List[Dict[str, int]],
+    template: Template,
+    match_length: int,
+    manual_masks: List[int],
+) -> AtomMapping:
+    """
+    Like _set_atom_mapping, but skips template/backbone positions listed in manual_masks
+    (0-based indices into the template/backbone segment).
+    """
+    cmap: Dict[int, Point3D] = {}
+    index_map: List[Tuple[int, int]] = []
+    masks = set(manual_masks or [])
+
+    # Ensure we don't go out of bounds
+    L = min(match_length, len(backbone_chain), len(template.bb_atoms))
+
+    for j in range(L):
+        if j in masks:
+            continue  # skip this residue position entirely
+
+        bb_atom = backbone_chain[j]
+        tgt_bb_atom = template.bb_atoms[j]
+
+        # N, CA, C, O in order of bb_atom.values()
+        for k, atom_idx in enumerate(bb_atom.values()):
+            if atom_idx is None:
+                continue
+            tgt_atom_idx = tgt_bb_atom[k]
+            p = template.conformer.GetAtomPosition(int(tgt_atom_idx))
+            cmap[int(atom_idx)] = Point3D(p.x, p.y, p.z)
+            index_map.append((int(atom_idx), int(tgt_atom_idx)))
+
+    return AtomMapping(position_map=cmap, index_map=index_map)
+
+def set_parameters(*args, **kwargs):
+    """ Set parameters for embedding
+    
+    Handles:
+        - distance geometry method
+        - randomSeed
+        - useRandomCoords
+        - enforceChirality
+        - verbose
+        - coordMap if exists
+        - bounds matrix if exists
+    """
+    cmap = kwargs.get('cmap', None)
+    bounds = kwargs.get('bounds', None)
+    
+    parameters = kwargs.get('method', AllChem.ETKDGv3())
+    parameters.randomSeed = kwargs.get('randomSeed', 0xF00D)
+    parameters.useRandomCoords = kwargs.get('useRandomCoords', True)  # True, False
+    parameters.enforceChirality = kwargs.get('enforceChirality', False)
+    parameters.verbose = kwargs.get('verbose', False)
+    parameters.trackFailures = kwargs.get('trackFailures', False)
+    parameters.timeout = kwargs.get('timeout', 10)  # seconds
+    if cmap:
+        parameters.SetCoordMap(cmap)
+    if bounds is not None:
+        DistanceGeometry.DoTriangleSmoothing(bounds)
+        parameters.SetBoundsMat(bounds)
+    return parameters
+
+def specs_from_scaffold_mappings(
+    pdb_id: str,
+    scaffold_mappings: List[ScaffoldMapping],
+) -> List[TemplateSpec]:
+    """
+    Convert scaffold mappings into TemplateSpec entries (one per enabled chain).
+    """
+    specs: List[TemplateSpec] = []
+    for sm in scaffold_mappings:
+        if not sm.enabled:
+            continue
+
+        # residues as "start-end", e.g. "1-9"
+        residues_str = f"{sm.start}-{sm.end}"
+        spec = TemplateSpec(
+            pdb_id=pdb_id,
+            chain_id=sm.chainId,
+            residues=residues_str,
+            offset=sm.offset,
+        )
+        specs.append(spec)
+    return specs
+
+def update_bounds_matrix_from_templates(rd_mol, atom_mappings_by_chain, templates_by_chain):
+    """
+    Updates the distance bounds matrix of rd_mol to enforce template geometries
+    for mapped regions (1-2 up to 1-5 interactions).
+    """
+    n_atoms = rd_mol.GetNumAtoms()
+    
+    # 1. Initialize the bounds matrix from topological distance data
+    #    This calculates the default bounds based on connectivity (1-2, 1-3, etc.)
+    bounds_mat = AllChem.GetMoleculeBoundsMatrix(rd_mol)
+    
+    # 2. Iterate through mapped chains
+    for chain_idx, atom_mapping in atom_mappings_by_chain.items():
+        template = templates_by_chain[chain_idx]
+        template_conf = template.rdmol.GetConformer()
+        
+        # Get the sorted list of mapped atom indices (query indices)
+        # We need them sorted to easily check for 1-2, 1-3 relationships in sequence
+        # Assuming mapped atoms are sequential backbone atoms here.
+        # If your mapping is not sequential, you need to be careful with the loop below.
+        mapped_query_indices = sorted(list(atom_mapping.position_map.keys()))
+        
+        # We also need a way to map query_idx back to template_idx to get coordinates
+        # atom_mapping.index_map is usually [(query_idx, template_idx), ...]
+        query_to_temp = dict(atom_mapping.index_map)
+
+        # 3. Apply constraints for 1-k relationships (local geometry)
+        max_neighbor_distance = 5 # 1-2, 1-3, 1-4, 1-5
+        
+        for i in range(len(mapped_query_indices)):
+            q_idx_i = mapped_query_indices[i]
+            
+            # Look ahead up to 5 atoms in the mapped sequence
+            for j in range(1, max_neighbor_distance + 1):
+                if i + j >= len(mapped_query_indices):
+                    break
+                    
+                q_idx_j = mapped_query_indices[i+j]
+                
+                # Verify these two atoms are actually mapped to the template
+                if q_idx_i in query_to_temp and q_idx_j in query_to_temp:
+                    t_idx_i = query_to_temp[q_idx_i]
+                    t_idx_j = query_to_temp[q_idx_j]
+                    
+                    # Get positions from template
+                    pos_i = template_conf.GetAtomPosition(t_idx_i)
+                    pos_j = template_conf.GetAtomPosition(t_idx_j)
+                    
+                    # Calculate template distance
+                    dist = (pos_i - pos_j).Length()
+                    
+                    # Update the bounds matrix
+                    # bounds_mat[i, j] is the UPPER bound (max distance)
+                    # bounds_mat[j, i] is the LOWER bound (min distance)
+                    
+                    # We allow a small tolerance (slack) so we don't make it impossible
+                    slack = [0.2, 0.5]  # Angstroms
+                    
+                    # Set Lower Bound (j, i)
+                    if dist - slack[0] > bounds_mat[q_idx_j, q_idx_i]:
+                        bounds_mat[q_idx_j, q_idx_i] = dist - slack[0]
+                        
+                    # Set Upper Bound (i, j)
+                    if dist + slack[1] < bounds_mat[q_idx_i, q_idx_j]:
+                        bounds_mat[q_idx_i, q_idx_j] = dist + slack[1]
+    return bounds_mat
+
+def write_pdb(mol, filename):
+    pdb_string = Chem.MolToPDBBlock(mol)
+    with open(filename, "w") as f:
+        f.write(pdb_string)
+        
+        
+
+def embed_from_scaffold_mappings(
+    biln: str,
+    pdb_id: str,
+    scaffold_mappings: List[ScaffoldMapping],
+    output_path: Path,
+    *,
+    mapping_ratios: List[Tuple[float, int]] = [(1.0, 5), (0.8, 10), (0.6, 10), (0.5, 30)],
+    num_confs: int = 1,
+    add_hs: bool = False,
+    default_params: Chem.rdDistGeom.EmbedParameters = AllChem.ETKDGv3(),
+    use_random_coords: bool = False,
+    enforce_chirality: bool = False,
+    ignore_smoothing_failures: bool = True,
+    use_basic_knowledge: bool = True,
+    timeout: int = 10,
+    num_threads: int = 4,
+    use_custom_bounds: bool = False,
+) -> Chem.Mol:
+    """
+    Generate a conformer using per-chain scaffold mappings and a single template PDB id.
+    """
+    output_path = Path(output_path)
+    output_path.mkdir(parents=True, exist_ok=True)
+
+    # 1. Build pyPept molecule
+    rd_mol, pp_mol, pp_seq = get_molecule(biln)
+    write_pdb(rd_mol, output_path / "prefit_initial.pdb")
+
+    n_chains = pp_seq.s_chains['s_nChains']
+
+    # 2. Convert scaffold mappings -> TemplateSpec
+    specs = specs_from_scaffold_mappings(pdb_id=pdb_id, scaffold_mappings=scaffold_mappings)
+
+    # 3. Load templates
+    templates = load_templates_from_specs(specs)
+    for i, tmpl in enumerate(templates):
+        write_pdb(tmpl.rdmol, output_path / f"prefit_template_chain_{i}.pdb")
+
+    # 4. Map enabled mappings to chains (simple case: order == chain index)
+    enabled = [sm for sm in scaffold_mappings if sm.enabled]
+    if len(enabled) != len(templates):
+        raise ValueError("Enabled scaffold count does not match loaded templates count.")
+
+    if len(enabled) > n_chains:
+        raise ValueError("More enabled scaffold mappings than BILN chains.")
+
+    # For now assume chain indices 0..len(enabled)-1
+    templates_by_chain: Dict[int, Template] = {}
+    masks_by_chain: Dict[int, List[int]] = {}
+    template_offsets: List[int] = [0] * n_chains
+
+    for chain_idx, (sm, tmpl) in enumerate(zip(enabled, templates)):
+        templates_by_chain[chain_idx] = tmpl
+        masks_by_chain[chain_idx] = sm.manualMasks or []
+        template_offsets[chain_idx] = sm.offset
+
+    # 5. Backbones per chain, apply offsets
+    backbone_by_chain = get_backbones(molecule=pp_mol, template_offsets=template_offsets)
+
+    # 6. Overlap match lengths
+    overlap_match_lengths: Dict[int, int] = {}
+    for chain_idx, tmpl in templates_by_chain.items():
+        bb_chain = backbone_by_chain.get(chain_idx, [])
+        match_len = _get_overlap_match_lengths(bb_chain, tmpl.bb_atoms)
+        overlap_match_lengths[chain_idx] = match_len
+
+    # 7. Atom mappings with masks
+    atom_mappings_by_chain: Dict[int, AtomMapping] = {}
+    for chain_idx, bb_chain in backbone_by_chain.items():
+        tmpl = templates_by_chain.get(chain_idx)
+        if tmpl is None:
+            continue
+        match_length = overlap_match_lengths[chain_idx]
+        masks = masks_by_chain.get(chain_idx, [])
+        atom_mapping = _set_atom_mapping_with_masks(
+            backbone_chain=bb_chain,
+            template=tmpl,
+            match_length=match_length,
+            manual_masks=masks,
+        )
+        atom_mappings_by_chain[chain_idx] = atom_mapping
+
+    # 8. Optional: custom bounds
+    custom_bounds = None
+    if use_custom_bounds and atom_mappings_by_chain:
+        custom_bounds = update_bounds_matrix_from_templates(rd_mol, atom_mappings_by_chain, templates_by_chain)
+        plot_bounds_matrix(
+            rd_mol,
+            custom_bounds,
+            title="Constraint Matrix: Template",
+            output_path=output_path / "bounds_matrix.png",
+        )
+
+    # 9. Embedding parameters
+    parameters = set_parameters(
+        method=default_params,
+        useRandomCoords=use_random_coords,
+        trackFailures=True,
+        enforceChirality=enforce_chirality,
+        ignoreSmoothingFailures=ignore_smoothing_failures,
+        useBasicKnowledge=use_basic_knowledge,
+        timeout=timeout,
+        numThreads=num_threads,
+        bounds=custom_bounds,
+    )
+
+    # 10. coord_maps list to drive iterative embedding
+    coord_maps = [m.position_map for m in atom_mappings_by_chain.values()]
+
+    if add_hs:
+        rd_mol = Chem.AddHs(rd_mol)
+
+    success = embed_with_iterative_coordmap(
+        rd_mol,
+        coord_maps,
+        parameters=parameters,
+        mapping_ratios=mapping_ratios,
+        numConfs=num_confs,
+    )
+
+    if not success:
+        print("All embedding attempts from scaffold mappings failed.")
+        return rd_mol
+
+    print("Embedding from scaffold mappings succeeded.")
+
+    # Optional alignment if not using random coords
+    if not parameters.useRandomCoords and templates_by_chain:
+        first_chain = sorted(templates_by_chain.keys())[0]
+        index_map = atom_mappings_by_chain[first_chain].index_map
+        tmpl = templates_by_chain[first_chain]
+        for conf_id in range(rd_mol.GetNumConformers()):
+            rms = AllChem.AlignMol(
+                rd_mol,
+                tmpl.rdmol,
+                atomMap=index_map,
+                prbCid=conf_id,
+                refCid=0,
+            )
+            print(f"RMSD after alignment (confId={conf_id}): {rms:.3f} Å")
+
+    write_pdb(rd_mol, output_path / "prefit_final_embedded.pdb")
+    return rd_mol
+
+
+
+
+scaffolds = [
+    ScaffoldMapping(
+        enabled=True,
+        chainId="A",
+        start=1,
+        end=9,
+        offset=2,
+        manualMasks=[1],  # skip ALA (second residue in segment)
+        sequence="X-X-GLY-X-PHE-VAL-GLY-GLN-PRO-GLU-ALA",
+        templateResidues=["GLY", "ALA", "PHE", "VAL", "GLY", "GLN", "PRO", "GLU", "ALA"],
+    ),
+    ScaffoldMapping(
+        enabled=False,
+        chainId="A",
+        start=1,
+        end=2,
+        offset=0,
+        manualMasks=[],
+        sequence="",
+        templateResidues=["GLY", "ALA"],
+    ),
+]
+
+biln = "P-A-A-A-G-A-C(1,3)-D-R-G-E-T-A.S-N-F-N-V-C(1,3)-R-L-P-G-A-F-H-N-I-L-A"
+pdb_id = "1crn"
+output_path = ROOT_PATH / "data"
+
+scaffold_mappings = scaffolds
