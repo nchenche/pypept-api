@@ -181,6 +181,7 @@ def _clone_pdb_res_info(info: Chem.AtomPDBResidueInfo) -> Chem.AtomPDBResidueInf
 def protonate_romol_for_ph(
     romol: Chem.Mol,
     ph_value: float = 7.4,
+    add_explicit_h: bool = True
 ) -> tuple[Chem.Mol, str]:
     """
     Protonate an RDKit ROMol using Dimorphite-DL, while preserving:
@@ -310,7 +311,7 @@ def protonate_romol_for_ph(
         )
 
     # 5) Add hydrogens, copying residue metadata / props from their heavy atom
-    protonated_romol = Chem.AddHs(heavy_prot)
+    protonated_romol = Chem.AddHs(heavy_prot) if add_explicit_h else heavy_prot
 
     for atom in protonated_romol.GetAtoms():
         if atom.GetAtomicNum() != 1:
@@ -332,7 +333,7 @@ def protonate_romol_for_ph(
 
     return protonated_romol, protonated_smiles
 
-def handle_protonation(
+def _handle_protonation(
     romol: Chem.Mol,
     smiles: str,
     residue_from_atom: dict,
@@ -438,3 +439,74 @@ def handle_protonation(
     return protonated_smiles, protonated_romol, residue_from_atom_prot, attachment_idx_prot
 
 
+def handle_protonation(
+    romol: Chem.Mol,
+    smiles: str,              # kept for logging if you like, not used
+    residue_from_atom: dict,  # mapping from original romol atom idx -> resname
+    molecule: Molecule,
+    ph_value: float = 7.4,
+    mode: str = "local",
+):
+    """
+    Protonate a molecule for 2D depiction while PRESERVING heavy-atom indices.
+
+    Returns:
+        protonated_smiles (str)
+        protonated_romol (Chem.Mol)   # same heavy-atom indices as `romol`
+        residue_from_atom_prot (dict) # updated with hydrogens
+        attachment_idx_prot (dict)    # identical to original `molecule.attachment_idx`
+    """
+
+    class FakeMolecule:
+        mol = None
+
+    # 1) Use the same topology-preserving protonation as for 3D
+    protonated_romol, protonated_smiles = protonate_romol_for_ph(
+        romol, ph_value=ph_value, add_explicit_h=False
+    )
+
+    fake_mol = FakeMolecule()
+    fake_mol.mol = protonated_romol  # for Molecule.__fixDihedrals
+
+    # 2) Compute 2D coordinates on the protonated molecule
+    if mode == "rdkit":
+        rdDepictor.SetPreferCoordGen(True)
+        rdDepictor.Compute2DCoords(protonated_romol, clearConfs=True)
+    elif mode == "local":
+        AllChem.Compute2DCoords(protonated_romol, clearConfs=True)
+        Chem.AssignAtomChiralTagsFromStructure(protonated_romol)
+        Molecule._Molecule__fixDihedrals(fake_mol)
+
+    # 3) Build residue_from_atom_prot
+    #    - heavy atoms: same indices as original, so just copy
+    #    - hydrogens: inherit residue from their heavy neighbor
+    residue_from_atom_prot = {}
+
+    # heavy atoms: same indices
+    for atom in protonated_romol.GetAtoms():
+        idx = atom.GetIdx()
+        if atom.GetAtomicNum() != 1:
+            if idx in residue_from_atom:
+                residue_from_atom_prot[idx] = residue_from_atom[idx]
+
+    # hydrogens: copy residue from neighbor heavy atom
+    for atom in protonated_romol.GetAtoms():
+        if atom.GetAtomicNum() != 1:
+            continue
+        neighbors = [n for n in atom.GetNeighbors() if n.GetAtomicNum() != 1]
+        if not neighbors:
+            continue
+        heavy = neighbors[0]
+        heavy_idx = heavy.GetIdx()
+        if heavy_idx in residue_from_atom_prot:
+            residue_from_atom_prot[atom.GetIdx()] = residue_from_atom_prot[heavy_idx]
+
+    # 4) attachment_idx: heavy-atom indices are unchanged, so no remapping needed
+    attachment_idx_prot = {}
+    for key, idx in molecule.attachment_idx.items():
+        if isinstance(idx, (list, tuple)):
+            attachment_idx_prot[key] = [int(i) for i in idx]
+        else:
+            attachment_idx_prot[key] = int(idx)
+
+    return protonated_smiles, protonated_romol, residue_from_atom_prot, attachment_idx_prot

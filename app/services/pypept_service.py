@@ -61,10 +61,6 @@ def format_to(sequence: str, format_dest: str) -> Tuple[Optional[str], Optional[
         return None, f"Unsupported target format '{format_dest}'."
 
     converter = _CONVERTERS[target]
-    print(converter)
-    print(sequence)
-    
-
     try:
         return converter(sequence), None
     except Exception as exc:
@@ -358,8 +354,20 @@ def generate_pdb(
     # # Write SDF string
     # with open(f"{outname}.sdf", "w") as sdf_out:
     #     sdf_out.write(sdf_string.strip() + "\n")
-
     return pdb_string, smiles, sdf_string
+
+
+# from app.lib.conformer_v2 import ScaffoldMapping
+# def generate_pdb_from_template(
+#     biln: str,
+#     is_dssp: bool = True,
+#     scaffold_mapping: ScaffoldMapping = None,
+#     outname: str = None,
+#     no_hydrogens: bool = False,
+#     is_protonated: bool = False,
+#     ph_value: float = 7.4,
+# ):
+#     pass
 
 
 if __name__ == "__main__":

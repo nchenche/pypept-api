@@ -2,7 +2,7 @@ import datetime
 from flask import Blueprint, request, jsonify
 from pymongo.errors import PyMongoError
 
-from app.services.structures import parse_pdb_file
+from app.services.structures import parse_pdb_file, get_template_by_id, delete_template_by_id
 
 from pypeptdb.log import get_logger
 logger = get_logger(__name__)
@@ -39,8 +39,8 @@ def parse_pdb():
         else:
             pdb_id = request.form.get("pdb_id")
 
-        chains = parse_pdb_file(file_storage=file_storage, pdb_id=pdb_id)
-        return jsonify({"status": "success", "data": {"chains": chains}}), 200
+        template_doc = parse_pdb_file(file_storage=file_storage, pdb_id=pdb_id)
+        return jsonify({"status": "success", "data": template_doc}), 200
     except ValueError as ve:
         logger.error(f"ValueError: {ve}")
         return jsonify({"status": "error", "message": str(ve)}), 400
@@ -51,3 +51,37 @@ def parse_pdb():
         logger.error(f"Unexpected error: {e}")
         return jsonify({"status": "error", "message": "An unexpected error occurred."}), 500
 
+@bp.route('/get_pdb_template', methods=['GET'])
+def get_pdb_template():
+    template_id = request.args.get("template_id")
+    if not template_id:
+        return jsonify({"status": "error", "message": "Missing template_id parameter."}), 400
+    try:
+        pdb_text, template_doc = get_template_by_id(template_id)
+        return jsonify({"status": "success", "data": {"pdb_text": pdb_text}}), 200
+    except ValueError as ve:
+        logger.error(f"ValueError: {ve}")
+        return jsonify({"status": "error", "message": str(ve), "params": {"template_id": template_id}}), 404
+    except PyMongoError as pme:
+        logger.error(f"Database error: {pme}")
+        return jsonify({"status": "error", "message": "Database error occurred.", "params": {"template_id": template_id}}), 500
+    except Exception as e:
+        logger.error(f"Unexpected error: {e}")
+        return jsonify({"status": "error", "message": "An unexpected error occurred.", "params": {"template_id": template_id}}), 500
+    
+@bp.route('/delete_pdb_template', methods=['DELETE'])
+def delete_pdb_template():
+    template_id = request.args.get("template_id")
+    if not template_id:
+        return jsonify({"status": "error", "message": "Missing template_id parameter."}), 400
+    try:
+        success = delete_template_by_id(template_id)
+        if not success:
+            return jsonify({"status": "error", "message": "Template not found.", "params": {"template_id": template_id}}), 404
+        return jsonify({"status": "success", "message": "Template deleted successfully.", "params": {"template_id": template_id}}), 200
+    except PyMongoError as pme:
+        logger.error(f"Database error: {pme}")
+        return jsonify({"status": "error", "message": "Database error occurred.", "params": {"template_id": template_id}}), 500
+    except Exception as e:
+        logger.error(f"Unexpected error: {e}")
+        return jsonify({"status": "error", "message": "An unexpected error occurred.", "params": {"template_id": template_id}}), 500

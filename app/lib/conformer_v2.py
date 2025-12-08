@@ -39,13 +39,13 @@ class AtomMapping:
 @dataclass
 class ScaffoldMapping:
     enabled: bool
-    chainId: str               # template PDB chain ID
-    start: int                 # 1-based template residue index (inclusive)
-    end: int                   # 1-based template residue index (inclusive)
-    offset: int                # BILN/pypept residue offset (same semantic as before)
-    manualMasks: List[int]     # 0-based indices into templateResidues to *skip*
-    sequence: str              # not used for now
-    templateResidues: List[str]  # list of residue IDs in the template (1-based)
+    chainId: str                # template PDB chain ID
+    start: int                  # 1-based template residue index (inclusive)
+    end: int                    # 1-based template residue index (inclusive)
+    offset: int                 # BILN/pypept residue offset (same semantic as before)
+    manualMasks: List[int]      # 0-based indices into templateResidues to *skip*
+    pdb_path: str               # path to PDB file
+    pdb_name: str               # name of PDB file
 
 @dataclass
 class Template:
@@ -660,9 +660,9 @@ scaffolds = [
         start=1,
         end=9,
         offset=2,
-        manualMasks=[1],  # skip ALA (second residue in segment)
-        sequence="X-X-GLY-X-PHE-VAL-GLY-GLN-PRO-GLU-ALA",
-        templateResidues=["GLY", "ALA", "PHE", "VAL", "GLY", "GLN", "PRO", "GLU", "ALA"],
+        manualMasks=[1],  # skip second residue in segment
+        pdb_path="/home/nche/projects/pypept-api/data/scaffold_files/cb1f883f-4f20-4864-909e-814ff362ab9b.pdb",
+        pdb_name="prefit_template_chain_2.pdb",
     ),
     ScaffoldMapping(
         enabled=False,
@@ -671,8 +671,8 @@ scaffolds = [
         end=2,
         offset=0,
         manualMasks=[],
-        sequence="",
-        templateResidues=["GLY", "ALA"],
+        pdb_path="/home/nche/projects/pypept-api/data/scaffold_files/cb1f883f-4f20-4864-909e-814ff362ab9b.pdb",
+        pdb_name="prefit_template_chain_2.pdb",
     ),
 ]
 

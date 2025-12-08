@@ -10,9 +10,23 @@ from pypeptdb.log import get_logger
 
 logger = get_logger(__name__)
 
-
 bp = Blueprint("pypept", __name__)
 
+
+def _error_response(message, status_code):
+    return (
+        jsonify(
+            {
+                "status": "error",
+                "message": message,
+                "meta": {
+                    "timestamp": datetime.now().isoformat() + "Z",
+                    "error_code": status_code,
+                },
+            }
+        ),
+        status_code,
+    )
 
 @bp.route("/conversions/helm-to-biln", methods=["POST"])
 def convert_helm_to_biln():
@@ -249,7 +263,6 @@ def generate_peptide_2d_depiction():
             500,
         )
 
-
 @bp.route("/molecules/generate_3d", methods=["POST"])
 def generate_3d():
     try:
@@ -331,17 +344,38 @@ def generate_3d():
         return _error_response(f"An unexpected error occurred: {str(e)}", 500)
 
 
-def _error_response(message, status_code):
-    return (
-        jsonify(
-            {
-                "status": "error",
-                "message": message,
-                "meta": {
-                    "timestamp": datetime.now().isoformat() + "Z",
-                    "error_code": status_code,
-                },
-            }
-        ),
-        status_code,
-    )
+
+# @bp.route("/molecules/generate_3d_from_template", methods=["POST"])
+# def generate_conformer_from_template():
+#     try:
+#         data = request.get_json()
+#         biln = data.get("biln", None)
+#         scaffold_mapping = data.get("scaffold_mapping", None)
+
+#         query_params = request.args
+#         # Extract query parameters
+#         without_ss = query_params.get("without_ss", "true")
+#         without_ss = without_ss.lower() == "true"
+#         no_hydrogens = query_params.get("no_hydrogens", "true")
+#         no_hydrogens = no_hydrogens.lower() == "true"
+#         is_protonated = query_params.get("is_protonated", "false")
+#         is_protonated = is_protonated.lower() == "true"
+#         ph_value = float(query_params.get("ph_value", 7.4))
+
+#         # return post data for testing
+#         return jsonify({"biln": biln, "scaffold_mapping": scaffold_mapping}), 200
+#     except Exception as e:
+#         return (
+#             jsonify(
+#                 {
+#                     "status": "error",
+#                     "message": f"An unexpected error occurred: {str(e)}",
+#                     "meta": {
+#                         "timestamp": datetime.now().isoformat() + "Z",
+#                         "error_code": 500,
+#                     },
+#                 }
+#             ),
+#             500,
+#         )
+
