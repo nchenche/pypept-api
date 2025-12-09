@@ -28,6 +28,7 @@ dependencies = [
     "flask-cors>=4.0.0",
     "gunicorn>=23.0.0",
     "lxml>=5.3.0",
+    "matplotlib>=3.10.7",
      #"pypeptdb @ git+https://gitlab.rpbs.univ-paris-diderot.fr/rpbs/pypept-db.git@main#egg=pypeptdb",
 ]
 
