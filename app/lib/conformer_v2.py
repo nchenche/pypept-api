@@ -22,6 +22,8 @@ import string
 from pypeptdb.core.sequence import Sequence, correct_pdb_atoms
 from pypeptdb.core.molecule import Molecule
 from pypeptdb.core.conformer import Conformer
+
+from app.config import Config
 from app.prototypes import ROOT_PATH
 from app.prototypes.lib.pdb_template import load_template_fragment_as_rdkit
 from app.prototypes.map_pdbmol2res import compute_mcs_match
@@ -39,13 +41,11 @@ class AtomMapping:
 @dataclass
 class ScaffoldMapping:
     enabled: bool
-    chainId: str                # template PDB chain ID
+    chain_id: str                # template PDB chain ID
     start: int                  # 1-based template residue index (inclusive)
     end: int                    # 1-based template residue index (inclusive)
     offset: int                 # BILN/pypept residue offset (same semantic as before)
-    manualMasks: List[int]      # 0-based indices into templateResidues to *skip*
-    pdb_path: str               # path to PDB file
-    pdb_name: str               # name of PDB file
+    manual_masks: List[int]      # 0-based indices into templateResidues to *skip*
 
 @dataclass
 class Template:
@@ -203,21 +203,19 @@ def load_templates_from_specs(
     specs: List[TemplateSpec]
 ) -> List[Template]:
     """Load templates from given specifications.
-    
-    Args:
-        specs (List[TemplateSpec]): List of template specifications.
-    
-    Returns:
-        List[Template]: List of loaded templates.
+
+    `TemplateSpec.pdb_id` can be either:
+      - a 4-letter PDB code (e.g. '1crn'), or
+      - a path to a local .pdb file (e.g. '/path/to/file.pdb').
     """
     backbone_smarts = Chem.MolFromSmarts("[N:1]-[C:2]-[C:3](=[O:4])")
     templates: List[Template] = []
 
     for spec in specs:
-        url = f"https://files.rcsb.org/download/{spec.pdb_id}.pdb"
-        pdb_source = requests.get(url).text
+        pdb_source_path = _resolve_pdb_source(spec.pdb_id)
+
         mol_template, amap, pdb_block = load_template_fragment_as_rdkit(
-            pdb_source=pdb_source,
+            pdb_source=pdb_source_path,
             chain_id=spec.chain_id,
             residues=spec.residues,
             keep_hetatm=False,
@@ -231,12 +229,11 @@ def load_templates_from_specs(
             bb_atoms=mol_template.GetSubstructMatches(backbone_smarts),
             conformer=mol_template.GetConformer(),
         )
-        template.bb_dihedrals = [
-            rdMolTransforms.GetDihedralDeg(template.conformer, *bb_atom)
-            for bb_atom in template.bb_atoms
-        ]
+        # template.bb_dihedrals = [
+        #     rdMolTransforms.GetDihedralDeg(template.conformer, *bb_atom)
+        #     for bb_atom in template.bb_atoms
+        # ]
         templates.append(template)
-
     return templates
 
 def plot_bounds_matrix(rd_mol, bounds_matrix, title="Distance Bounds Matrix", max_dist_visual=20.0, output_path: Path | None = None):
@@ -345,6 +342,39 @@ def plot_bounds_matrix(rd_mol, bounds_matrix, title="Distance Bounds Matrix", ma
     else:
         plt.show()
 
+def _resolve_pdb_source(pdb_id_or_path: str) -> Path:
+    """
+    Resolve a PDB identifier into a local .pdb file path.
+
+    - If `pdb_id_or_path` is an existing .pdb file path -> return it.
+    - If it's a 4-letter PDB code -> use cached file in ROOT_PATH/data or
+      download from RCSB and cache there, then return the cached path.
+    """
+    cand = Path(pdb_id_or_path)
+
+    # Case 1: explicit path to a .pdb file
+    if cand.suffix.lower() == ".pdb" and cand.exists():
+        return cand
+
+    # Case 2: treat as 4-letter PDB ID, cache under ROOT_PATH/data
+    code = pdb_id_or_path.strip().lower()
+    local_path = Config.SCAFFOLD_FOLDER / f"{code}.pdb"
+
+    if local_path.exists():
+        return local_path
+
+    if len(code) == 4 and code.isalnum():
+        url = f"https://files.rcsb.org/download/{code}.pdb"
+        resp = requests.get(url, timeout=30)
+        resp.raise_for_status()
+        local_path.write_text(resp.text)
+        return local_path
+
+    raise FileNotFoundError(
+        f"Cannot resolve PDB source '{pdb_id_or_path}'. "
+        "Expected an existing .pdb file path or a 4-letter PDB ID."
+    )
+
 def _set_atom_mapping_with_masks(
     backbone_chain: List[Dict[str, int]],
     template: Template,
@@ -425,7 +455,7 @@ def specs_from_scaffold_mappings(
         residues_str = f"{sm.start}-{sm.end}"
         spec = TemplateSpec(
             pdb_id=pdb_id,
-            chain_id=sm.chainId,
+            chain_id=sm.chain_id,
             residues=residues_str,
             offset=sm.offset,
         )
@@ -559,7 +589,7 @@ def embed_from_scaffold_mappings(
 
     for chain_idx, (sm, tmpl) in enumerate(zip(enabled, templates)):
         templates_by_chain[chain_idx] = tmpl
-        masks_by_chain[chain_idx] = sm.manualMasks or []
+        masks_by_chain[chain_idx] = sm.manual_masks or []
         template_offsets[chain_idx] = sm.offset
 
     # 5. Backbones per chain, apply offsets
@@ -656,23 +686,19 @@ def embed_from_scaffold_mappings(
 scaffolds = [
     ScaffoldMapping(
         enabled=True,
-        chainId="A",
+        chain_id="A",
         start=1,
         end=9,
         offset=2,
-        manualMasks=[1],  # skip second residue in segment
-        pdb_path="/home/nche/projects/pypept-api/data/scaffold_files/cb1f883f-4f20-4864-909e-814ff362ab9b.pdb",
-        pdb_name="prefit_template_chain_2.pdb",
+        manual_masks=[1],  # skip second residue in segment
     ),
     ScaffoldMapping(
         enabled=False,
-        chainId="A",
+        chain_id="A",
         start=1,
         end=2,
         offset=0,
-        manualMasks=[],
-        pdb_path="/home/nche/projects/pypept-api/data/scaffold_files/cb1f883f-4f20-4864-909e-814ff362ab9b.pdb",
-        pdb_name="prefit_template_chain_2.pdb",
+        manual_masks=[],
     ),
 ]
 

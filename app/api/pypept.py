@@ -345,37 +345,66 @@ def generate_3d():
 
 
 
-# @bp.route("/molecules/generate_3d_from_template", methods=["POST"])
-# def generate_conformer_from_template():
-#     try:
-#         data = request.get_json()
-#         biln = data.get("biln", None)
-#         scaffold_mapping = data.get("scaffold_mapping", None)
+@bp.route("/molecules/generate_3d_from_template", methods=["POST"])
+def generate_conformer_from_template():
+    try:
+        data = request.get_json()
+        biln = data.get("biln", None)
+        template_id = data.get("template_id", None)
+        scaffold_mappings = data.get("scaffold_mappings", None)
 
-#         query_params = request.args
-#         # Extract query parameters
-#         without_ss = query_params.get("without_ss", "true")
-#         without_ss = without_ss.lower() == "true"
-#         no_hydrogens = query_params.get("no_hydrogens", "true")
-#         no_hydrogens = no_hydrogens.lower() == "true"
-#         is_protonated = query_params.get("is_protonated", "false")
-#         is_protonated = is_protonated.lower() == "true"
-#         ph_value = float(query_params.get("ph_value", 7.4))
+        # Extract query parameters
+        query_params = request.args
+        without_ss = query_params.get("without_ss", "true")
+        without_ss = without_ss.lower() == "true"
+        no_hydrogens = query_params.get("no_hydrogens", "true")
+        no_hydrogens = no_hydrogens.lower() == "true"
+        is_protonated = query_params.get("is_protonated", "false")
+        is_protonated = is_protonated.lower() == "true"
+        # robust float parsing
+        ph_value = query_params.get("ph_value", default=7.4, type=float)
 
-#         # return post data for testing
-#         return jsonify({"biln": biln, "scaffold_mapping": scaffold_mapping}), 200
-#     except Exception as e:
-#         return (
-#             jsonify(
-#                 {
-#                     "status": "error",
-#                     "message": f"An unexpected error occurred: {str(e)}",
-#                     "meta": {
-#                         "timestamp": datetime.now().isoformat() + "Z",
-#                         "error_code": 500,
-#                     },
-#                 }
-#             ),
-#             500,
-#         )
+
+        pdb_string = pypept_service.generate_conformer_from_template(
+            biln=biln,
+            template_id=template_id,
+            scaffold_mappings=scaffold_mappings,
+            # is_dssp=without_ss,
+            no_hydrogens=no_hydrogens,
+            is_protonated=is_protonated,
+            ph_value=ph_value,
+        )
+
+
+        if pdb_string is None:
+            return _error_response("Failed to generate conformer from template.", 500)
+        
+        response = {
+            "status": "success",
+            "data": {
+                "pdb": pdb_string,
+            },
+            "meta": {
+                "timestamp": datetime.now().isoformat() + "Z",
+                "inputs": data,
+                "query_params": query_params.to_dict(),
+            },
+        }
+
+        # return post data for testing
+        return jsonify(response), 200
+    except Exception as e:
+        return (
+            jsonify(
+                {
+                    "status": "error",
+                    "message": f"An unexpected error occurred: {str(e)}",
+                    "meta": {
+                        "timestamp": datetime.now().isoformat() + "Z",
+                        "error_code": 500,
+                    },
+                }
+            ),
+            500,
+        )
 

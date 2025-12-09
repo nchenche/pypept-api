@@ -1,5 +1,5 @@
 import json
-from typing import Callable, Dict, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from pypeptdb.core.sequence import Sequence, correct_pdb_atoms
 from pypeptdb.core.molecule import Molecule
@@ -19,6 +19,7 @@ from rdkit.Chem.Draw import rdMolDraw2D, MolsToGridImage
 from pymongo.errors import PyMongoError
 
 from app.services.utils import modify_svg
+from app.services.structures import get_template_by_id
 from app.lib.molecules import handle_protonation, protonate_romol_for_ph
 
 
@@ -357,17 +358,211 @@ def generate_pdb(
     return pdb_string, smiles, sdf_string
 
 
-# from app.lib.conformer_v2 import ScaffoldMapping
-# def generate_pdb_from_template(
-#     biln: str,
-#     is_dssp: bool = True,
-#     scaffold_mapping: ScaffoldMapping = None,
-#     outname: str = None,
-#     no_hydrogens: bool = False,
-#     is_protonated: bool = False,
-#     ph_value: float = 7.4,
-# ):
-#     pass
+
+import json
+from app.lib.conformer_v2 import (
+    AtomMapping, ScaffoldMapping, Template, _get_overlap_match_lengths,
+    _set_atom_mapping_with_masks, get_backbones, get_molecule,
+    specs_from_scaffold_mappings, load_templates_from_specs,
+    set_parameters, embed_with_iterative_coordmap
+)
+
+def get_mappings(scaffold_mappings: List) -> List[ScaffoldMapping]:
+    mapping_objs = []
+    for mapping in scaffold_mappings:
+        scaffold_mapping_obj = ScaffoldMapping(
+            enabled=mapping["enabled"],
+            chain_id=mapping["chain_id"],
+            start=mapping["start"],
+            end=mapping["end"],
+            offset=mapping["offset"],
+            manual_masks=mapping["manual_masks"],
+        )
+        mapping_objs.append(scaffold_mapping_obj)
+    return mapping_objs
+
+def generate_conformer_from_template(
+    biln: str,
+    template_id: str = None,
+    scaffold_mappings: dict = None,
+    is_dssp: bool = True,
+    outname: str = None,
+    no_hydrogens: bool = True,
+    is_protonated: bool = True,
+    ph_value: float = 7.4,
+    embed_params: dict = {},
+    num_confs: int = 1,
+    mapping_ratios: List[Tuple[float, float]] = [(1.0, 5), (0.9, 5), (0.8, 10), (0.5, 30)],
+):
+    EMBED_METHOD = {
+        'ETDG': AllChem.ETDG,
+        'ETDGv2': AllChem.ETDGv2,
+        'ETKDG': AllChem.ETKDG,
+        'ETKDGv2': AllChem.ETKDGv2,
+        'ETKDGv3': AllChem.ETKDGv3,
+        'KDG': AllChem.KDG,
+        'srETKDGv3': AllChem.srETKDGv3,
+    }
+
+    default_embed_params = {
+        "custom_bounds": None,
+        "enforce_chirality": False,
+        "ignore_smoothing_failures": True,
+        "method": EMBED_METHOD["ETKDGv3"],
+        "num_threads": 4,
+        "timeout": 10,
+        "track_failures": False,
+        "use_basic_knowledge": False,
+        "use_random_coords": True,
+    }
+    # Update default parameters with provided ones
+    for key, value in default_embed_params.items():
+        embed_params.setdefault(key, value)
+
+    logger.info("Generating PDB from template")
+
+    # Retrive template PDB and document from database
+    doc = get_template_by_id(template_id, properties={"pdb_path": 1})
+    if not doc:
+        raise ValueError(f"Template with ID {template_id} not found.")
+    pdb_path = doc.get("pdb_path")
+    if not pdb_path:
+        raise ValueError(f"PDB path not found for template ID {template_id}.")
+    logger.info("Template PDB path retrieved from database")
+
+    # Instantiate ScaffoldMapping object
+    mapping_objs = get_mappings(scaffold_mappings)
+
+    # Convert scaffold mappings -> TemplateSpecifications
+    specs = specs_from_scaffold_mappings(pdb_id=pdb_path, scaffold_mappings=mapping_objs)
+    print(f"Template specifications: {specs}")
+
+    # Load templates from specifications
+    templates = load_templates_from_specs(specs)
+    print(f"Loaded {len(templates)} templates from specifications")
+
+    # Build pyPept molecule
+    rd_mol, pp_mol, pp_seq = get_molecule(biln)
+    n_chains = pp_seq.s_chains['s_nChains']
+
+    if is_protonated:
+        # --- Protonate before conformer generation ---
+        logger.info("Protonating ROMol according to pH before conformer generation")
+        try:
+            romol_protonated, protonated_smiles = protonate_romol_for_ph(
+                rd_mol, ph_value=ph_value
+            )
+            rd_mol = romol_protonated
+        except Exception as e:
+            logger.warning(
+                f"Protonation before conformer generation failed ({e}); "
+                "falling back to non-protonated ROMol."
+            )
+        logger.info("Protonation step completed from generate_pdb")
+        logger.info(f"Protonated SMILES: {protonated_smiles}")
+
+    rd_mol = Chem.AddHs(rd_mol)
+    Conformer.fix_hydrogen_atom_names(rd_mol)
+
+    # Map enabled mappings to chains (simple case: order == chain index)
+    enabled = [sm for sm in mapping_objs if sm.enabled]
+    if len(enabled) != len(templates):
+        raise ValueError("Enabled scaffold count does not match loaded templates count.")
+
+    if len(enabled) > n_chains:
+        raise ValueError("More enabled scaffold mappings than BILN chains.")
+
+    # Assume chain indices 0..len(enabled)-1
+    templates_by_chain: Dict[int, Template] = {}
+    masks_by_chain: Dict[int, List[int]] = {}
+    template_offsets: List[int] = [0] * n_chains
+
+    for chain_idx, (sm, tmpl) in enumerate(zip(enabled, templates)):
+        templates_by_chain[chain_idx] = tmpl
+        masks_by_chain[chain_idx] = sm.manual_masks or []
+        template_offsets[chain_idx] = sm.offset
+
+    # Backbones per chain, apply offsets
+    backbone_by_chain = get_backbones(molecule=pp_mol, template_offsets=template_offsets)
+    print(f"Backbones by chain: {backbone_by_chain}")
+
+    # Overlap match lengths
+    overlap_match_lengths: Dict[int, int] = {}
+    for chain_idx, tmpl in templates_by_chain.items():
+        bb_chain = backbone_by_chain.get(chain_idx, [])
+        match_len = _get_overlap_match_lengths(bb_chain, tmpl.bb_atoms)
+        overlap_match_lengths[chain_idx] = match_len
+
+    # Atom mappings with masks
+    atom_mappings_by_chain: Dict[int, AtomMapping] = {}
+    for chain_idx, bb_chain in backbone_by_chain.items():
+        tmpl = templates_by_chain.get(chain_idx)
+        if tmpl is None:
+            continue
+        match_length = overlap_match_lengths[chain_idx]
+        masks = masks_by_chain.get(chain_idx, [])
+        atom_mapping = _set_atom_mapping_with_masks(
+            backbone_chain=bb_chain,
+            template=tmpl,
+            match_length=match_length,
+            manual_masks=masks,
+        )
+        atom_mappings_by_chain[chain_idx] = atom_mapping
+
+    print(f"Atom mappings by chain: {atom_mappings_by_chain}")
+
+    # Embedding parameters
+    parameters = set_parameters(
+        method=embed_params["method"](),
+        useRandomCoords=embed_params["use_random_coords"],
+        trackFailures=embed_params["track_failures"],
+        enforceChirality=embed_params["enforce_chirality"],
+        ignoreSmoothingFailures=embed_params["ignore_smoothing_failures"],
+        useBasicKnowledge=embed_params["use_basic_knowledge"],
+        timeout=embed_params["timeout"],
+        numThreads=embed_params["num_threads"],
+        bounds=embed_params["custom_bounds"],
+    )
+
+    # 10. coord_maps list to drive iterative embedding
+    coord_maps = [m.position_map for m in atom_mappings_by_chain.values()]
+
+    success = embed_with_iterative_coordmap(
+        rd_mol,
+        coord_maps,
+        parameters=parameters,
+        mapping_ratios=mapping_ratios,
+        numConfs=num_confs,
+    )
+
+    if not success:
+        print("All embedding attempts from scaffold mappings failed.")
+        return None
+
+    # Optional alignment if not using random coords
+    if not parameters.useRandomCoords and templates_by_chain:
+        first_chain = sorted(templates_by_chain.keys())[0]
+        index_map = atom_mappings_by_chain[first_chain].index_map
+        tmpl = templates_by_chain[first_chain]
+        for conf_id in range(rd_mol.GetNumConformers()):
+            rms = AllChem.AlignMol(
+                rd_mol,
+                tmpl.rdmol,
+                atomMap=index_map,
+                prbCid=conf_id,
+                refCid=0,
+            )
+            print(f"RMSD after alignment (confId={conf_id}): {rms:.3f} Å")
+
+    if no_hydrogens:
+        logger.info("Removing hydrogens from the molecule")
+        rd_mol = Chem.RemoveHs(rd_mol)
+
+    pdb_string = MolToPDBBlock(rd_mol)
+    return pdb_string
+
+
+
 
 
 if __name__ == "__main__":

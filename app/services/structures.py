@@ -95,14 +95,15 @@ def parse_pdb_file(file_storage=None, pdb_id: str = None) -> List[Dict]:
     template_doc = handle_template_upload(pdb_text=pdb_text, chains=chains, source=source)
     return template_doc
 
-def get_template_by_id(template_id: str) -> tuple[str, dict]:
+def get_template_by_id(template_id: str, properties: dict = {}) -> tuple[str, dict]:
     db = get_db()
     templates_col = db.scaffolds
-    doc = templates_col.find_one({"_id": template_id})
+    properties = properties or {}
+    doc = templates_col.find_one({"_id": template_id}, properties)
     if not doc:
         raise ValueError("Unknown template_id")
-    pdb_text = Path(doc["pdb_path"]).read_text()
-    return pdb_text, doc
+    # pdb_text = Path(doc["pdb_path"]).read_text()
+    return doc
 
 def delete_expired_templates():
     db = get_db()
