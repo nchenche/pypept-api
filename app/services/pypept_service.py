@@ -362,7 +362,7 @@ def generate_pdb(
 import json
 from app.lib.conformer_v2 import (
     AtomMapping, ScaffoldMapping, Template, _get_overlap_match_lengths,
-    _set_atom_mapping_with_masks, get_backbones, get_molecule,
+    _set_atom_mapping_with_masks, get_backbones, get_molecule, set_offset_backbones,
     specs_from_scaffold_mappings, load_templates_from_specs,
     set_parameters, embed_with_iterative_coordmap
 )
@@ -483,8 +483,9 @@ def generate_conformer_from_template(
         template_offsets[chain_idx] = sm.offset
 
     # Backbones per chain, apply offsets
-    backbone_by_chain = get_backbones(molecule=pp_mol, template_offsets=template_offsets)
+    backbone_by_chain = get_backbones(molecule=pp_mol)
     print(f"Backbones by chain: {backbone_by_chain}")
+    backbone_by_chain = set_offset_backbones(bb_by_chain=backbone_by_chain, offsets=template_offsets)
 
     # Overlap match lengths
     overlap_match_lengths: Dict[int, int] = {}

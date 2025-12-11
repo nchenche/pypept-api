@@ -146,7 +146,7 @@ def _find_backbone_indices(mol: Chem.Mol, offset: int=0) -> Dict[str, Optional[i
     iN, iCA, iC, iOcarbonyl = m  # mapped order in pattern
     return {"N": iN + offset, "CA": iCA + offset, "C": iC + offset, "O": iOcarbonyl + offset}
 
-def get_backbones(molecule: Molecule, template_offsets: List[int] = None) -> Dict[int, List[Tuple[int,...]]]:
+def _get_backbones(molecule: Molecule, template_offsets: List[int] = None) -> Dict[int, List[Tuple[int,...]]]:
     """ Get backbone atom indices for each chain in the molecule. If template_offsets is provided,
         adjust the backbone atom indices accordingly.
         
@@ -178,7 +178,7 @@ def get_backbones(molecule: Molecule, template_offsets: List[int] = None) -> Dic
     if template_offsets:
         # Adjust backbone_by_chain atoms with offsets from specs
         for i, template_offset in enumerate(template_offsets):
-            if template_offset and i in backbone_by_chain:
+            if template_offset and (i in backbone_by_chain):
                 backbone_atoms = backbone_by_chain[i]
                 if len(backbone_atoms) > template_offset:
                     backbone_by_chain[i] = backbone_atoms[template_offset:]
@@ -186,6 +186,48 @@ def get_backbones(molecule: Molecule, template_offsets: List[int] = None) -> Dic
                     backbone_by_chain[i] = []
                     
     return backbone_by_chain
+
+def get_backbones(molecule: Molecule) -> Dict[int, List[Tuple[int,...]]]:
+    """ Get backbone atom indices for each chain in the molecule. If template_offsets is provided,
+        adjust the backbone atom indices accordingly.
+        
+        Given a template offset of 2 for chain 0, and backbone residues:
+            Chain 0: [res0, res1, res2, res3, res4]
+        Then the adjusted backbone for chain 0 will be:
+            [res2, res3, res4]
+
+    Args:
+        molecule (Molecule): _pypept Molecule object
+        template_offsets (List[int], optional): List of residue offsets corresponding to template fragments. Defaults to None.
+
+    Returns:
+        Dict[int, List[Tuple[int,...]]]: Dictionary mapping chain IDs to lists of backbone atom index tuples
+        {0: [{'N': 0, 'CA': 4, 'C': 5, 'O': 6}, ...], 1: [...], ...}
+    """
+    backbone_by_chain = {}
+    for monomer in molecule.monomers:
+        chain_id = monomer['m_chainID']        
+        if chain_id not in backbone_by_chain:
+            backbone_by_chain[chain_id] = []
+
+        bb_atoms = {}
+        if monomer['m_type'] == "aa":
+            bb_atoms = _find_backbone_indices(monomer['m_romol'], offset=monomer['offset'])
+        backbone_by_chain[chain_id].append(bb_atoms)
+
+    return backbone_by_chain
+
+def set_offset_backbones(bb_by_chain: Dict[int, List[Tuple[int,...]]], offsets: List[int]):
+    """ 
+    """
+    for i, _offset in enumerate(offsets):
+        if i in bb_by_chain:
+            bb_atoms = bb_by_chain[i]
+            if len(bb_atoms) > _offset:
+                bb_by_chain[i] = bb_atoms[_offset:]
+            else:
+                bb_by_chain[i] = []                    
+    return bb_by_chain
 
 def get_molecule(biln: str) -> Chem.Mol:
     seq = Sequence(biln)
@@ -392,11 +434,13 @@ def _set_atom_mapping_with_masks(
     # Ensure we don't go out of bounds
     L = min(match_length, len(backbone_chain), len(template.bb_atoms))
 
-    for j in range(L):
+    for j in range(L):        
         if j in masks:
-            continue  # skip this residue position entirely
-
+            continue  # skip this residue position entirely        
         bb_atom = backbone_chain[j]
+        if not bb_atom:
+            continue  # skip if no backbone atoms found for this residue (i.e. non-aa)
+        
         tgt_bb_atom = template.bb_atoms[j]
 
         # N, CA, C, O in order of bb_atom.values()
