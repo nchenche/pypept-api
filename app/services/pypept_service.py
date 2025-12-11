@@ -538,7 +538,7 @@ def generate_conformer_from_template(
 
     if not success:
         print("All embedding attempts from scaffold mappings failed.")
-        return None
+        return None, None
 
     # Optional alignment if not using random coords
     if not parameters.useRandomCoords and templates_by_chain:
@@ -569,7 +569,7 @@ def generate_conformer_from_template(
     # pdb_string = pdb_template_content + "\n" + pdb_string
     # print(pdb_string)
 
-    return pdb_string
+    return success, pdb_string
 
 
 

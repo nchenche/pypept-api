@@ -365,7 +365,7 @@ def generate_conformer_from_template():
         ph_value = query_params.get("ph_value", default=7.4, type=float)
 
 
-        pdb_string = pypept_service.generate_conformer_from_template(
+        success, pdb_string = pypept_service.generate_conformer_from_template(
             biln=biln,
             template_id=template_id,
             scaffold_mappings=scaffold_mappings,
@@ -375,9 +375,20 @@ def generate_conformer_from_template():
             ph_value=ph_value,
         )
 
-
+        # if pdb_string is None or not success:
+        #     return _error_response("Failed to generate conformer from template.", 500)
         if pdb_string is None:
-            return _error_response("Failed to generate conformer from template.", 500)
+            response = {
+                "status": "error",
+                "message": "Failed to generate conformer from template. Please relax your constraints or check your inputs.",
+                "meta": {
+                    "timestamp": datetime.now().isoformat() + "Z",
+                    "error_code": 200,
+                },
+            }
+            logger.error("Failed to generate conformer from template.")
+            return jsonify(response), 200
+
         
         response = {
             "status": "success",
