@@ -421,7 +421,7 @@ def generate_conformer_from_template(
 
     logger.info("Generating PDB from template")
 
-    # Retrive template PDB and document from database
+    # Retrieve template PDB and document from database
     doc = get_template_by_id(template_id, properties={"pdb_path": 1})
     if not doc:
         raise ValueError(f"Template with ID {template_id} not found.")
@@ -559,6 +559,15 @@ def generate_conformer_from_template(
         rd_mol = Chem.RemoveHs(rd_mol)
 
     pdb_string = MolToPDBBlock(rd_mol)
+
+    # pdb_template_content = None
+    # with open(pdb_path, "r") as pdb_file:
+    #     pdb_template_content = pdb_file.read()
+
+    # # merge template content and generated pdb with molstar compatibility
+    # pdb_string = pdb_template_content + "\n" + pdb_string
+    # print(pdb_string)
+
     return pdb_string
 
 
