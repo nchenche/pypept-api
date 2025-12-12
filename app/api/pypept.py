@@ -369,7 +369,6 @@ def generate_conformer_from_template():
             biln=biln,
             template_id=template_id,
             scaffold_mappings=scaffold_mappings,
-            # is_dssp=without_ss,
             no_hydrogens=no_hydrogens,
             is_protonated=is_protonated,
             ph_value=ph_value,

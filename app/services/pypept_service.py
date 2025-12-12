@@ -1,6 +1,8 @@
 import json
 from typing import Callable, Dict, List, Optional, Tuple
 
+from pymongo.errors import PyMongoError
+
 from pypeptdb.core.sequence import Sequence, correct_pdb_atoms
 from pypeptdb.core.molecule import Molecule
 from pypeptdb.core.converter import Converter
@@ -16,11 +18,15 @@ from rdkit.Chem import AllChem, MolToPDBBlock, rdDepictor
 from rdkit.Chem.rdchem import Mol
 from rdkit.Chem.Draw import rdMolDraw2D, MolsToGridImage
 
-from pymongo.errors import PyMongoError
-
 from app.services.utils import modify_svg
 from app.services.structures import get_template_by_id
 from app.lib.molecules import handle_protonation, protonate_romol_for_ph
+from app.lib.conformer_v2 import (
+    AtomMapping, ScaffoldMapping, Template, _get_overlap_match_lengths,
+    _set_atom_mapping_with_masks, get_backbones, get_molecule, set_offset_backbones,
+    specs_from_scaffold_mappings, load_templates_from_specs,
+    set_parameters, embed_with_iterative_coordmap
+)
 
 
 from pypeptdb.log import get_logger
@@ -331,6 +337,8 @@ def generate_pdb(
     else:
         logger.info("Skipping secondary structure prediction")
 
+    logger.info(f"** SS input for conformer generation: {ss_input}")
+
     # Generate the conformer; this will also generate a PDB file named with `output_name`
     romol = Conformer.generate_conformer(
         romol,
@@ -359,13 +367,6 @@ def generate_pdb(
 
 
 
-import json
-from app.lib.conformer_v2 import (
-    AtomMapping, ScaffoldMapping, Template, _get_overlap_match_lengths,
-    _set_atom_mapping_with_masks, get_backbones, get_molecule, set_offset_backbones,
-    specs_from_scaffold_mappings, load_templates_from_specs,
-    set_parameters, embed_with_iterative_coordmap
-)
 
 def get_mappings(scaffold_mappings: List) -> List[ScaffoldMapping]:
     mapping_objs = []
@@ -385,8 +386,6 @@ def generate_conformer_from_template(
     biln: str,
     template_id: str = None,
     scaffold_mappings: dict = None,
-    is_dssp: bool = True,
-    outname: str = None,
     no_hydrogens: bool = True,
     is_protonated: bool = True,
     ph_value: float = 7.4,
@@ -419,29 +418,9 @@ def generate_conformer_from_template(
     for key, value in default_embed_params.items():
         embed_params.setdefault(key, value)
 
-    logger.info("Generating PDB from template")
 
-    # Retrieve template PDB and document from database
-    doc = get_template_by_id(template_id, properties={"pdb_path": 1})
-    if not doc:
-        raise ValueError(f"Template with ID {template_id} not found.")
-    pdb_path = doc.get("pdb_path")
-    if not pdb_path:
-        raise ValueError(f"PDB path not found for template ID {template_id}.")
-    logger.info("Template PDB path retrieved from database")
-
-    # Instantiate ScaffoldMapping object
-    mapping_objs = get_mappings(scaffold_mappings)
-
-    # Convert scaffold mappings -> TemplateSpecifications
-    specs = specs_from_scaffold_mappings(pdb_id=pdb_path, scaffold_mappings=mapping_objs)
-    print(f"Template specifications: {specs}")
-
-    # Load templates from specifications
-    templates = load_templates_from_specs(specs)
-    print(f"Loaded {len(templates)} templates from specifications")
-
-    # Build pyPept molecule
+    ####### SETTING UP BILN MOLECULE ########
+    logger.info("Setting up BILN molecule from sequence")
     rd_mol, pp_mol, pp_seq = get_molecule(biln)
     n_chains = pp_seq.s_chains['s_nChains']
 
@@ -464,6 +443,28 @@ def generate_conformer_from_template(
     rd_mol = Chem.AddHs(rd_mol)
     Conformer.fix_hydrogen_atom_names(rd_mol)
 
+
+    ####### SETTING UP TEMPLATES ########
+    logger.info("Setting up templates from scaffold mappings")
+
+    # Retrieve template PDB and document from database
+    doc = get_template_by_id(template_id, properties={"pdb_path": 1})
+    if not doc:
+        raise ValueError(f"Template with ID {template_id} not found.")
+    pdb_path = doc.get("pdb_path")
+    if not pdb_path:
+        raise ValueError(f"PDB path not found for template ID {template_id}.")
+    logger.info("Template PDB path retrieved from database")
+
+    # Instantiate ScaffoldMapping object
+    mapping_objs = get_mappings(scaffold_mappings)
+
+    # Convert scaffold mappings -> TemplateSpecifications
+    specs = specs_from_scaffold_mappings(pdb_id=pdb_path, scaffold_mappings=mapping_objs)
+
+    # Load templates from specifications
+    templates = load_templates_from_specs(specs)
+
     # Map enabled mappings to chains (simple case: order == chain index)
     enabled = [sm for sm in mapping_objs if sm.enabled]
     if len(enabled) != len(templates):
@@ -482,6 +483,9 @@ def generate_conformer_from_template(
         masks_by_chain[chain_idx] = sm.manual_masks or []
         template_offsets[chain_idx] = sm.offset
 
+
+    ####### SETTING UP ATOM MAPPING ########
+    logger.info("Setting up atom mappings for embedding")
     # Backbones per chain, apply offsets
     backbone_by_chain = get_backbones(molecule=pp_mol)
     print(f"Backbones by chain: {backbone_by_chain}")
@@ -512,6 +516,8 @@ def generate_conformer_from_template(
 
     print(f"Atom mappings by chain: {atom_mappings_by_chain}")
 
+    ####### EMBEDDING ########
+    logger.info("Starting embedding process")
     # Embedding parameters
     parameters = set_parameters(
         method=embed_params["method"](),
@@ -525,7 +531,7 @@ def generate_conformer_from_template(
         bounds=embed_params["custom_bounds"],
     )
 
-    # 10. coord_maps list to drive iterative embedding
+    # coord_maps list to drive iterative embedding
     coord_maps = [m.position_map for m in atom_mappings_by_chain.values()]
 
     success = embed_with_iterative_coordmap(
@@ -537,7 +543,7 @@ def generate_conformer_from_template(
     )
 
     if not success:
-        print("All embedding attempts from scaffold mappings failed.")
+        logger.error("Embedding failed for all conformers.")
         return None, None
 
     # Optional alignment if not using random coords
@@ -553,22 +559,13 @@ def generate_conformer_from_template(
                 prbCid=conf_id,
                 refCid=0,
             )
-            print(f"RMSD after alignment (confId={conf_id}): {rms:.3f} Å")
+            logger.info(f"RMSD after alignment (confId={conf_id}): {rms:.3f} Å")
 
     if no_hydrogens:
         logger.info("Removing hydrogens from the molecule")
         rd_mol = Chem.RemoveHs(rd_mol)
 
     pdb_string = MolToPDBBlock(rd_mol)
-
-    # pdb_template_content = None
-    # with open(pdb_path, "r") as pdb_file:
-    #     pdb_template_content = pdb_file.read()
-
-    # # merge template content and generated pdb with molstar compatibility
-    # pdb_string = pdb_template_content + "\n" + pdb_string
-    # print(pdb_string)
-
     return success, pdb_string
 
 

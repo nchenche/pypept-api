@@ -1,5 +1,5 @@
 bind = "0.0.0.0:5000"
-workers = 4
+workers = 8
 worker_class = "sync"        # explicit
 timeout = 600                # allow heavy jobs
 graceful_timeout = 90

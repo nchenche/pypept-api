@@ -26,7 +26,6 @@ from app.prototypes import ROOT_PATH
 from app.prototypes.lib.pdb_template import load_template_fragment_as_rdkit
 from app.prototypes.map_pdbmol2res import compute_mcs_match
 
-from dimorphite_dl import protonate_smiles
 
 pdb_ref = ROOT_PATH / "data"
 
