@@ -28,7 +28,6 @@ from app.prototypes import ROOT_PATH
 from app.prototypes.lib.pdb_template import load_template_fragment_as_rdkit
 from app.prototypes.map_pdbmol2res import compute_mcs_match
 
-from dimorphite_dl import protonate_smiles
 
 pdb_ref = ROOT_PATH / "data"
 
@@ -62,6 +61,70 @@ class TemplateSpec:
     chain_id: str
     residues: str
     offset: int = 0
+
+
+# reference angles for L-amino acids
+PHI_PSI_DICT = {
+    "H": (-60,  -45),       # Alpha Helix
+    "E": (-135.0, 135.0),   # Beta Sheet (Antiparallel/Pleated)
+    "-": (None,   None),    # Coil
+}
+
+
+def get_vector(conf, idx_from, idx_to):
+    p1 = conf.GetAtomPosition(idx_from)
+    p2 = conf.GetAtomPosition(idx_to)
+    return np.array([p2.x - p1.x, p2.y - p1.y, p2.z - p1.z])
+
+def assign_chirality_geometric(mol, backbone_indices: dict, volume_ref: float=2.0, tol: float = 0.5):
+    """
+    Determines L vs D based on vector geometry around CA.
+
+    Args:
+        mol: The RDKit molecule (with 3D conformer).
+        backbone_indices: Dict with keys 'N', 'CA', 'C'.
+        volume_ref: Scalar triple product value for a known L reference (same convention).
+        tol: Threshold below which we treat geometry as distorted/achiral.
+
+    Returns:
+        (label, volume):
+            label: 'L', 'D', 'Distorted', or 'NoSideChain'
+            volume: scalar triple product.
+    """
+    if mol.GetNumConformers() == 0:
+        res = AllChem.EmbedMolecule(mol, AllChem.ETKDGv2())
+        if res != 0:
+            return "NoConformer", 0.0
+
+    conf = mol.GetConformer()
+
+    idx_n = backbone_indices.get("N")
+    idx_ca = backbone_indices.get("CA")
+    idx_c = backbone_indices.get("C")
+
+    ca_atom = mol.GetAtomWithIdx(idx_ca)
+    idx_cb = None
+    for neighbor in ca_atom.GetNeighbors():
+        n_idx = neighbor.GetIdx()
+        if n_idx not in (idx_n, idx_c) and neighbor.GetAtomicNum() > 1:
+            idx_cb = n_idx
+            break
+
+    if idx_cb is None:
+        return "NoSideChain", 0.0  # gly/achiral
+
+    v_n  = get_vector(conf, idx_ca, idx_n)
+    v_c  = get_vector(conf, idx_ca, idx_c)
+    v_cb = get_vector(conf, idx_ca, idx_cb)
+
+    volume = float(np.dot(np.cross(v_n, v_c), v_cb))
+
+    if abs(volume) < tol:
+        return "Distorted", volume
+
+    same_hand = np.sign(volume) == np.sign(volume_ref)
+    label = "L" if same_hand else "D"
+    return label, volume
 
 def embed_with_iterative_coordmap(
     rd_mol: Chem.Mol,
@@ -98,7 +161,7 @@ def embed_with_iterative_coordmap(
 
     mapping_ratios = mapping_ratios or [(0.8, 10), (0.6, 10), (0.5, 30)]
     base_params = parameters or default_params
-
+    
     for mapping_ratio, attempts in mapping_ratios:
         if not (0.0 < mapping_ratio <= 1.0):
             continue
@@ -119,7 +182,7 @@ def embed_with_iterative_coordmap(
             params.embedFragmentsSeparately = not (n_fragments > 1)
             
             print(f"Embedding attempt {attempt+1} with mapping ratio {mapping_ratio}...")
-
+            
             if numConfs > 1:
                 conf_ids = list(AllChem.EmbedMultipleConfs(rd_mol, numConfs=numConfs, params=params))
                 success = len(conf_ids) >= numConfs
@@ -130,6 +193,93 @@ def embed_with_iterative_coordmap(
                 return True
             else:
                 print(f"Embedding failed (seed={params.randomSeed}; mapping_ratio={mapping_ratio}), retrying...")
+    return False
+
+def iterative_embed(
+    rd_mol: Chem.Mol,
+    coord_maps: dict | List[Dict[int, Point3D]] | None = None,
+    *,
+    parameters: Chem.rdDistGeom.EmbedParameters | None = None,
+    default_params: Chem.rdDistGeom.EmbedParameters = AllChem.ETKDGv3(),
+    mapping_ratios: List[Tuple[float, int]] | None = None,
+    numConfs: int = 1,
+) -> bool:
+    """
+    Try to embed `rd_mol`.
+
+    If `coord_maps` is provided (dict or list of dicts), iteratively try embedding using
+    partial coordMaps according to `mapping_ratios`.
+
+    If `coord_maps` is None or empty, embed without coordMap, retrying with random seeds.
+
+    When `numConfs > 1`, EmbedMultipleConfs is used and success is determined by the
+    number of conformers returned.
+    """
+    if rd_mol is None:
+        raise ValueError("rd_mol is required")
+
+    # fragments handling
+    fragments = Chem.GetMolFrags(rd_mol, asMols=False, sanitizeFrags=False)
+    n_fragments = len(fragments)
+
+    mapping_ratios = mapping_ratios or [(0.8, 10), (0.6, 10), (0.5, 30)]
+    base_params = parameters or default_params
+
+    # Normalize coord_maps into a list (or None)
+    if isinstance(coord_maps, dict):
+        coord_maps = [coord_maps]
+    if coord_maps is not None:
+        # treat empty dicts/lists as "no coord map"
+        coord_maps = [c for c in coord_maps if c]
+        if len(coord_maps) == 0:
+            coord_maps = None
+
+    def _try_embed(params: Chem.rdDistGeom.EmbedParameters) -> bool:
+        # NOTE: embedFragmentsSeparately should be False only when there are multiple fragments
+        params.embedFragmentsSeparately = not (n_fragments > 1)
+
+        if numConfs > 1:
+            conf_ids = list(AllChem.EmbedMultipleConfs(rd_mol, numConfs=numConfs, params=params))
+            return len(conf_ids) >= numConfs
+        return AllChem.EmbedMolecule(rd_mol, params) == 0
+
+    params = base_params
+
+    # ---- Case A: no coord map provided -> just retry with seeds ----
+    if coord_maps is None:
+        total_attempts = sum(attempts for _, attempts in mapping_ratios) or 10
+        for attempt in range(total_attempts):
+            # params = base_params  # deepcopy(base_params)
+            params.randomSeed = random.randrange(1, 2**31)
+
+            print(f"Embedding attempt {attempt+1} (no coordMap)...")
+            if _try_embed(params):
+                return True
+            print(f"Embedding failed (seed={params.randomSeed}), retrying...")
+        return False
+
+    # ---- Case B: coord map(s) provided -> iterative partial coordMap embedding ----
+    for mapping_ratio, attempts in mapping_ratios:
+        if not (0.0 < mapping_ratio <= 1.0):
+            continue
+
+        for attempt in range(attempts):
+            combined_cmap: Dict[int, Point3D] = {}
+            for cmap in coord_maps:
+                n_select = max(1, int(len(cmap) * mapping_ratio))
+                selected_keys = random.sample(list(cmap.keys()), k=min(n_select, len(cmap)))
+                for key in selected_keys:
+                    combined_cmap[key] = cmap[key]
+
+            # params = base_params  # deepcopy(base_params)
+            params.SetCoordMap(combined_cmap)
+            params.randomSeed = random.randrange(1, 2**31)
+
+            print(f"Embedding attempt {attempt+1} with mapping ratio {mapping_ratio}...")
+            if _try_embed(params):
+                return True
+            print(f"Embedding failed (seed={params.randomSeed}; mapping_ratio={mapping_ratio}), retrying...")
+
     return False
 
 def _find_backbone_indices(mol: Chem.Mol, offset: int=0) -> Dict[str, Optional[int]]:
@@ -187,7 +337,7 @@ def _get_backbones(molecule: Molecule, template_offsets: List[int] = None) -> Di
                     
     return backbone_by_chain
 
-def get_backbones(molecule: Molecule) -> Dict[int, List[Tuple[int,...]]]:
+def get_backbones(molecule: Molecule, rd_mol: Chem.Mol=None, add_chirality: bool=False) -> Dict[int, List[Tuple[int,...]]]:
     """ Get backbone atom indices for each chain in the molecule. If template_offsets is provided,
         adjust the backbone atom indices accordingly.
         
@@ -213,9 +363,115 @@ def get_backbones(molecule: Molecule) -> Dict[int, List[Tuple[int,...]]]:
         bb_atoms = {}
         if monomer['m_type'] == "aa":
             bb_atoms = _find_backbone_indices(monomer['m_romol'], offset=monomer['offset'])
+            if add_chirality:
+                monomer_symbol = monomer['m_abbr']
+                if len(monomer_symbol) == 2 and monomer_symbol[0] == "d":
+                    bb_atoms['chirality'] = "D"
+                else:
+                    bb_atoms['chirality'] = "L"
+                if rd_mol:
+                    chirality, volume = assign_chirality_geometric(rd_mol, bb_atoms)
+                    bb_atoms['chirality'] = chirality
+                    bb_atoms['volume'] = volume
+                    bb_atoms['residx'] = monomer['res-idx']
         backbone_by_chain[chain_id].append(bb_atoms)
 
     return backbone_by_chain
+
+def get_phi_psi(label: str, chirality: str):
+    base = PHI_PSI_DICT.get(label, (None, None))
+    if base[0] is None:
+        return base
+    phi_L, psi_L = base
+    if chirality == "L":
+        return phi_L, psi_L
+    elif chirality == "D":
+        # mirror through origin in the Ramachandran plot
+        return -phi_L, -psi_L
+    else:
+        # unknown/other: treat as coil
+        return (None, None)
+
+def preset_backbone_dihedrals(mol: Chem.Mol, backbone: Dict, dssp: List[str]):
+    try:
+        conf = mol.GetConformer()
+    except Exception:
+        # Generate a starting conformation if none exists
+        AllChem.EmbedMolecule(mol, AllChem.ETKDGv2())
+        conf = mol.GetConformer()
+
+    n = len(backbone)
+    if isinstance(dssp, str):
+        dssp = list(dssp)
+    if n != len(dssp):
+        raise ValueError("Length of backbone and DSSP must match")
+
+    def bond_in_ring(idx1, idx2):
+        bond = mol.GetBondBetweenAtoms(idx1, idx2)
+        return bond is not None and bond.IsInRing()
+
+    # Iterate once through the backbone to set Phi, Psi, and Omega
+    for i in range(n):
+        if not backbone[i]: continue
+        
+        # 1. Set PHI (φ) for residue i (requires i-1)
+        # Definition: C(i-1) - N(i) - CA(i) - C(i)
+        if i > 0 and backbone[i-1]:
+            prev = backbone[i-1]
+            curr = backbone[i]
+            
+            # Get target angles
+            code = dssp[i]
+            chirality = curr.get("chirality", "L")
+            phi_tgt, _ = get_phi_psi(code, chirality)
+            
+            # Skip if coil or if Proline-like ring constraint exists on N-CA
+            if phi_tgt is not None and not bond_in_ring(curr["N"], curr["CA"]):
+                try:
+                    rdMolTransforms.SetDihedralDeg(
+                        conf,
+                        prev["C"], curr["N"], curr["CA"], curr["C"],
+                        float(phi_tgt)
+                    )
+                except ValueError:
+                    pass
+
+        # 2. Set PSI (ψ) for residue i (requires i+1)
+        # Definition: N(i) - CA(i) - C(i) - N(i+1)
+        if i < n - 1 and backbone[i+1]:
+            curr = backbone[i]
+            next_res = backbone[i+1]
+            
+            code = dssp[i]
+            chirality = curr.get("chirality", "L")
+            _, psi_tgt = get_phi_psi(code, chirality)
+
+            # Skip if coil or if ring constraint exists on CA-C
+            if psi_tgt is not None and not bond_in_ring(curr["CA"], curr["C"]):
+                try:
+                    rdMolTransforms.SetDihedralDeg(
+                        conf,
+                        curr["N"], curr["CA"], curr["C"], next_res["N"],
+                        float(psi_tgt)
+                    )
+                except ValueError:
+                    pass
+            
+            # 3. Set OMEGA (ω) between i and i+1
+            # Definition: CA(i) - C(i) - N(i+1) - CA(i+1)
+            # Typically 180 degrees (trans)
+            # This rotates around the C(i)-N(i+1) peptide bond
+            try:
+                rdMolTransforms.SetDihedralDeg(
+                    conf,
+                    curr["CA"], curr["C"], next_res["N"], next_res["CA"],
+                    180.0
+                )
+            except ValueError:
+                pass
+    return mol
+
+
 
 def set_offset_backbones(bb_by_chain: Dict[int, List[Tuple[int,...]]], offsets: List[int]):
     """ 
@@ -454,7 +710,7 @@ def _set_atom_mapping_with_masks(
 
     return AtomMapping(position_map=cmap, index_map=index_map)
 
-def set_parameters(*args, **kwargs):
+def set_parameters(*args, **kwargs) -> Chem.rdDistGeom.EmbedParameters:
     """ Set parameters for embedding
     
     Handles:
@@ -505,6 +761,45 @@ def specs_from_scaffold_mappings(
         )
         specs.append(spec)
     return specs
+
+def translate_fragment_inplace(mol, frag_idx, translation):
+    conf = mol.GetConformer()
+    for atom_idx in frag_idx:
+        pos = conf.GetAtomPosition(atom_idx)
+        conf.SetAtomPosition(
+            atom_idx,
+            Point3D(
+                pos.x + translation[0], pos.y + translation[1], pos.z + translation[2]
+            ),
+        )
+
+def translate_fragments(mol, padding=10.0):
+    frags = Chem.GetMolFrags(mol, asMols=False)
+    if len(frags) <= 1:
+        return
+    
+    conf = mol.GetConformer()
+    current_offset = 0.0
+    
+    for i, atom_indices in enumerate(frags):
+        # 1. Get positions for this fragment
+        pos_list = [conf.GetAtomPosition(idx) for idx in atom_indices]
+        coords = np.array([[p.x, p.y, p.z] for p in pos_list])
+        
+        # 2. Calculate the "width" of this fragment along the Y-axis
+        y_min, y_max = coords[:, 1].min(), coords[:, 1].max()
+        frag_width = y_max - y_min
+        
+        # 3. Calculate translation: 
+        # Move fragment so its y_min starts at current_offset
+        translation_y = current_offset - y_min
+        
+        for idx in atom_indices:
+            p = conf.GetAtomPosition(idx)
+            conf.SetAtomPosition(idx, Point3D(p.x, p.y + translation_y, p.z))
+        
+        # 4. Update offset for next fragment: width + gap
+        current_offset += frag_width + padding
 
 def update_bounds_matrix_from_templates(rd_mol, atom_mappings_by_chain, templates_by_chain):
     """

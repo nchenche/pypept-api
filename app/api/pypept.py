@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 from flask import Blueprint, jsonify, request
 from datetime import datetime
 import uuid
@@ -27,6 +28,11 @@ def _error_response(message, status_code):
         ),
         status_code,
     )
+
+@bp.route("/status", methods=["GET"])
+def status():
+    return jsonify({"status": "success", "message": "API is running"}), 200
+
 
 @bp.route("/conversions/helm-to-biln", methods=["POST"])
 def convert_helm_to_biln():
@@ -344,6 +350,93 @@ def generate_3d():
         return _error_response(f"An unexpected error occurred: {str(e)}", 500)
 
 
+@bp.route("/molecules/generate_conformer", methods=["POST"])
+def generate_conformer():
+    """ Generate 3D conformer from BILN with secondary structure constraints.
+
+        Expects JSON body with keys:
+        - biln: str, the BILN sequence
+        - ss_constraints: list[str], secondary structure constraint letters ('H', 'E', '-')
+
+        Query parameters:
+        - predict_ss: bool, whether to predict secondary structure if not provided (default: false)
+        - no_hydrogens: bool, whether to exclude hydrogens in the output (default: true)
+        - ph_value: float, pH value for protonation state (default: 7.4)
+        - is_protonated: bool, whether to protonate the molecule (default: false)
+
+        Returns JSON response with status, data (including pdb string), and metadata.
+
+        HTTPIE example:
+        http POST :5000/api/molecules/generate_3d_with_ss \
+            predict_ss:=true no_hydrogens:=true ph_value:=7.4 is_protonated:=false \
+            biln="A-A-dI-A-A.A-C" \
+            ss_constraints:='["-----", "HH"]'
+    """
+    try:
+        data = request.get_json()
+        biln = data.get("biln", None)
+        ss_constraints = data.get("ss_constraints", None)
+
+        # Extract query parameters
+        query_params = request.args
+        no_hydrogens = query_params.get("no_hydrogens", "true").lower() == "true"
+        ph_value = query_params.get("ph_value", default=7.4, type=float)
+        is_protonated = query_params.get("is_protonated", default="true").lower() == "true"
+
+        print("Parameters received:", json.dumps(data, indent=2))
+
+        embed_params = {
+            "use_random_coords": True,
+        }
+
+        res, pdb_mol, rd_mol = pypept_service.generate_conformer(
+            biln=biln,
+            constraints=ss_constraints,
+            no_hydrogens=no_hydrogens,
+            is_protonated=is_protonated,
+            ph_value=ph_value,
+            embed_params=embed_params,
+        )
+
+        if pdb_mol is None:
+            response = {
+                "status": "error",
+                "message": "Failed to generate conformer with secondary structure constraints. Please relax your constraints or check your inputs.",
+                "meta": {
+                    "timestamp": datetime.now().isoformat() + "Z",
+                    "error_code": 200,
+                },
+            }
+            logger.error("Failed to generate conformer with secondary structure constraints.")
+            return jsonify(response), 200
+    
+        response = {
+            "status": "success",
+            "data": {
+                "pdb": pdb_mol,
+            },
+            "meta": {
+                "timestamp": datetime.now().isoformat() + "Z",
+                "inputs": data,
+                "query_params": query_params.to_dict(),
+            },
+        }
+        return response, 200
+    except Exception as e:
+        return (
+            jsonify(
+                {
+                    "status": "error",
+                    "message": f"An unexpected error occurred: {str(e)}",
+                    "meta": {
+                        "timestamp": datetime.now().isoformat() + "Z",
+                        "error_code": 500,
+                    },
+                }
+            ),
+            500,
+        )
+
 
 @bp.route("/molecules/generate_3d_from_template", methods=["POST"])
 def generate_conformer_from_template():
@@ -355,17 +448,14 @@ def generate_conformer_from_template():
 
         # Extract query parameters
         query_params = request.args
-        without_ss = query_params.get("without_ss", "true")
-        without_ss = without_ss.lower() == "true"
         no_hydrogens = query_params.get("no_hydrogens", "true")
         no_hydrogens = no_hydrogens.lower() == "true"
         is_protonated = query_params.get("is_protonated", "false")
         is_protonated = is_protonated.lower() == "true"
-        # robust float parsing
         ph_value = query_params.get("ph_value", default=7.4, type=float)
 
 
-        success, pdb_string = pypept_service.generate_conformer_from_template(
+        success, pdb_string, rd = pypept_service.generate_conformer_from_template(
             biln=biln,
             template_id=template_id,
             scaffold_mappings=scaffold_mappings,

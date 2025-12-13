@@ -9,14 +9,12 @@ from pypeptdb.core.converter import Converter
 from pypeptdb.core.conformer import Conformer, ConformerConstants
 from pypeptdb.core.conformer import SecStructPredictor
 
-# dimorphite module
-from dimorphite_dl import protonate_smiles
-
 # RDKit modules
 from rdkit import Chem
 from rdkit.Chem import AllChem, MolToPDBBlock, rdDepictor
 from rdkit.Chem.rdchem import Mol
 from rdkit.Chem.Draw import rdMolDraw2D, MolsToGridImage
+from rdkit.Geometry import Point3D
 
 from app.services.utils import modify_svg
 from app.services.structures import get_template_by_id
@@ -25,7 +23,12 @@ from app.lib.conformer_v2 import (
     AtomMapping, ScaffoldMapping, Template, _get_overlap_match_lengths,
     _set_atom_mapping_with_masks, get_backbones, get_molecule, set_offset_backbones,
     specs_from_scaffold_mappings, load_templates_from_specs,
-    set_parameters, embed_with_iterative_coordmap
+    set_parameters, embed_with_iterative_coordmap,
+    preset_backbone_dihedrals,
+    translate_fragment_inplace,
+    translate_fragments,
+    assign_chirality_geometric,
+    iterative_embed
 )
 
 
@@ -367,6 +370,133 @@ def generate_pdb(
 
 
 
+def generate_conformer(
+    biln: str,
+    constraints: List[str] = [],
+    no_hydrogens: bool = True,
+    is_protonated: bool = True,
+    ph_value: float = 7.4,
+    embed_params: dict = {},
+    num_confs: int = 1,
+    mapping_ratios: List[Tuple[float, float]] = [(1.0, 5), (0.9, 5), (0.8, 10), (0.5, 50)],
+):
+    EMBED_METHOD = {
+        'ETDG': AllChem.ETDG,
+        'ETDGv2': AllChem.ETDGv2,
+        'ETKDG': AllChem.ETKDG,
+        'ETKDGv2': AllChem.ETKDGv2,
+        'ETKDGv3': AllChem.ETKDGv3,
+        'KDG': AllChem.KDG,
+        'srETKDGv3': AllChem.srETKDGv3,
+    }
+
+    default_embed_params = {
+        "custom_bounds": None,
+        "enforce_chirality": False,
+        "ignore_smoothing_failures": True,
+        "method": EMBED_METHOD["ETKDGv3"],
+        "num_threads": 4,
+        "timeout": 10,
+        "track_failures": False,
+        "use_basic_knowledge": False,
+        "use_random_coords": True,
+    }
+    # Update default parameters with provided ones
+    for key, value in default_embed_params.items():
+        embed_params.setdefault(key, value)
+
+
+    ####### SETTING UP BILN MOLECULE ########
+    logger.info("Setting up BILN molecule from sequence")
+    rd_mol, pp_mol, pp_seq = get_molecule(biln)
+    n_chains = pp_seq.s_chains['s_nChains']
+
+    if is_protonated:
+        # --- Protonate before conformer generation ---
+        logger.info("Protonating ROMol according to pH before conformer generation")
+        try:
+            romol_protonated, protonated_smiles = protonate_romol_for_ph(
+                rd_mol, ph_value=ph_value
+            )
+            rd_mol = romol_protonated
+        except Exception as e:
+            logger.warning(
+                f"Protonation before conformer generation failed ({e}); "
+                "falling back to non-protonated ROMol."
+            )
+        logger.info("Protonation step completed from generate_pdb")
+
+    rd_mol = Chem.AddHs(rd_mol)
+    Conformer.fix_hydrogen_atom_names(rd_mol)
+    coord_maps = None
+
+    if constraints:
+        ####### SETTING UP SECONDARY STRUCTURE CONSTRAINTS ########
+        logger.info("Setting up secondary structure constraints for embedding")
+        # 1. Get backbones per chain
+        backbone_by_chain = get_backbones(molecule=pp_mol, add_chirality=True)
+
+        # 2. Preset backbone dihedrals based on constraints
+        for chain_idx, bb_chain in backbone_by_chain.items():
+            logger.info(f"Processing chain {chain_idx} for SS constraints {constraints[chain_idx]}")        
+            preset_backbone_dihedrals(mol=rd_mol, backbone=bb_chain, dssp=constraints[chain_idx])
+
+        # 3. Get 3D positions mapping of backbone atoms from current conformer
+        coord_maps = {}
+        preset_conformer = rd_mol.GetConformer()
+        for chain_idx, bb_chain in backbone_by_chain.items():
+            if not bb_chain:
+                continue        
+            for bb_atoms in bb_chain:
+                for atom_idx in bb_atoms.values():
+                    if not isinstance(atom_idx, int):
+                        continue
+                    pos = preset_conformer.GetAtomPosition(int(atom_idx))                
+                    coord_maps[atom_idx] = Point3D(pos.x, pos.y, pos.z)
+        
+
+    ####### EMBEDDING ########
+    logger.info("Starting embedding process")
+
+    # Embedding parameters
+    parameters = set_parameters(
+        method=embed_params["method"](),
+        useRandomCoords=embed_params["use_random_coords"],
+        trackFailures=embed_params["track_failures"],
+        enforceChirality=embed_params["enforce_chirality"],
+        ignoreSmoothingFailures=embed_params["ignore_smoothing_failures"],
+        timeout=embed_params["timeout"],
+        numThreads=embed_params["num_threads"],
+    )
+
+    logger.info(f"Embedding parameters: {embed_params}")
+    result = iterative_embed(
+        rd_mol,
+        coord_maps,
+        parameters=parameters,
+        mapping_ratios=mapping_ratios,
+        numConfs=num_confs,
+    )
+
+    if not result:
+        logger.error("Embedding failed for all conformers.")
+        return None, None
+
+    # Post-processing: translate fragments if multiple disconnected parts
+    fragments = Chem.GetMolFrags(rd_mol, asMols=False, sanitizeFrags=False)
+    if len(fragments) > 1:
+        translate_fragments(rd_mol, padding=5)
+
+    # Remove hydrogens if specified
+    if no_hydrogens:
+        logger.info("Removing hydrogens from the molecule")
+        rd_mol = Chem.RemoveHs(rd_mol)
+
+    pdb_mol = Chem.MolToPDBBlock(rd_mol)
+    return result, pdb_mol, rd_mol
+
+
+
 
 def get_mappings(scaffold_mappings: List) -> List[ScaffoldMapping]:
     mapping_objs = []
@@ -486,9 +616,7 @@ def generate_conformer_from_template(
 
     ####### SETTING UP ATOM MAPPING ########
     logger.info("Setting up atom mappings for embedding")
-    # Backbones per chain, apply offsets
     backbone_by_chain = get_backbones(molecule=pp_mol)
-    print(f"Backbones by chain: {backbone_by_chain}")
     backbone_by_chain = set_offset_backbones(bb_by_chain=backbone_by_chain, offsets=template_offsets)
 
     # Overlap match lengths
@@ -514,7 +642,6 @@ def generate_conformer_from_template(
         )
         atom_mappings_by_chain[chain_idx] = atom_mapping
 
-    print(f"Atom mappings by chain: {atom_mappings_by_chain}")
 
     ####### EMBEDDING ########
     logger.info("Starting embedding process")
@@ -534,7 +661,7 @@ def generate_conformer_from_template(
     # coord_maps list to drive iterative embedding
     coord_maps = [m.position_map for m in atom_mappings_by_chain.values()]
 
-    success = embed_with_iterative_coordmap(
+    result = embed_with_iterative_coordmap(
         rd_mol,
         coord_maps,
         parameters=parameters,
@@ -542,7 +669,7 @@ def generate_conformer_from_template(
         numConfs=num_confs,
     )
 
-    if not success:
+    if not result:
         logger.error("Embedding failed for all conformers.")
         return None, None
 
@@ -566,10 +693,7 @@ def generate_conformer_from_template(
         rd_mol = Chem.RemoveHs(rd_mol)
 
     pdb_string = MolToPDBBlock(rd_mol)
-    return success, pdb_string
-
-
-
+    return result, pdb_string, rd_mol
 
 
 if __name__ == "__main__":
