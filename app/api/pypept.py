@@ -387,6 +387,7 @@ def generate_conformer():
 
         embed_params = {
             "use_random_coords": True,
+            "timeout": 60,
         }
 
         res, pdb_mol, rd_mol = pypept_service.generate_conformer(
@@ -454,6 +455,10 @@ def generate_conformer_from_template():
         is_protonated = is_protonated.lower() == "true"
         ph_value = query_params.get("ph_value", default=7.4, type=float)
 
+        embed_params = {
+            "use_random_coords": True,
+            "timeout": 60,
+        }
 
         success, pdb_string, rd = pypept_service.generate_conformer_from_template(
             biln=biln,
@@ -462,6 +467,7 @@ def generate_conformer_from_template():
             no_hydrogens=no_hydrogens,
             is_protonated=is_protonated,
             ph_value=ph_value,
+            embed_params=embed_params,
         )
 
         # if pdb_string is None or not success:

@@ -401,10 +401,9 @@ def generate_conformer(
         "use_basic_knowledge": False,
         "use_random_coords": True,
     }
-    # Update default parameters with provided ones
-    for key, value in default_embed_params.items():
-        embed_params.setdefault(key, value)
-
+    # Merge defaults + overrides without mutating caller input
+    embed_params = {**default_embed_params, **(embed_params or {})}
+    logger.info(f"Embedding parameters: {embed_params}")
 
     ####### SETTING UP BILN MOLECULE ########
     logger.info("Setting up BILN molecule from sequence")
@@ -469,7 +468,7 @@ def generate_conformer(
         numThreads=embed_params["num_threads"],
     )
 
-    logger.info(f"Embedding parameters: {embed_params}")
+
     result = iterative_embed(
         rd_mol,
         coord_maps,
@@ -544,10 +543,9 @@ def generate_conformer_from_template(
         "use_basic_knowledge": False,
         "use_random_coords": True,
     }
-    # Update default parameters with provided ones
-    for key, value in default_embed_params.items():
-        embed_params.setdefault(key, value)
-
+    # Merge defaults + overrides without mutating caller input
+    embed_params = {**default_embed_params, **(embed_params or {})}
+    logger.info(f"Embedding parameters: {embed_params}")
 
     ####### SETTING UP BILN MOLECULE ########
     logger.info("Setting up BILN molecule from sequence")
