@@ -28,7 +28,8 @@ from app.lib.conformer_v2 import (
     translate_fragment_inplace,
     translate_fragments,
     assign_chirality_geometric,
-    iterative_embed
+    iterative_embed,
+    update_parameters,
 )
 
 
@@ -380,29 +381,9 @@ def generate_conformer(
     num_confs: int = 1,
     mapping_ratios: List[Tuple[float, float]] = [(1.0, 5), (0.9, 5), (0.8, 10), (0.5, 50)],
 ):
-    EMBED_METHOD = {
-        'ETDG': AllChem.ETDG,
-        'ETDGv2': AllChem.ETDGv2,
-        'ETKDG': AllChem.ETKDG,
-        'ETKDGv2': AllChem.ETKDGv2,
-        'ETKDGv3': AllChem.ETKDGv3,
-        'KDG': AllChem.KDG,
-        'srETKDGv3': AllChem.srETKDGv3,
-    }
-
-    default_embed_params = {
-        "custom_bounds": None,
-        "enforce_chirality": False,
-        "ignore_smoothing_failures": True,
-        "method": EMBED_METHOD["ETKDGv3"],
-        "num_threads": 4,
-        "timeout": 10,
-        "track_failures": False,
-        "use_basic_knowledge": False,
-        "use_random_coords": True,
-    }
     # Merge defaults + overrides without mutating caller input
-    embed_params = {**default_embed_params, **(embed_params or {})}
+    embed_params = update_parameters(embed_params)
+
     logger.info(f"Embedding parameters: {embed_params}")
 
     ####### SETTING UP BILN MOLECULE ########
@@ -511,6 +492,8 @@ def get_mappings(scaffold_mappings: List) -> List[ScaffoldMapping]:
         mapping_objs.append(scaffold_mapping_obj)
     return mapping_objs
 
+
+
 def generate_conformer_from_template(
     biln: str,
     template_id: str = None,
@@ -522,29 +505,8 @@ def generate_conformer_from_template(
     num_confs: int = 1,
     mapping_ratios: List[Tuple[float, float]] = [(1.0, 5), (0.9, 5), (0.8, 10), (0.5, 30)],
 ):
-    EMBED_METHOD = {
-        'ETDG': AllChem.ETDG,
-        'ETDGv2': AllChem.ETDGv2,
-        'ETKDG': AllChem.ETKDG,
-        'ETKDGv2': AllChem.ETKDGv2,
-        'ETKDGv3': AllChem.ETKDGv3,
-        'KDG': AllChem.KDG,
-        'srETKDGv3': AllChem.srETKDGv3,
-    }
-
-    default_embed_params = {
-        "custom_bounds": None,
-        "enforce_chirality": False,
-        "ignore_smoothing_failures": True,
-        "method": EMBED_METHOD["ETKDGv3"],
-        "num_threads": 4,
-        "timeout": 10,
-        "track_failures": False,
-        "use_basic_knowledge": False,
-        "use_random_coords": True,
-    }
     # Merge defaults + overrides without mutating caller input
-    embed_params = {**default_embed_params, **(embed_params or {})}
+    embed_params = update_parameters(embed_params)
     logger.info(f"Embedding parameters: {embed_params}")
 
     ####### SETTING UP BILN MOLECULE ########

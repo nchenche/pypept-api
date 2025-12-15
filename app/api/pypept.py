@@ -376,6 +376,7 @@ def generate_conformer():
         data = request.get_json()
         biln = data.get("biln", None)
         ss_constraints = data.get("ss_constraints", None)
+        embed_params = data.get("embed_params", {"use_random_coords": True, "timeout": 80})
 
         # Extract query parameters
         query_params = request.args
@@ -384,11 +385,6 @@ def generate_conformer():
         is_protonated = query_params.get("is_protonated", default="true").lower() == "true"
 
         print("Parameters received:", json.dumps(data, indent=2))
-
-        embed_params = {
-            "use_random_coords": True,
-            "timeout": 60,
-        }
 
         res, pdb_mol, rd_mol = pypept_service.generate_conformer(
             biln=biln,
@@ -446,6 +442,7 @@ def generate_conformer_from_template():
         biln = data.get("biln", None)
         template_id = data.get("template_id", None)
         scaffold_mappings = data.get("scaffold_mappings", None)
+        embed_params = data.get("embed_params", {"use_random_coords": True, "timeout": 80})
 
         # Extract query parameters
         query_params = request.args
@@ -454,11 +451,6 @@ def generate_conformer_from_template():
         is_protonated = query_params.get("is_protonated", "false")
         is_protonated = is_protonated.lower() == "true"
         ph_value = query_params.get("ph_value", default=7.4, type=float)
-
-        embed_params = {
-            "use_random_coords": True,
-            "timeout": 60,
-        }
 
         success, pdb_string, rd = pypept_service.generate_conformer_from_template(
             biln=biln,

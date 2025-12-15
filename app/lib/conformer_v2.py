@@ -739,6 +739,34 @@ def set_parameters(*args, **kwargs) -> Chem.rdDistGeom.EmbedParameters:
         parameters.SetBoundsMat(bounds)
     return parameters
 
+def update_parameters(
+    override_params: dict,
+) -> dict:    
+    EMBED_METHOD = {
+        'ETDG': AllChem.ETDG,
+        'ETDGv2': AllChem.ETDGv2,
+        'ETKDG': AllChem.ETKDG,
+        'ETKDGv2': AllChem.ETKDGv2,
+        'ETKDGv3': AllChem.ETKDGv3,
+        'KDG': AllChem.KDG,
+        'srETKDGv3': AllChem.srETKDGv3,
+    }
+
+    default_embed_params = {
+        "custom_bounds": None,
+        "enforce_chirality": False,
+        "ignore_smoothing_failures": True,
+        "method": EMBED_METHOD["ETKDGv3"],
+        "num_threads": 4,
+        "timeout": 80,
+        "track_failures": False,
+        "use_basic_knowledge": False,
+        "use_random_coords": True,
+    }
+    # Merge defaults + overrides without mutating caller input
+    embed_params = {**default_embed_params, **(override_params or {})}
+    return embed_params
+
 def specs_from_scaffold_mappings(
     pdb_id: str,
     scaffold_mappings: List[ScaffoldMapping],
