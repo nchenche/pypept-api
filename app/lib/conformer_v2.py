@@ -471,19 +471,19 @@ def preset_backbone_dihedrals(mol: Chem.Mol, backbone: Dict, dssp: List[str]):
                 pass
     return mol
 
-
-
-def set_offset_backbones(bb_by_chain: Dict[int, List[Tuple[int,...]]], offsets: List[int]):
-    """ 
-    """
-    for i, _offset in enumerate(offsets):
-        if i in bb_by_chain:
-            bb_atoms = bb_by_chain[i]
-            if len(bb_atoms) > _offset:
-                bb_by_chain[i] = bb_atoms[_offset:]
-            else:
-                bb_by_chain[i] = []                    
-    return bb_by_chain
+def get_mappings(scaffold_mappings: List) -> List[ScaffoldMapping]:
+    mapping_objs = []
+    for mapping in scaffold_mappings:
+        scaffold_mapping_obj = ScaffoldMapping(
+            enabled=mapping["enabled"],
+            chain_id=mapping["chain_id"],
+            start=mapping["start"],
+            end=mapping["end"],
+            offset=mapping["offset"],
+            manual_masks=mapping["manual_masks"],
+        )
+        mapping_objs.append(scaffold_mapping_obj)
+    return mapping_objs
 
 def get_molecule(biln: str) -> Chem.Mol:
     seq = Sequence(biln)
@@ -739,33 +739,17 @@ def set_parameters(*args, **kwargs) -> Chem.rdDistGeom.EmbedParameters:
         parameters.SetBoundsMat(bounds)
     return parameters
 
-def update_parameters(
-    override_params: dict,
-) -> dict:    
-    EMBED_METHOD = {
-        'ETDG': AllChem.ETDG,
-        'ETDGv2': AllChem.ETDGv2,
-        'ETKDG': AllChem.ETKDG,
-        'ETKDGv2': AllChem.ETKDGv2,
-        'ETKDGv3': AllChem.ETKDGv3,
-        'KDG': AllChem.KDG,
-        'srETKDGv3': AllChem.srETKDGv3,
-    }
-
-    default_embed_params = {
-        "custom_bounds": None,
-        "enforce_chirality": False,
-        "ignore_smoothing_failures": True,
-        "method": EMBED_METHOD["ETKDGv3"],
-        "num_threads": 4,
-        "timeout": 80,
-        "track_failures": False,
-        "use_basic_knowledge": False,
-        "use_random_coords": True,
-    }
-    # Merge defaults + overrides without mutating caller input
-    embed_params = {**default_embed_params, **(override_params or {})}
-    return embed_params
+def set_offset_backbones(bb_by_chain: Dict[int, List[Tuple[int,...]]], offsets: List[int]):
+    """ 
+    """
+    for i, _offset in enumerate(offsets):
+        if i in bb_by_chain:
+            bb_atoms = bb_by_chain[i]
+            if len(bb_atoms) > _offset:
+                bb_by_chain[i] = bb_atoms[_offset:]
+            else:
+                bb_by_chain[i] = []                    
+    return bb_by_chain
 
 def specs_from_scaffold_mappings(
     pdb_id: str,
@@ -895,6 +879,34 @@ def update_bounds_matrix_from_templates(rd_mol, atom_mappings_by_chain, template
                     if dist + slack[1] < bounds_mat[q_idx_i, q_idx_j]:
                         bounds_mat[q_idx_i, q_idx_j] = dist + slack[1]
     return bounds_mat
+
+def update_parameters(
+    override_params: dict,
+) -> dict:    
+    EMBED_METHOD = {
+        'ETDG': AllChem.ETDG,
+        'ETDGv2': AllChem.ETDGv2,
+        'ETKDG': AllChem.ETKDG,
+        'ETKDGv2': AllChem.ETKDGv2,
+        'ETKDGv3': AllChem.ETKDGv3,
+        'KDG': AllChem.KDG,
+        'srETKDGv3': AllChem.srETKDGv3,
+    }
+
+    default_embed_params = {
+        "custom_bounds": None,
+        "enforce_chirality": False,
+        "ignore_smoothing_failures": True,
+        "method": EMBED_METHOD["ETKDGv3"],
+        "num_threads": 4,
+        "timeout": 80,
+        "track_failures": False,
+        "use_basic_knowledge": False,
+        "use_random_coords": True,
+    }
+    # Merge defaults + overrides without mutating caller input
+    embed_params = {**default_embed_params, **(override_params or {})}
+    return embed_params
 
 def write_pdb(mol, filename):
     pdb_string = Chem.MolToPDBBlock(mol)

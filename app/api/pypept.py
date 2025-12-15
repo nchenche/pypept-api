@@ -386,7 +386,7 @@ def generate_conformer():
 
         print("Parameters received:", json.dumps(data, indent=2))
 
-        res, pdb_mol, rd_mol = pypept_service.generate_conformer(
+        result, rd_mol = pypept_service.generate_conformer(
             biln=biln,
             constraints=ss_constraints,
             no_hydrogens=no_hydrogens,
@@ -395,7 +395,7 @@ def generate_conformer():
             embed_params=embed_params,
         )
 
-        if pdb_mol is None:
+        if result is False:
             response = {
                 "status": "error",
                 "message": "Failed to generate conformer with secondary structure constraints. Please relax your constraints or check your inputs.",
@@ -406,12 +406,14 @@ def generate_conformer():
             }
             logger.error("Failed to generate conformer with secondary structure constraints.")
             return jsonify(response), 200
+        
+        # print mol prop for debugging
+        for prop_name in rd_mol.GetPropNames():
+            logger.info(f"Mol property - {prop_name}: {rd_mol.GetProp(prop_name)}")
     
         response = {
             "status": "success",
-            "data": {
-                "pdb": pdb_mol,
-            },
+            "data": rd_mol.GetPropsAsDict(),
             "meta": {
                 "timestamp": datetime.now().isoformat() + "Z",
                 "inputs": data,
@@ -433,7 +435,6 @@ def generate_conformer():
             ),
             500,
         )
-
 
 @bp.route("/molecules/generate_3d_from_template", methods=["POST"])
 def generate_conformer_from_template():

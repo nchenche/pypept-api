@@ -1,5 +1,6 @@
 import json
 from typing import Callable, Dict, List, Optional, Tuple
+from io import StringIO
 
 from pymongo.errors import PyMongoError
 
@@ -30,12 +31,11 @@ from app.lib.conformer_v2 import (
     assign_chirality_geometric,
     iterative_embed,
     update_parameters,
+    get_mappings,
 )
-
 
 from pypeptdb.log import get_logger
 logger = get_logger(__name__)
-
 
 def get_pdb_from_mol(mol: Mol):
     pdb_string, error = None, None
@@ -78,6 +78,46 @@ def format_to(sequence: str, format_dest: str) -> Tuple[Optional[str], Optional[
         logger.exception("Failed converting sequence to %s", target)
         return None, f"Conversion to {target} failed: {exc}"
 
+
+def setup_molecular_properties(mol: Mol, biln: str) -> Mol:
+    """
+    Generate and set molecular properties for the given RDKit Mol object.
+
+    Properties set:
+    - BILN
+    - HELM
+    - SMILES
+    - InChI
+    - InChIKey
+    - PDB
+    - XYZ
+    - SDF
+    - MOL2
+
+    Args:
+        rd_mol (Mol): RDKit Mol object.
+    Returns:
+        Mol: RDKit Mol object with updated properties.
+    """
+    mol.SetProp("BILN", biln)
+    mol.SetProp("HELM", format_to(sequence=biln, format_dest="helm")[0])
+    mol.SetProp("SMILES", Chem.MolToSmiles(mol, canonical=True, isomericSmiles=True))
+    mol.SetProp("InChI", Chem.MolToInchi(mol))
+    mol.SetProp("InChIKey", Chem.InchiToInchiKey(mol.GetProp("InChI")))
+
+    # Create a file-like buffer
+    sio = StringIO()
+    # Point the SDWriter to the buffer instead of a filename
+    writer = Chem.SDWriter(sio)
+    writer.write(mol)
+    writer.close()
+    sdf_content = sio.getvalue()
+
+    mol.SetProp("PDB", Chem.MolToPDBBlock(mol))
+    mol.SetProp("XYZ", Chem.MolToXYZBlock(mol))
+    mol.SetProp("SDF", sdf_content)
+    mol.SetProp("MOL2", Chem.MolToMolBlock(mol))
+    return mol
 
 def get_pdb(biln_sequence: str):
     # Instantiate Sequence object and correct atom names
@@ -449,7 +489,6 @@ def generate_conformer(
         numThreads=embed_params["num_threads"],
     )
 
-
     result = iterative_embed(
         rd_mol,
         coord_maps,
@@ -472,27 +511,10 @@ def generate_conformer(
         logger.info("Removing hydrogens from the molecule")
         rd_mol = Chem.RemoveHs(rd_mol)
 
-    pdb_mol = Chem.MolToPDBBlock(rd_mol)
-    return result, pdb_mol, rd_mol
+    # Generate and set molecular properties
+    rd_mol = setup_molecular_properties(mol=rd_mol, biln=biln)
 
-
-
-
-def get_mappings(scaffold_mappings: List) -> List[ScaffoldMapping]:
-    mapping_objs = []
-    for mapping in scaffold_mappings:
-        scaffold_mapping_obj = ScaffoldMapping(
-            enabled=mapping["enabled"],
-            chain_id=mapping["chain_id"],
-            start=mapping["start"],
-            end=mapping["end"],
-            offset=mapping["offset"],
-            manual_masks=mapping["manual_masks"],
-        )
-        mapping_objs.append(scaffold_mapping_obj)
-    return mapping_objs
-
-
+    return result, rd_mol
 
 def generate_conformer_from_template(
     biln: str,
