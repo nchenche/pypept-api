@@ -21,10 +21,18 @@ from app.services.utils import modify_svg
 from app.services.structures import get_template_by_id
 from app.lib.molecules import handle_protonation, protonate_romol_for_ph
 from app.lib.conformer_v2 import (
-    AtomMapping, ScaffoldMapping, Template, _get_overlap_match_lengths,
-    _set_atom_mapping_with_masks, get_backbones, get_molecule, set_offset_backbones,
-    specs_from_scaffold_mappings, load_templates_from_specs,
-    set_parameters, embed_with_iterative_coordmap,
+    AtomMapping,
+    ScaffoldMapping,
+    Template,
+    _get_overlap_match_lengths,
+    _set_atom_mapping_with_masks,
+    get_backbones,
+    get_molecule,
+    set_offset_backbones,
+    specs_from_scaffold_mappings,
+    load_templates_from_specs,
+    set_parameters,
+    embed_with_iterative_coordmap,
     preset_backbone_dihedrals,
     translate_fragment_inplace,
     translate_fragments,
@@ -32,10 +40,13 @@ from app.lib.conformer_v2 import (
     iterative_embed,
     update_parameters,
     get_mappings,
+    pdb_ref,
 )
 
 from pypeptdb.log import get_logger
+
 logger = get_logger(__name__)
+
 
 def get_pdb_from_mol(mol: Mol):
     pdb_string, error = None, None
@@ -57,6 +68,7 @@ _CONVERTERS: Dict[str, Callable[[str], str]] = {
         isomericSmiles=True,
     ),
 }
+
 
 def format_to(sequence: str, format_dest: str) -> Tuple[Optional[str], Optional[str]]:
     """
@@ -118,6 +130,7 @@ def setup_molecular_properties(mol: Mol, biln: str) -> Mol:
     mol.SetProp("SDF", sdf_content)
     mol.SetProp("MOL2", Chem.MolToMolBlock(mol))
     return mol
+
 
 def get_pdb(biln_sequence: str):
     # Instantiate Sequence object and correct atom names
@@ -228,13 +241,15 @@ def generate_2d_depiction(
         attachment_idx = molecule.attachment_idx
 
         if is_protonated:
-            protonated_smiles, protonated_romol, residue_from_atom, attachment_idx = handle_protonation(
-                romol=romol,
-                smiles=smiles,
-                residue_from_atom=residue_from_atom,
-                molecule=molecule,
-                mode=mode,
-                ph_value=ph_value,
+            protonated_smiles, protonated_romol, residue_from_atom, attachment_idx = (
+                handle_protonation(
+                    romol=romol,
+                    smiles=smiles,
+                    residue_from_atom=residue_from_atom,
+                    molecule=molecule,
+                    mode=mode,
+                    ph_value=ph_value,
+                )
             )
             smiles = protonated_smiles
             logger.info("Protonation step completed from generate_2d_depiction")
@@ -410,7 +425,6 @@ def generate_pdb(
     return pdb_string, smiles, sdf_string
 
 
-
 def generate_conformer(
     biln: str,
     constraints: List[str] = [],
@@ -419,7 +433,12 @@ def generate_conformer(
     ph_value: float = 7.4,
     embed_params: dict = {},
     num_confs: int = 1,
-    mapping_ratios: List[Tuple[float, float]] = [(1.0, 5), (0.9, 5), (0.8, 10), (0.5, 50)],
+    mapping_ratios: List[Tuple[float, float]] = [
+        (1.0, 5),
+        (0.9, 5),
+        (0.8, 10),
+        (0.5, 50),
+    ],
 ):
     # Merge defaults + overrides without mutating caller input
     embed_params = update_parameters(embed_params)
@@ -429,7 +448,7 @@ def generate_conformer(
     ####### SETTING UP BILN MOLECULE ########
     logger.info("Setting up BILN molecule from sequence")
     rd_mol, pp_mol, pp_seq = get_molecule(biln)
-    n_chains = pp_seq.s_chains['s_nChains']
+    n_chains = pp_seq.s_chains["s_nChains"]
 
     if is_protonated:
         # --- Protonate before conformer generation ---
@@ -458,22 +477,25 @@ def generate_conformer(
 
         # 2. Preset backbone dihedrals based on constraints
         for chain_idx, bb_chain in backbone_by_chain.items():
-            logger.info(f"Processing chain {chain_idx} for SS constraints {constraints[chain_idx]}")        
-            preset_backbone_dihedrals(mol=rd_mol, backbone=bb_chain, dssp=constraints[chain_idx])
+            logger.info(
+                f"Processing chain {chain_idx} for SS constraints {constraints[chain_idx]}"
+            )
+            preset_backbone_dihedrals(
+                mol=rd_mol, backbone=bb_chain, dssp=constraints[chain_idx]
+            )
 
         # 3. Get 3D positions mapping of backbone atoms from current conformer
         coord_maps = {}
         preset_conformer = rd_mol.GetConformer()
         for chain_idx, bb_chain in backbone_by_chain.items():
             if not bb_chain:
-                continue        
+                continue
             for bb_atoms in bb_chain:
                 for atom_idx in bb_atoms.values():
                     if not isinstance(atom_idx, int):
                         continue
-                    pos = preset_conformer.GetAtomPosition(int(atom_idx))                
+                    pos = preset_conformer.GetAtomPosition(int(atom_idx))
                     coord_maps[atom_idx] = Point3D(pos.x, pos.y, pos.z)
-        
 
     ####### EMBEDDING ########
     logger.info("Starting embedding process")
@@ -499,7 +521,7 @@ def generate_conformer(
 
     if not result:
         logger.error("Embedding failed for all conformers.")
-        return None, None
+        return result, None
 
     # Post-processing: translate fragments if multiple disconnected parts
     fragments = Chem.GetMolFrags(rd_mol, asMols=False, sanitizeFrags=False)
@@ -516,6 +538,7 @@ def generate_conformer(
 
     return result, rd_mol
 
+
 def generate_conformer_from_template(
     biln: str,
     template_id: str = None,
@@ -525,7 +548,12 @@ def generate_conformer_from_template(
     ph_value: float = 7.4,
     embed_params: dict = {},
     num_confs: int = 1,
-    mapping_ratios: List[Tuple[float, float]] = [(1.0, 5), (0.9, 5), (0.8, 10), (0.5, 30)],
+    mapping_ratios: List[Tuple[float, float]] = [
+        (1.0, 5),
+        (0.9, 5),
+        (0.8, 10),
+        (0.5, 30),
+    ],
 ):
     # Merge defaults + overrides without mutating caller input
     embed_params = update_parameters(embed_params)
@@ -534,7 +562,7 @@ def generate_conformer_from_template(
     ####### SETTING UP BILN MOLECULE ########
     logger.info("Setting up BILN molecule from sequence")
     rd_mol, pp_mol, pp_seq = get_molecule(biln)
-    n_chains = pp_seq.s_chains['s_nChains']
+    n_chains = pp_seq.s_chains["s_nChains"]
 
     if is_protonated:
         # --- Protonate before conformer generation ---
@@ -555,7 +583,6 @@ def generate_conformer_from_template(
     rd_mol = Chem.AddHs(rd_mol)
     Conformer.fix_hydrogen_atom_names(rd_mol)
 
-
     ####### SETTING UP TEMPLATES ########
     logger.info("Setting up templates from scaffold mappings")
 
@@ -572,7 +599,9 @@ def generate_conformer_from_template(
     mapping_objs = get_mappings(scaffold_mappings)
 
     # Convert scaffold mappings -> TemplateSpecifications
-    specs = specs_from_scaffold_mappings(pdb_id=pdb_path, scaffold_mappings=mapping_objs)
+    specs = specs_from_scaffold_mappings(
+        pdb_id=pdb_path, scaffold_mappings=mapping_objs
+    )
 
     # Load templates from specifications
     templates = load_templates_from_specs(specs)
@@ -580,7 +609,9 @@ def generate_conformer_from_template(
     # Map enabled mappings to chains (simple case: order == chain index)
     enabled = [sm for sm in mapping_objs if sm.enabled]
     if len(enabled) != len(templates):
-        raise ValueError("Enabled scaffold count does not match loaded templates count.")
+        raise ValueError(
+            "Enabled scaffold count does not match loaded templates count."
+        )
 
     if len(enabled) > n_chains:
         raise ValueError("More enabled scaffold mappings than BILN chains.")
@@ -595,11 +626,12 @@ def generate_conformer_from_template(
         masks_by_chain[chain_idx] = sm.manual_masks or []
         template_offsets[chain_idx] = sm.offset
 
-
     ####### SETTING UP ATOM MAPPING ########
     logger.info("Setting up atom mappings for embedding")
     backbone_by_chain = get_backbones(molecule=pp_mol)
-    backbone_by_chain = set_offset_backbones(bb_by_chain=backbone_by_chain, offsets=template_offsets)
+    backbone_by_chain = set_offset_backbones(
+        bb_by_chain=backbone_by_chain, offsets=template_offsets
+    )
 
     # Overlap match lengths
     overlap_match_lengths: Dict[int, int] = {}
@@ -623,7 +655,6 @@ def generate_conformer_from_template(
             manual_masks=masks,
         )
         atom_mappings_by_chain[chain_idx] = atom_mapping
-
 
     ####### EMBEDDING ########
     logger.info("Starting embedding process")

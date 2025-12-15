@@ -29,6 +29,9 @@ from app.prototypes.lib.pdb_template import load_template_fragment_as_rdkit
 from app.prototypes.map_pdbmol2res import compute_mcs_match
 
 
+from pypeptdb.log import get_logger
+logger = get_logger(__name__)
+
 pdb_ref = ROOT_PATH / "data"
 
 
@@ -241,7 +244,7 @@ def iterative_embed(
         if numConfs > 1:
             conf_ids = list(AllChem.EmbedMultipleConfs(rd_mol, numConfs=numConfs, params=params))
             return len(conf_ids) >= numConfs
-        return AllChem.EmbedMolecule(rd_mol, params) == 0
+        return AllChem.EmbedMolecule(rd_mol, params) != -1
 
     params = base_params
 
@@ -394,11 +397,22 @@ def get_phi_psi(label: str, chirality: str):
 
 def preset_backbone_dihedrals(mol: Chem.Mol, backbone: Dict, dssp: List[str]):
     try:
+        logger.info("Accessing existing conformer...")
         conf = mol.GetConformer()
+        logger.info(f"Existing conformer accessed: ID {conf.GetId()}")
     except Exception:
+        logger.info("No existing conformer found, generating a new one...")
         # Generate a starting conformation if none exists
-        AllChem.EmbedMolecule(mol, AllChem.ETKDGv2())
-        conf = mol.GetConformer()
+        params = AllChem.ETKDGv3()
+        params.randomSeed = random.randrange(1, 2**31)
+        params.useRandomCoords = True
+        AllChem.EmbedMolecule(mol, params)
+        try:
+            conf = mol.GetConformer()
+            logger.info(f"New conformer generated: ID {conf.GetId()}")
+        except Exception:
+            logger.error("Failed to generate a conformer: no conformer found after embedding.")
+            raise ValueError("Molecule has no conformer to set dihedrals on")
 
     n = len(backbone)
     if isinstance(dssp, str):

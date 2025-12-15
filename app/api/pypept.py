@@ -395,21 +395,19 @@ def generate_conformer():
             embed_params=embed_params,
         )
 
+        logger.info("Conformer generation result: %s", result)
         if result is False:
             response = {
                 "status": "error",
-                "message": "Failed to generate conformer with secondary structure constraints. Please relax your constraints or check your inputs.",
+                "message": "Failed to generate conformer with secondary structure constraints.",
                 "meta": {
                     "timestamp": datetime.now().isoformat() + "Z",
-                    "error_code": 200,
+                    "error_code": 500,
                 },
             }
             logger.error("Failed to generate conformer with secondary structure constraints.")
-            return jsonify(response), 200
+            return jsonify(response), 500
         
-        # print mol prop for debugging
-        for prop_name in rd_mol.GetPropNames():
-            logger.info(f"Mol property - {prop_name}: {rd_mol.GetProp(prop_name)}")
     
         response = {
             "status": "success",
