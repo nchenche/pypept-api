@@ -20,7 +20,7 @@ from rdkit.Geometry import Point3D
 from app.services.utils import modify_svg
 from app.services.structures import get_template_by_id
 from app.lib.molecules import handle_protonation, protonate_romol_for_ph
-from app.lib.conformer_v2 import (
+from app.lib.conformer import (
     AtomMapping,
     ScaffoldMapping,
     Template,
