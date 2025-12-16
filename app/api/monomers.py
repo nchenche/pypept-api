@@ -14,7 +14,6 @@ logger = get_logger(__name__)
 
 bp = Blueprint('monomers', __name__)
 
-
 @bp.route('/status', methods=['GET'])
 def get_monomers_status():
     """Get the status of the monomers database.
@@ -173,8 +172,6 @@ def search_monomers():
     - ?search=poly               --> full text search (on all indexed fields)
     """
     try:
-
-
         filters, projection, limit, offset, sort_by, sort_order, search_text = extract_query_parameters(request.args)
 
         documents = monomers_service.search_monomers(search_text=search_text, projection=projection, limit=limit, offset=offset)
