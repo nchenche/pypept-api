@@ -117,7 +117,7 @@ def get_monomers():
 @bp.route('/monomers/fields', methods=['GET'])
 def get_monomers_fields():
     """
-    Returns a list of all field names present in the global_monomers collection.
+    Returns a list of all field names present in the public_monomers collection.
     Useful for clients to see available filter fields.
     """
     try:
