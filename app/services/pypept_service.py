@@ -48,6 +48,16 @@ from pypeptdb.log import get_logger
 logger = get_logger(__name__)
 
 
+def _make_sequence(
+    biln_sequence: str,
+    *,
+    db_name: str = "pepedit",
+    owner_id: str | None = None,
+):
+    seq = Sequence(biln_sequence, db_name=db_name, owner_id=owner_id)
+    return correct_pdb_atoms(seq, db_name=db_name, owner_id=owner_id)
+
+
 def get_pdb_from_mol(mol: Mol):
     pdb_string, error = None, None
     try:
@@ -59,18 +69,33 @@ def get_pdb_from_mol(mol: Mol):
     return pdb_string, error
 
 
-_CONVERTERS: Dict[str, Callable[[str], str]] = {
-    "biln": lambda seq: Converter(helm=seq).get_biln(),
-    "helm": lambda seq: Converter(biln=seq).get_helm(),
-    "smiles": lambda seq: Chem.MolToSmiles(
-        Molecule(correct_pdb_atoms(Sequence(seq))).get_molecule(fmt="ROMol"),
-        canonical=True,
-        isomericSmiles=True,
-    ),
+def _to_biln(seq: str, *, db_name: str = "pepedit", owner_id: str | None = None) -> str:
+    return Converter(helm=seq).get_biln()
+
+
+def _to_helm(seq: str, *, db_name: str = "pepedit", owner_id: str | None = None) -> str:
+    return Converter(biln=seq).get_helm()
+
+
+def _to_smiles(seq: str, *, db_name: str = "pepedit", owner_id: str | None = None) -> str:
+    romol = Molecule(_make_sequence(seq, db_name=db_name, owner_id=owner_id)).get_molecule(fmt="ROMol")
+    return Chem.MolToSmiles(romol, canonical=True, isomericSmiles=True)
+
+
+_CONVERTERS: Dict[str, Callable[..., str]] = {
+    "biln": _to_biln,
+    "helm": _to_helm,
+    "smiles": _to_smiles,
 }
 
 
-def format_to(sequence: str, format_dest: str) -> Tuple[Optional[str], Optional[str]]:
+def format_to(
+    sequence: str,
+    format_dest: str,
+    *,
+    db_name: str = "pepedit",
+    owner_id: str | None = None,
+) -> Tuple[Optional[str], Optional[str]]:
     """
     Convert sequences between HELM, BILN, and SMILES.
 
@@ -85,7 +110,7 @@ def format_to(sequence: str, format_dest: str) -> Tuple[Optional[str], Optional[
 
     converter = _CONVERTERS[target]
     try:
-        return converter(sequence), None
+        return converter(sequence, db_name=db_name, owner_id=owner_id), None
     except Exception as exc:
         logger.exception("Failed converting sequence to %s", target)
         return None, f"Conversion to {target} failed: {exc}"
@@ -132,10 +157,9 @@ def setup_molecular_properties(mol: Mol, biln: str) -> Mol:
     return mol
 
 
-def get_pdb(biln_sequence: str):
+def get_pdb(biln_sequence: str, *, db_name: str = "pepedit", owner_id: str | None = None):
     # Instantiate Sequence object and correct atom names
-    seq = Sequence(biln_sequence)
-    seq = correct_pdb_atoms(seq)
+    seq = _make_sequence(biln_sequence, db_name=db_name, owner_id=owner_id)
 
     # Generate the RDKit object
     mol = Molecule(seq)
@@ -164,8 +188,7 @@ def predict_secondary_structure(sequence: str, type: str = ""):
 
 def generate_secondary_structure(sequence, sec_struct: str):
 
-    sequence = Sequence(sequence)
-    sequence = correct_pdb_atoms(sequence)
+    sequence = _make_sequence(sequence)
 
     # Generate the RDKit object
     molecule = Molecule(sequence)
@@ -196,6 +219,8 @@ def generate_2d_depiction(
     is_atom_indices: bool = False,
     is_protonated: bool = False,
     ph_value: float = 7.4,
+    db_name: str = "pepedit",
+    owner_id: str | None = None,
 ) -> Tuple[str, Molecule, str, str]:
     """
     Generate a 2D depiction of the molecule from the given sequence.
@@ -222,8 +247,7 @@ def generate_2d_depiction(
         logger.info("pH value for protonation: {}".format(ph_value))
 
         # Generate the RDKit object
-        sequence = Sequence(sequence)
-        sequence = correct_pdb_atoms(sequence)
+        sequence = _make_sequence(sequence, db_name=db_name, owner_id=owner_id)
 
         molecule = Molecule(sequence=sequence, depiction=mode)
         romol = molecule.get_molecule(fmt="ROMol")
@@ -325,6 +349,8 @@ def generate_pdb(
     no_hydrogens: bool = False,
     is_protonated: bool = False,
     ph_value: float = 7.4,
+    db_name: str = "pepedit",
+    owner_id: str | None = None,
 ):
     """
     Generates a 3D structure for the given sequence and optionally saves it to a PDB file.
@@ -339,8 +365,7 @@ def generate_pdb(
         raise ValueError("Empty BILN sequence received")
 
     logger.info("Initializing sequence object and correcting atom names")
-    seq = Sequence(biln_sequence)
-    seq = correct_pdb_atoms(seq)
+    seq = _make_sequence(biln_sequence, db_name=db_name, owner_id=owner_id)
 
     logger.info("Generating RDKit ROMol")
     molecule = Molecule(seq, depiction="local")
@@ -431,6 +456,8 @@ def generate_conformer(
     no_hydrogens: bool = True,
     is_protonated: bool = True,
     ph_value: float = 7.4,
+    db_name: str = "pepedit",
+    owner_id: str | None = None,
     embed_params: dict = {},
     num_confs: int = 1,
     mapping_ratios: List[Tuple[float, float]] = [
@@ -447,7 +474,7 @@ def generate_conformer(
 
     ####### SETTING UP BILN MOLECULE ########
     logger.info("Setting up BILN molecule from sequence")
-    rd_mol, pp_mol, pp_seq = get_molecule(biln)
+    rd_mol, pp_mol, pp_seq = get_molecule(biln, db_name=db_name, owner_id=owner_id)
     n_chains = pp_seq.s_chains["s_nChains"]
 
     if is_protonated:
@@ -546,6 +573,8 @@ def generate_conformer_from_template(
     no_hydrogens: bool = True,
     is_protonated: bool = True,
     ph_value: float = 7.4,
+    db_name: str = "pepedit",
+    owner_id: str | None = None,
     embed_params: dict = {},
     num_confs: int = 1,
     mapping_ratios: List[Tuple[float, float]] = [
@@ -561,7 +590,7 @@ def generate_conformer_from_template(
 
     ####### SETTING UP BILN MOLECULE ########
     logger.info("Setting up BILN molecule from sequence")
-    rd_mol, pp_mol, pp_seq = get_molecule(biln)
+    rd_mol, pp_mol, pp_seq = get_molecule(biln, db_name=db_name, owner_id=owner_id)
     n_chains = pp_seq.s_chains["s_nChains"]
 
     if is_protonated:
@@ -720,9 +749,7 @@ if __name__ == "__main__":
     helm = Converter(biln=biln)
     helm.get_helm()
 
-    seq = Sequence(biln)
-    # Correct atom names in the sequence object
-    seq = correct_pdb_atoms(seq)
+    seq = _make_sequence(biln)
 
     # # Loop wit the included monomers
     mm_list = seq.s_monomers

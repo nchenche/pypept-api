@@ -24,8 +24,8 @@ from rdkit.Geometry import Point3D
 from app.prototypes.lib import dssp
 
 def get_molecule(biln: str) -> Mol:
-    seq = Sequence(biln)
-    seq = correct_pdb_atoms(seq)
+    seq = Sequence(biln, db_name="pepedit", owner_id=None)
+    seq = correct_pdb_atoms(seq, db_name="pepedit", owner_id=None)
     mol = Molecule(seq)
     romol = mol.get_molecule(fmt="ROMol")
     romol = Chem.AddHs(romol)
@@ -41,8 +41,8 @@ def translate_fragment_inplace(mol, frag_idx, translation):
                                                pos.z + translation[2]))
 
 biln_unlinked = "dA-C-R-G-R-T-E.I-C-G-M-P-K-L-V-F"
-seq = Sequence(biln_unlinked)
-seq = correct_pdb_atoms(seq)
+seq = Sequence(biln_unlinked, db_name="pepedit", owner_id=None)
+seq = correct_pdb_atoms(seq, db_name="pepedit", owner_id=None)
 mol = Molecule(seq)
 
 mol.bondlist

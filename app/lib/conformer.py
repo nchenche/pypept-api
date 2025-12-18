@@ -499,9 +499,14 @@ def get_mappings(scaffold_mappings: List) -> List[ScaffoldMapping]:
         mapping_objs.append(scaffold_mapping_obj)
     return mapping_objs
 
-def get_molecule(biln: str) -> Chem.Mol:
-    seq = Sequence(biln)
-    seq = correct_pdb_atoms(seq)
+def get_molecule(
+    biln: str,
+    *,
+    db_name: str = "pepedit",
+    owner_id: str | None = None,
+) -> Chem.Mol:
+    seq = Sequence(biln, db_name=db_name, owner_id=owner_id)
+    seq = correct_pdb_atoms(seq, db_name=db_name, owner_id=owner_id)
     mol = Molecule(seq)
     romol = mol.get_molecule(fmt="ROMol")
     # romol = Chem.AddHs(romol)

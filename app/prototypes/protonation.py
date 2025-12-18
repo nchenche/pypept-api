@@ -32,8 +32,8 @@ class FakeMolecule:
 
 # Generate the RDKit object
 mode = 'local'
-sequence = Sequence('A-L-H-R-E-V')
-sequence = correct_pdb_atoms(sequence)
+sequence = Sequence('A-L-H-R-E-V', db_name="pepedit", owner_id=None)
+sequence = correct_pdb_atoms(sequence, db_name="pepedit", owner_id=None)
 
 molecule = Molecule(sequence=sequence, depiction=mode)
 romol = molecule.get_molecule(fmt="ROMol")

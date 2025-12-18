@@ -1,10 +1,77 @@
+from __future__ import annotations
 import base64
+from dataclasses import dataclass
+from io import BytesIO
+from typing import Any, Iterable, Mapping, Optional, Sequence
+
 from pymongo.errors import PyMongoError
 
 from pypeptdb.database.utils.db_connection import get_db
+from pypeptdb.database.ingestion.data_serializers import _normalize_sdf_text, split_sdf_records
+from pypeptdb.utils.data_pypept import load_sdf_data
+from pypeptdb.database.ingestion.data_cleaners import clean_dataframe
+from pypeptdb.database.ingestion.crud import add_monomers, update_monomers, delete_monomers
 
 
 MONOMERS_COLLECTION_NAME = "public_monomers"
+
+
+def _get_db(db_name: str | None = None):
+    return get_db(name=db_name) if db_name else get_db()
+
+
+def _merge_filters(base: dict | None, extra: dict | None) -> dict | None:
+    if not base and not extra:
+        return None
+    merged: dict = dict(base or {})
+    if extra:
+        merged.update(extra)
+    return merged
+
+
+def _get_nested_value(doc: Mapping[str, Any], dotted_key: str) -> Any:
+    cur: Any = doc
+    for part in dotted_key.split("."):
+        if not isinstance(cur, Mapping) or part not in cur:
+            return None
+        cur = cur[part]
+    return cur
+
+
+def _sort_documents(documents: list[dict], *, sort_by: str | None, sort_order: int) -> list[dict]:
+    if not sort_by:
+        return documents
+
+    reverse = sort_order == -1
+    # Keep Nones grouped at the end for ascending, at the start for descending.
+    def _key(doc: Mapping[str, Any]):
+        v = _get_nested_value(doc, sort_by)
+        return (v is None, v)
+
+    return sorted(documents, key=_key, reverse=reverse)
+
+
+def _get_monomer_collections_for_query(
+    db,
+    *,
+    owner_id: str | None,
+    collections: MonomerCollections,
+) -> list[tuple[str, dict | None]]:
+    """Return [(collection_name, extra_filter)] to query.
+
+    Default: public collection only.
+    If owner_id provided: query both public and user-specific collection.
+    """
+    colls: list[tuple[str, dict | None]] = [(collections.public, None)]
+    if not owner_id:
+        return colls
+
+    user_collection = _resolve_user_collection(collections.user, owner_id)
+    if user_collection == "user_monomers":
+        colls.append((user_collection, {"owner_id": owner_id}))
+    else:
+        colls.append((user_collection, None))
+    return colls
 
 
 def _encode_image_binary_in_docs(documents: list[dict], field: str = "image_binary") -> list[dict]:
@@ -118,35 +185,63 @@ def _ensure_image_binary_available_for_images(projection: dict | None) -> tuple[
     return projection, False
 
 
-def list_monomers(filters: dict=None, projection: dict=None, sort_by: str=None, sort_order: int=1, limit: int=10, offset: int=0):
+def list_monomers(
+    filters: dict | None = None,
+    projection: dict | None = None,
+    sort_by: str | None = None,
+    sort_order: int = 1,
+    limit: int = 10,
+    offset: int = 0,
+    *,
+    owner_id: str | None = None,
+    user_id: str | None = None,
+    db_name: str | None = None,
+    collections: MonomerCollections | None = None,
+):
     try:
-        db = get_db()
-        monomers_collection = db[MONOMERS_COLLECTION_NAME]
+        db = _get_db(db_name)
+
+        collections = collections or MonomerCollections()
+
+        effective_owner_id = owner_id or user_id
 
         # By default, avoid returning non-JSON-serializable binary fields
         projection = _normalize_projection(projection, default_exclude_image_binary=True)
 
-        # Construct MongoDB query and options
-        cursor = monomers_collection.find(filters, projection)
+        # Query public + (optionally) user collection, then apply sort/pagination on the merged set.
+        documents: list[dict] = []
+        for coll_name, extra_filter in _get_monomer_collections_for_query(
+            db,
+            owner_id=effective_owner_id,
+            collections=collections,
+        ):
+            coll = db[coll_name]
+            q = _merge_filters(filters, extra_filter)
+            documents.extend(list(coll.find(q, projection)))
 
-        if sort_by:
-            cursor = cursor.sort(sort_by, sort_order)
+        documents = _sort_documents(documents, sort_by=sort_by, sort_order=sort_order)
         if offset:
-            cursor = cursor.skip(offset)
+            documents = documents[offset:]
         if limit:
-            cursor = cursor.limit(limit)
-         
-        docs = list(cursor)
-        return _encode_image_binary_in_docs(docs)
+            documents = documents[:limit]
+
+        return _encode_image_binary_in_docs(documents)
     
     except PyMongoError as e:
         raise e
 
 
-def get_fields():
+def get_fields(
+    *,
+    owner_id: str | None = None,
+    user_id: str | None = None,
+    db_name: str | None = None,
+    collections: MonomerCollections | None = None,
+):
     try:
-        db = get_db()
-        collection = db[MONOMERS_COLLECTION_NAME]
+        db = _get_db(db_name)
+        collections = collections or MonomerCollections()
+        effective_owner_id = owner_id or user_id
         
         pipeline = [
             {"$project": {"fields": {"$objectToArray": "$$ROOT"}}},  # converts the entire document into an array of key-value pairs.
@@ -154,22 +249,46 @@ def get_fields():
             {"$group": {"_id": None, "allFields": {"$addToSet": "$fields.k"}}}  # collects all keys into a set (allFields).
         ]
 
-        result = list(collection.aggregate(pipeline))
-        return result
+        all_fields: set[str] = set()
+        for coll_name, extra_filter in _get_monomer_collections_for_query(
+            db,
+            owner_id=effective_owner_id,
+            collections=collections,
+        ):
+            coll = db[coll_name]
+            coll_pipeline = list(pipeline)
+            if extra_filter:
+                coll_pipeline = [{"$match": extra_filter}] + coll_pipeline
+            result = list(coll.aggregate(coll_pipeline))
+            if result and isinstance(result[0], dict) and "allFields" in result[0]:
+                all_fields.update(result[0]["allFields"])
+
+        return [{"_id": None, "allFields": list(all_fields)}] if all_fields else []
     
     except PyMongoError as e:
         raise e
 
 
-def search_monomers(search_text: str, projection: dict=None, limit: int=0, offset: int=0):
+def search_monomers(
+    search_text: str,
+    projection: dict | None = None,
+    limit: int = 0,
+    offset: int = 0,
+    *,
+    owner_id: str | None = None,
+    user_id: str | None = None,
+    db_name: str | None = None,
+    collections: MonomerCollections | None = None,
+):
     """
     Performs a text search in the public_monomers collection
     on indexed fields (m_name, m_type, pdbName, etc.).
     """
     fields = ["m_name", "symbol", "m_type", "m_subtype", "natAnalog", "pdbName"]
     try:
-        db = get_db()  # assume you have a function get_db() returning your MongoDB instance
-        collection = db[MONOMERS_COLLECTION_NAME]
+        db = _get_db(db_name)
+        collections = collections or MonomerCollections()
+        effective_owner_id = owner_id or user_id
 
         # By default, avoid returning non-JSON-serializable binary fields
         projection = _normalize_projection(projection, default_exclude_image_binary=True)
@@ -180,13 +299,22 @@ def search_monomers(search_text: str, projection: dict=None, limit: int=0, offse
 
         query = { "$or": or_conditions }
 
-        cursor = (collection
-          .find(query, projection)
-          .skip(offset)
-          .limit(limit))
+        documents: list[dict] = []
+        for coll_name, extra_filter in _get_monomer_collections_for_query(
+            db,
+            owner_id=effective_owner_id,
+            collections=collections,
+        ):
+            coll = db[coll_name]
+            q = _merge_filters(query, extra_filter)
+            documents.extend(list(coll.find(q, projection)))
 
-        docs = list(cursor)
-        return _encode_image_binary_in_docs(docs)
+        # Keep previous behavior: paginate, but no explicit sorting
+        if offset:
+            documents = documents[offset:]
+        if limit:
+            documents = documents[:limit]
+        return _encode_image_binary_in_docs(documents)
     except PyMongoError as e:
         raise e
 
@@ -198,10 +326,16 @@ def get_monomers_with_image(
         sort_order: int=1,
         limit: int=10,
         offset: int=0,
-        search_text: str=None
+        search_text: str=None,
+        *,
+        owner_id: str | None = None,
+        user_id: str | None = None,
+        db_name: str | None = None,
+        collections: MonomerCollections | None = None,
 ):
-    db = get_db()
-    monomers_collection = db[MONOMERS_COLLECTION_NAME]
+    db = _get_db(db_name)
+    collections = collections or MonomerCollections()
+    effective_owner_id = owner_id or user_id
 
     # For the images endpoint, we must be able to read image_binary to build image_url
     projection, keep_binary = _ensure_image_binary_available_for_images(projection)
@@ -214,16 +348,21 @@ def get_monomers_with_image(
         if or_conditions:
             query = {"$and": [query, {"$or": or_conditions}]} if query else {"$or": or_conditions}
 
-    cursor = monomers_collection.find(query, projection)
+    documents: list[dict] = []
+    for coll_name, extra_filter in _get_monomer_collections_for_query(
+        db,
+        owner_id=effective_owner_id,
+        collections=collections,
+    ):
+        coll = db[coll_name]
+        q = _merge_filters(query, extra_filter)
+        documents.extend(list(coll.find(q, projection)))
 
-    if sort_by:
-        cursor = cursor.sort(sort_by, sort_order)
+    documents = _sort_documents(documents, sort_by=sort_by, sort_order=sort_order)
     if offset:
-        cursor = cursor.skip(offset)
+        documents = documents[offset:]
     if limit:
-        cursor = cursor.limit(limit)
-
-    documents = list(cursor)
+        documents = documents[:limit]
 
     # image_binary is stored directly on the monomer doc
     documents = _attach_image_url_from_binary(documents, keep_binary=keep_binary)
@@ -235,6 +374,234 @@ def get_monomers_with_image(
 
 
 
+def generate_owner_id(user_id: str, suffix: Optional[str] = None) -> str:
+    """Generate a random token for owner identification."""
+    import os
+    import hashlib
+
+    random_bytes = os.urandom(24)
+    base_str = f"{random_bytes.hex()}"
+    owner_id = hashlib.sha256(base_str.encode("utf-8")).hexdigest()
+    return owner_id
+
+
+@dataclass(frozen=True)
+class MonomerCollections:
+    public: str = "public_monomers"
+    # Template supported: "user_{owner_id}" (recommended)
+    # Legacy option: "user_monomers" (shared collection with owner_id field)
+    user: str = "user_{owner_id}"
+
+
+def _user_doc_id(owner_id: str, symbol: str) -> str:
+    return f"{owner_id}:{symbol}"
+
+
+def _resolve_user_collection(user_collection: str, owner_id: str) -> str:
+    """Resolve the target collection name for user-scoped monomers.
+
+    Supports a template collection name (recommended):
+    - "user_{owner_id}"  -> "user_<owner_id>"
+
+    Also supports explicit per-user collection names:
+    - "user_user_test" (already resolved)
+
+    And legacy shared collection:
+    - "user_monomers"
+    """
+    if not user_collection:
+        return f"user_{owner_id}"
+
+    # Legacy shared collection name
+    if user_collection == "user_monomers":
+        return user_collection
+
+    # Template formats
+    if "{" in user_collection and "}" in user_collection:
+        try:
+            return user_collection.format(owner_id=owner_id, id=owner_id)
+        except Exception:
+            # Fall back to a safe default if the template is malformed
+            return f"user_{owner_id}"
+
+    return user_collection
+
+
+def _sdf_payload_to_enriched_docs(sdf_content: str) -> list[dict[str, Any]]:
+    """
+    Convert raw SDF text (1..N molecules) into enriched MongoDB-ready documents.
+    Ensures df['sdf'] matches EXACT per-record normalized SDF (no molblock rewrite).
+    """
+    if not sdf_content or not sdf_content.strip():
+        raise ValueError("SDF payload is empty")
+
+    normalized = _normalize_sdf_text(sdf=sdf_content)
+
+    # Parse with RDKit from the SAME normalized string
+    df = load_sdf_data(from_file=BytesIO(normalized.encode("utf-8")))
+
+    # Split per-molecule records from the SAME normalized string
+    records = split_sdf_records(normalized)
+    if len(df) != len(records):
+        raise ValueError(
+            f"Mismatch: RDKit parsed {len(df)} molecules but SDF contains {len(records)} records."
+        )
+
+    df["sdf"] = records
+
+    # Enrich (smiles, image_binary, etc.)
+    df_enriched = clean_dataframe(df)
+
+    return df_enriched.to_dict(orient="records")
+
+
+def add_monomers_from_sdf(
+    *,
+    db_name: str,
+    sdf_content: str,
+    scope: str = "public",  # "public" | "user"
+    owner_id: Optional[str] = None,
+    collections: MonomerCollections = MonomerCollections(),
+    write_mode: str = "upsert",  # "upsert" or "replace"
+    backfill_canonic: bool = True,
+) -> int:
+    """
+    Adds 1..N monomers from SDF. Returns affected count from add_monomers().
+    """
+    db = get_db(name=db_name)
+    docs = _sdf_payload_to_enriched_docs(sdf_content)
+
+    if scope == "public":
+        # Expect symbol-based identity
+        return add_monomers(
+            db,
+            docs,
+            collection=collections.public,
+            id_field="symbol",
+            mode=write_mode,  # "upsert" is generally safer for API usage
+            backfill_canonic=backfill_canonic,
+        )
+
+    if scope == "user":
+        if not owner_id:
+            raise ValueError("owner_id is required for user scope")
+
+        user_collection = _resolve_user_collection(collections.user, owner_id)
+        legacy_shared_user_collection = user_collection == "user_monomers"
+
+        if legacy_shared_user_collection:
+            # Shared collection: keep per-user uniqueness via scoped _id
+            for d in docs:
+                sym = d.get("symbol")
+                if not sym:
+                    raise ValueError("Missing symbol in parsed monomer document")
+                d["owner_id"] = owner_id
+                d["_id"] = _user_doc_id(owner_id, sym)
+        else:
+            # Per-user collection: _id can simply be the chemistry key
+            for d in docs:
+                sym = d.get("symbol")
+                if not sym:
+                    raise ValueError("Missing symbol in parsed monomer document")
+                d["owner_id"] = owner_id
+
+        # Optional: reject collisions against public (your stated rule)
+        public_syms = set(
+            x["symbol"]
+            for x in db[collections.public].find(
+                {"symbol": {"$in": [d["symbol"] for d in docs]}},
+                {"symbol": 1, "_id": 0},
+            )
+        )
+        collisions = sorted(public_syms.intersection({d["symbol"] for d in docs}))
+        if collisions:
+            raise ValueError(f"User monomers collide with public symbols: {collisions}")
+
+        # Optional: reject duplicates for that owner (instead of upsert)
+        # If you want strict "add only", you can check existence and throw.
+        # Check duplicates within the user's scope
+        existing_query: dict[str, Any]
+        if legacy_shared_user_collection:
+            existing_query = {"owner_id": owner_id, "symbol": {"$in": [d["symbol"] for d in docs]}}
+        else:
+            existing_query = {"symbol": {"$in": [d["symbol"] for d in docs]}}
+
+        existing = set(
+            x["symbol"]
+            for x in db[user_collection].find(
+                existing_query,
+                {"symbol": 1, "_id": 0},
+            )
+        )
+        if existing:
+            raise ValueError(f"User monomers already exist for owner_id={owner_id}: {sorted(existing)}")
+
+        if legacy_shared_user_collection:
+            # IMPORTANT: scope_filter prevents mode="replace" from wiping all users,
+            # and also scopes canonical SMILES backfill to that user.
+            return add_monomers(
+                db,
+                docs,
+                collection=user_collection,
+                id_field="_id",
+                mode=write_mode,
+                backfill_canonic=backfill_canonic,
+                scope_filter={"owner_id": owner_id},
+            )
+
+        return add_monomers(
+            db,
+            docs,
+            collection=user_collection,
+            id_field="symbol",
+            mode=write_mode,
+            backfill_canonic=backfill_canonic,
+        )
+
+    raise ValueError("scope must be 'public' or 'user'")
+
+
+def delete_monomers_api(
+    *,
+    db_name: str,
+    symbols: Iterable[str],
+    scope: str = "public",
+    owner_id: Optional[str] = None,
+) -> dict[str, Any]:
+    db = get_db(name=db_name)
+    syms = list(symbols)
+
+    if scope == "public":
+        # delete by symbol
+        return delete_monomers(
+            db,
+            {"symbol": {"$in": syms}},
+            collection="public_monomers",
+        )
+
+    if scope == "user":
+        if not owner_id:
+            raise ValueError("owner_id is required for user scope")
+        user_collection = _resolve_user_collection(MonomerCollections().user, owner_id)
+        legacy_shared_user_collection = user_collection == "user_monomers"
+
+        if legacy_shared_user_collection:
+            # owner scoped delete
+            return delete_monomers(
+                db,
+                {"symbol": {"$in": syms}},
+                collection=user_collection,
+                extra_filter={"owner_id": owner_id},
+            )
+
+        # per-user collection: delete by symbol
+        return delete_monomers(
+            db,
+            {"symbol": {"$in": syms}},
+            collection=user_collection,
+        )
+
+    raise ValueError("scope must be 'public' or 'user'")
 
 
 

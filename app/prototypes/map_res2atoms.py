@@ -114,8 +114,8 @@ def constrained_embed_from_core(
 
 
 def prepare_molecules(biln: str, pdb_ref: str) -> Tuple[Chem.Mol, Chem.Mol, str]:
-    seq = Sequence(biln)
-    seq = correct_pdb_atoms(seq)
+    seq = Sequence(biln, db_name="pepedit", owner_id=None)
+    seq = correct_pdb_atoms(seq, db_name="pepedit", owner_id=None)
 
     molecule = Molecule(seq, depiction="local")
     romol = molecule.get_molecule(fmt="ROMol")        

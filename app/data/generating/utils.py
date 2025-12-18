@@ -176,7 +176,7 @@ def draw_from_smiles(mol: Chem.Mol, outdir: str | Path, out_basename: str, image
         f.write(drawing_text)
 
 
-def get_full_smiles(abbr: str) -> str:
+def get_full_smiles(abbr: str, *, db_name: str = "pepedit", owner_id: str | None = None) -> str:
     """Computes and returns a complete SMILE of the abbr monomer.
 
     Args:
@@ -197,7 +197,7 @@ def get_full_smiles(abbr: str) -> str:
     
     print(f"smiles from {abbr}...")
     # Start the Sequence object
-    seq = Sequence(abbr)
+    seq = Sequence(abbr, db_name=db_name, owner_id=owner_id)
 
     # Generate the complete SMILES
     mol = Molecule(seq)

@@ -38,11 +38,18 @@ def status():
 def convert_helm_to_biln():
     payload = request.get_json(silent=True) or {}
     sequence = payload.get("sequence")
+    db_name = payload.get("db_name") or request.args.get("db_name") or "pepedit"
+    owner_id = payload.get("owner_id") or request.args.get("owner_id")
 
     if not sequence:
         return jsonify({"status": "error", "message": "No sequence provided"}), 400
 
-    biln, error = pypept_service.format_to(sequence=sequence, format_dest="biln")
+    biln, error = pypept_service.format_to(
+        sequence=sequence,
+        format_dest="biln",
+        db_name=db_name,
+        owner_id=owner_id,
+    )
     if error:
         return jsonify({"status": "error", "message": error}), 400
 
@@ -61,11 +68,18 @@ def convert_helm_to_biln():
 def convert_biln_to_helm():
     payload = request.get_json(silent=True) or {}
     sequence = payload.get("sequence")
+    db_name = payload.get("db_name") or request.args.get("db_name") or "pepedit"
+    owner_id = payload.get("owner_id") or request.args.get("owner_id")
 
     if not sequence:
         return jsonify({"status": "error", "message": "No sequence provided"}), 400
 
-    helm, error = pypept_service.format_to(sequence=sequence, format_dest="helm")
+    helm, error = pypept_service.format_to(
+        sequence=sequence,
+        format_dest="helm",
+        db_name=db_name,
+        owner_id=owner_id,
+    )
     if error:
         return jsonify({"status": "error", "message": error}), 400
     
@@ -85,13 +99,18 @@ def convert_biln_to_smiles():
     # Assuming the sequence is sent in the JSON body of the request
     data = request.get_json()
     sequence = data.get("sequence", None)
+    db_name = data.get("db_name") or request.args.get("db_name") or "pepedit"
+    owner_id = data.get("owner_id") or request.args.get("owner_id")
 
     if sequence is None:
         return jsonify({"error": "No sequence provided"}), 400
 
     # convert to smiles
     conversion, error = pypept_service.format_to(
-        sequence=sequence, format_dest="smiles"
+        sequence=sequence,
+        format_dest="smiles",
+        db_name=db_name,
+        owner_id=owner_id,
     )
 
     result = {"data": conversion, "error": error}
@@ -104,12 +123,18 @@ def get_pdb_from_sequence():
     # Assuming the sequence is sent in the JSON body of the request
     data = request.get_json()
     sequence = data.get("sequence")
+    db_name = data.get("db_name") or request.args.get("db_name") or "pepedit"
+    owner_id = data.get("owner_id") or request.args.get("owner_id")
 
     if sequence is None:
         return jsonify({"error": "No sequence provided"}), 400
 
     # get pdb as a string
-    pdb_string, error = pypept_service.get_pdb(biln_sequence=sequence)
+    pdb_string, error = pypept_service.get_pdb(
+        biln_sequence=sequence,
+        db_name=db_name,
+        owner_id=owner_id,
+    )
 
     result = {"data": pdb_string, "error": error}
 
@@ -187,13 +212,15 @@ def generate_peptide_2d_depiction():
             if svg_structure in ("modified", "original")
             else "modified"
         )
-        width = request.args.get("width", 400)
-        height = request.args.get("height", 400)
+        width = int(request.args.get("width", 800))
+        height = int(request.args.get("height", 800))
         is_atom_indices = request.args.get("show-atom-indices", "false")
         is_atom_indices = is_atom_indices.lower() == "true"
         is_protonated = request.args.get("is_protonated", "false")
         is_protonated = is_protonated.lower() == "true"
         ph_value = float(request.args.get("ph_value", 7.4))
+        db_name = request.args.get("db_name") or "pepedit"
+        owner_id = request.args.get("owner_id")
 
         logger.info(f"pH value for protonation: {ph_value}")
 
@@ -210,6 +237,8 @@ def generate_peptide_2d_depiction():
             is_atom_indices=is_atom_indices,
             is_protonated=is_protonated,
             ph_value=ph_value,
+            db_name=db_name,
+            owner_id=owner_id,
         )
 
         # print(svg)
@@ -275,6 +304,8 @@ def generate_3d():
         data = request.get_json()
         sequence = data.get("sequence")
         secstruct = data.get("secstruct", None)
+        db_name = data.get("db_name") or request.args.get("db_name") or "pepedit"
+        owner_id = data.get("owner_id") or request.args.get("owner_id")
 
         query_params = request.args
         # Extract query parameters
@@ -310,6 +341,8 @@ def generate_3d():
             no_hydrogens=no_hydrogens,
             is_protonated=is_protonated,
             ph_value=ph_value,
+            db_name=db_name,
+            owner_id=owner_id,
         )
 
         # Generate an archive for the output files
@@ -378,6 +411,9 @@ def generate_conformer():
         ss_constraints = data.get("ss_constraints", None)
         embed_params = data.get("embed_params", {"use_random_coords": True, "timeout": 80})
 
+        db_name = data.get("db_name") or request.args.get("db_name") or "pepedit"
+        owner_id = data.get("owner_id") or request.args.get("owner_id")
+
         # Extract query parameters
         query_params = request.args
         no_hydrogens = query_params.get("no_hydrogens", "true").lower() == "true"
@@ -392,6 +428,8 @@ def generate_conformer():
             no_hydrogens=no_hydrogens,
             is_protonated=is_protonated,
             ph_value=ph_value,
+            db_name=db_name,
+            owner_id=owner_id,
             embed_params=embed_params,
         )
 
@@ -443,6 +481,9 @@ def generate_conformer_from_template():
         scaffold_mappings = data.get("scaffold_mappings", None)
         embed_params = data.get("embed_params", {"use_random_coords": True, "timeout": 80})
 
+        db_name = data.get("db_name") or request.args.get("db_name") or "pepedit"
+        owner_id = data.get("owner_id") or request.args.get("owner_id")
+
         # Extract query parameters
         query_params = request.args
         no_hydrogens = query_params.get("no_hydrogens", "true")
@@ -458,6 +499,8 @@ def generate_conformer_from_template():
             no_hydrogens=no_hydrogens,
             is_protonated=is_protonated,
             ph_value=ph_value,
+            db_name=db_name,
+            owner_id=owner_id,
             embed_params=embed_params,
         )
 
