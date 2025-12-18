@@ -231,6 +231,47 @@ def list_monomers(
         raise e
 
 
+def list_personal_monomers(
+    filters: dict | None = None,
+    projection: dict | None = None,
+    sort_by: str | None = None,
+    sort_order: int = 1,
+    limit: int = 10,
+    offset: int = 0,
+    *,
+    owner_id: str,
+    db_name: str | None = None,
+    collections: MonomerCollections | None = None,
+):
+    """List monomers from the user scope only.
+
+    This does NOT merge with the public collection.
+    """
+    if not owner_id:
+        raise ValueError("owner_id is required")
+
+    db = _get_db(db_name)
+    collections = collections or MonomerCollections()
+
+    # By default, avoid returning non-JSON-serializable binary fields
+    projection = _normalize_projection(projection, default_exclude_image_binary=True)
+
+    user_collection = _resolve_user_collection(collections.user, owner_id)
+    extra_filter = {"owner_id": owner_id}
+    q = _merge_filters(filters, extra_filter)
+
+    coll = db[user_collection]
+    documents = list(coll.find(q, projection))
+
+    documents = _sort_documents(documents, sort_by=sort_by, sort_order=sort_order)
+    if offset:
+        documents = documents[offset:]
+    if limit:
+        documents = documents[:limit]
+
+    return _encode_image_binary_in_docs(documents)
+
+
 def get_fields(
     *,
     owner_id: str | None = None,
@@ -317,6 +358,65 @@ def search_monomers(
         return _encode_image_binary_in_docs(documents)
     except PyMongoError as e:
         raise e
+
+
+def update_personal_monomers(
+    *,
+    db_name: str,
+    owner_id: str,
+    targets,
+    id_field: str = "symbol",
+    set_fields=None,
+    unset_fields=None,
+    rename_fields=None,
+    inc_fields=None,
+    push_fields=None,
+    pull_fields=None,
+    add_to_set_fields=None,
+    raw_update=None,
+    upsert: bool = False,
+    ordered: bool = False,
+    touch_updated_at: bool = True,
+    allow_id_update: bool = False,
+    collections: MonomerCollections | None = None,
+) -> dict[str, Any]:
+    """Update monomers in the user scope only.
+
+    This wraps pypeptdb's `update_monomers` while forcing the user collection and
+    ensuring legacy shared collection updates are scoped to the owner.
+    """
+    if not owner_id:
+        raise ValueError("owner_id is required")
+    if targets in (None, ""):
+        raise ValueError("targets is required")
+
+    db = get_db(name=db_name)
+    collections = collections or MonomerCollections()
+
+    user_collection = _resolve_user_collection(collections.user, owner_id)
+    legacy_shared_user_collection = user_collection == "user_monomers"
+
+    extra_filter = {"owner_id": owner_id} if legacy_shared_user_collection else None
+
+    return update_monomers(
+        db,
+        targets,
+        collection=user_collection,
+        id_field=id_field,
+        set_fields=set_fields,
+        unset_fields=unset_fields,
+        rename_fields=rename_fields,
+        inc_fields=inc_fields,
+        push_fields=push_fields,
+        pull_fields=pull_fields,
+        add_to_set_fields=add_to_set_fields,
+        raw_update=raw_update,
+        upsert=bool(upsert),
+        ordered=bool(ordered),
+        touch_updated_at=bool(touch_updated_at),
+        allow_id_update=bool(allow_id_update),
+        extra_filter=extra_filter,
+    )
 
 
 def get_monomers_with_image(

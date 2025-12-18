@@ -722,3 +722,324 @@ def delete_monomers_route():
             "message": str(e),
             "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 500},
         }), 500
+
+
+@bp.route('/monomers/personal', methods=['GET'])
+def list_personal_monomers_route():
+    """List monomers from the user scope only.
+
+    Same query style as GET /monomers, but requires owner_id/user_id and does NOT
+    include public monomers.
+
+    Examples:
+      /api/db/monomers/personal?owner_id=user_1
+      /api/db/monomers/personal?owner_id=user_1&filter=m_type:protein&limit=50
+    """
+    try:
+        filters, projection, limit, offset, sort_by, sort_order, _ = extract_query_parameters(request.args)
+
+        owner_id = request.args.get("owner_id") or request.args.get("user_id")
+        if not owner_id:
+            return jsonify({
+                "status": "error",
+                "message": "owner_id (or user_id) is required",
+                "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+            }), 400
+        if owner_id == "rpbs_staff":
+            return jsonify({
+                "status": "error",
+                "message": "owner_id='rpbs_staff' is public-only and has no personal monomers",
+                "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+            }), 400
+
+        db_name = request.args.get("db_name")
+
+        monomers = monomers_service.list_personal_monomers(
+            filters,
+            projection,
+            sort_by,
+            sort_order,
+            limit,
+            offset,
+            owner_id=owner_id,
+            db_name=db_name,
+        )
+
+        return jsonify({
+            "status": "success",
+            "data": monomers,
+            "meta": {
+                "count": len(monomers),
+                "limit": limit,
+                "offset": offset,
+                "timestamp": datetime.datetime.utcnow().isoformat() + "Z",
+            },
+        }), 200
+    except ValueError as e:
+        return jsonify({
+            "status": "error",
+            "message": str(e),
+            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+        }), 400
+    except PyMongoError as e:
+        return jsonify({
+            "status": "error",
+            "message": f"Database error: {str(e)}",
+            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 500},
+        }), 500
+    except Exception as e:
+        return jsonify({
+            "status": "error",
+            "message": f"Unexpected error: {str(e)}",
+            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 500},
+        }), 500
+
+
+@bp.route('/monomers/personal', methods=['POST'])
+def create_personal_monomers_route():
+    """Create one or multiple personal monomers (user scope only).
+
+    Expects SDF content (raw body, JSON, form, or multipart file) and requires owner_id.
+
+    HTTPIE:
+      http POST :5000/api/db/monomers/personal db_name==test_db owner_id==user_1 < ./monomers.sdf
+      http --form POST :5000/api/db/monomers/personal db_name==test_db owner_id==user_1 sdf_content@./monomers.sdf
+    """
+    try:
+        payload = request.get_json(silent=True) if request.is_json else None
+        payload = payload if isinstance(payload, dict) else {}
+
+        args = request.args
+        form = request.form if request.form else {}
+
+        # multipart file support
+        sdf_from_file = None
+        if request.files:
+            file_obj = (
+                request.files.get("sdf_content")
+                or request.files.get("file")
+                or request.files.get("sdf")
+                or next(iter(request.files.values()), None)
+            )
+            if file_obj is not None:
+                raw = file_obj.read()
+                sdf_from_file = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else str(raw)
+
+        sdf_data = (
+            payload.get("sdf_content")
+            or payload.get("sdf")
+            or payload.get("sdf_data")
+            or (form.get("sdf_content") if form else None)
+            or sdf_from_file
+            or request.get_data(as_text=True)
+            or ""
+        )
+        if not isinstance(sdf_data, str) or not sdf_data.strip():
+            return jsonify({
+                "status": "error",
+                "message": "SDF payload is required",
+                "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+            }), 400
+
+        db_name = payload.get("db_name") or args.get("db_name") or form.get("db_name") or "test_db"
+        owner_id = payload.get("owner_id") or args.get("owner_id") or form.get("owner_id")
+        if not owner_id:
+            return jsonify({
+                "status": "error",
+                "message": "owner_id is required",
+                "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+            }), 400
+        if owner_id == "rpbs_staff":
+            return jsonify({
+                "status": "error",
+                "message": "owner_id='rpbs_staff' is public-only; use /monomers/add for public monomers",
+                "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+            }), 400
+
+        backfill_canonic = _coerce_bool(payload.get("backfill_canonic"), default=None)
+        if backfill_canonic is None:
+            backfill_canonic = _coerce_bool(args.get("backfill_canonic"), default=None)
+        if backfill_canonic is None:
+            backfill_canonic = _coerce_bool(form.get("backfill_canonic"), default=True)
+
+        affected = monomers_service.add_monomers_from_sdf(
+            db_name=db_name,
+            sdf_content=sdf_data,
+            scope="user",
+            owner_id=owner_id,
+            write_mode="upsert",
+            backfill_canonic=bool(backfill_canonic),
+        )
+
+        return jsonify({
+            "status": "success",
+            "message": "Personal monomer(s) successfully created.",
+            "data": {"affected": affected},
+            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z"},
+        }), 201
+
+    except ValueError as e:
+        return jsonify({
+            "status": "error",
+            "message": str(e),
+            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+        }), 400
+    except Exception as e:
+        return jsonify({
+            "status": "error",
+            "message": f"Error during ingestion: {str(e)}",
+            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 500},
+        }), 500
+
+
+@bp.route('/monomers/personal', methods=['PATCH'])
+def update_personal_monomers_route():
+    """Update personal monomers (user scope only).
+
+    Expects JSON body with:
+      - owner_id (required)
+      - db_name (optional; default test_db)
+      - targets (required): str | list[str] | dict[id -> updateSpec]
+      - update fields: set_fields/unset_fields/... or raw_update
+
+    Default id_field is 'symbol'. For legacy shared user_monomers collection the
+    update is scoped by owner_id.
+    """
+    try:
+        payload = request.get_json(silent=True) or {}
+
+        owner_id = payload.get("owner_id") or request.args.get("owner_id")
+        if not owner_id:
+            return jsonify({
+                "status": "error",
+                "message": "owner_id is required",
+                "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+            }), 400
+        if owner_id == "rpbs_staff":
+            return jsonify({
+                "status": "error",
+                "message": "owner_id='rpbs_staff' is public-only and has no personal monomers",
+                "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+            }), 400
+
+        if "targets" not in payload or payload.get("targets") in (None, ""):
+            return jsonify({
+                "status": "error",
+                "message": "Missing required field: targets",
+                "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+            }), 400
+
+        db_name = payload.get("db_name") or request.args.get("db_name") or "test_db"
+
+        res = monomers_service.update_personal_monomers(
+            db_name=db_name,
+            owner_id=owner_id,
+            targets=payload.get("targets"),
+            id_field=payload.get("id_field") or "symbol",
+            set_fields=payload.get("set_fields"),
+            unset_fields=payload.get("unset_fields"),
+            rename_fields=payload.get("rename_fields"),
+            inc_fields=payload.get("inc_fields"),
+            push_fields=payload.get("push_fields"),
+            pull_fields=payload.get("pull_fields"),
+            add_to_set_fields=payload.get("add_to_set_fields"),
+            raw_update=payload.get("raw_update"),
+            upsert=bool(payload.get("upsert", False)),
+            ordered=bool(payload.get("ordered", False)),
+            touch_updated_at=bool(payload.get("touch_updated_at", True)),
+            allow_id_update=bool(payload.get("allow_id_update", False)),
+        )
+
+        return jsonify({
+            "status": "success",
+            "data": res,
+            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z"},
+        }), 200
+
+    except ValueError as e:
+        return jsonify({
+            "status": "error",
+            "message": str(e),
+            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+        }), 400
+    except PyMongoError as e:
+        return jsonify({
+            "status": "error",
+            "message": f"Database error: {str(e)}",
+            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 500},
+        }), 500
+    except Exception as e:
+        return jsonify({
+            "status": "error",
+            "message": f"Unexpected error: {str(e)}",
+            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 500},
+        }), 500
+
+
+@bp.route('/monomers/personal', methods=['DELETE'])
+def delete_personal_monomers_route():
+    """Delete personal monomers (user scope only).
+
+    Requires owner_id and symbols.
+
+    HTTPIE:
+      http DELETE :5000/api/db/monomers/personal db_name==test_db owner_id==user_1 symbols==A,B
+      http DELETE :5000/api/db/monomers/personal db_name==test_db owner_id==user_1 symbols:='["A","B"]'
+    """
+    try:
+        payload = request.get_json(silent=True) if request.is_json else None
+        payload = payload if isinstance(payload, dict) else {}
+        args = request.args
+        form = request.form if request.form else {}
+
+        db_name = payload.get("db_name") or args.get("db_name") or form.get("db_name") or "test_db"
+        owner_id = payload.get("owner_id") or args.get("owner_id") or form.get("owner_id")
+        if not owner_id:
+            raise ValueError("owner_id is required")
+        if owner_id == "rpbs_staff":
+            raise ValueError("owner_id='rpbs_staff' is public-only")
+
+        symbols = payload.get("symbols")
+        if symbols in (None, ""):
+            symbols = form.get("symbols")
+        if symbols in (None, ""):
+            symbols = args.getlist("symbols")
+            if not symbols:
+                symbols = args.get("symbols")
+
+        if isinstance(symbols, str):
+            symbols_list = [s.strip() for s in symbols.split(",") if s.strip()]
+        elif isinstance(symbols, (list, tuple)):
+            symbols_list = [str(s).strip() for s in symbols if str(s).strip()]
+        else:
+            symbols_list = []
+
+        if not symbols_list:
+            raise ValueError("symbols is required")
+
+        result = monomers_service.delete_monomers_api(
+            db_name=db_name,
+            symbols=symbols_list,
+            scope="user",
+            owner_id=owner_id,
+        )
+
+        return jsonify({
+            "status": "success",
+            "message": "Personal monomer(s) deleted.",
+            "data": result,
+            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z"},
+        }), 200
+
+    except ValueError as e:
+        return jsonify({
+            "status": "error",
+            "message": str(e),
+            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+        }), 400
+    except Exception as e:
+        return jsonify({
+            "status": "error",
+            "message": str(e),
+            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 500},
+        }), 500
