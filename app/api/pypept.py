@@ -228,7 +228,7 @@ def generate_peptide_2d_depiction():
             return jsonify({"error": "No sequence provided"}), 400
 
         # Compute 2d depiction
-        svg, molecule, smiles, helm = pypept_service.generate_2d_depiction(
+        svg, molecule, smiles, helm, _sdf2 = pypept_service.generate_2d_depiction(
             sequence=sequence,
             mode=mode,
             svg_structure=svg_structure,
@@ -241,8 +241,6 @@ def generate_peptide_2d_depiction():
             owner_id=owner_id,
         )
 
-        # print(svg)
-
         # Build response
         response = {
             "status": "success",
@@ -251,6 +249,7 @@ def generate_peptide_2d_depiction():
                 "monomers": molecule.monomers,
                 "smiles": smiles,
                 "helm": helm,
+                "sdf": _sdf2,
             },
             "meta": {"timestamp": datetime.now().isoformat() + "Z"},
         }

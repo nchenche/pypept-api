@@ -63,6 +63,9 @@ def list_owner_ids_route():
       - limit: int (default: 100)
       - offset: int (default: 0)
       - newest_first: bool-ish (default: true)
+
+    HTTPIE example:
+      http GET :5000/api/db/owners db_name==pepedit
     """
     try:
         payload = request.get_json(silent=True) or {}

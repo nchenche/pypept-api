@@ -157,6 +157,58 @@ def setup_molecular_properties(mol: Mol, biln: str) -> Mol:
     return mol
 
 
+def setup_molecular_properties_2d(
+    mol: Mol,
+    biln: str,
+    *,
+    db_name: str = "pepedit",
+    owner_id: str | None = None,
+) -> tuple[Mol, str]:
+    """
+    Set lightweight (non-3D) properties on `mol` and generate a 2D SDF payload.
+
+    - Does NOT set PDB/XYZ (3D-related props).
+    - Ensures 2D coordinates exist before writing SDF.
+
+    Returns: (mol, sdf2_content)
+    """
+    mol.SetProp("BILN", biln)
+    mol.SetProp("HELM", format_to(sequence=biln, format_dest="helm", db_name=db_name, owner_id=owner_id)[0] or "")
+    mol.SetProp("SMILES", Chem.MolToSmiles(mol, canonical=True, isomericSmiles=True))
+
+    # InChI can fail depending on RDKit build/features; keep it best-effort.
+    try:
+        inchi = Chem.MolToInchi(mol)
+        mol.SetProp("InChI", inchi)
+        mol.SetProp("InChIKey", Chem.InchiToInchiKey(inchi))
+    except Exception:
+        pass
+
+    # Ensure we have 2D coords for depiction/SDF2
+    try:
+        rdDepictor.SetPreferCoordGen(True)
+    except Exception:
+        pass
+    try:
+        rdDepictor.Compute2DCoords(mol, clearConfs=True)
+        try:
+            rdDepictor.NormalizeDepiction(mol)
+        except Exception:
+            pass
+    except Exception:
+        # If coords generation fails, we still write an SDF (may be less useful visually)
+        pass
+
+    sio = StringIO()
+    writer = Chem.SDWriter(sio)
+    writer.write(mol)
+    writer.close()
+    sdf2_content = sio.getvalue()
+
+    mol.SetProp("SDF2", sdf2_content)
+    return mol, sdf2_content
+
+
 def get_pdb(biln_sequence: str, *, db_name: str = "pepedit", owner_id: str | None = None):
     # Instantiate Sequence object and correct atom names
     seq = _make_sequence(biln_sequence, db_name=db_name, owner_id=owner_id)
@@ -241,6 +293,8 @@ def generate_2d_depiction(
     logger.info("Generating 2D depiction for sequence")
 
     try:
+        biln = sequence  # keep the original BILN string before we overwrite `sequence`
+
         # Generate HELM format
         helm = Converter(biln=sequence).get_helm()
 
@@ -279,7 +333,16 @@ def generate_2d_depiction(
             logger.info("Protonation step completed from generate_2d_depiction")
             logger.info(f"Protonated SMILES: {smiles}")
 
-        # Draw molecule in svg format using rdkit rdMolDraw2D
+        # Generate a 2D SDF payload (stored on the RDKit mol as "SDF2")
+        _mol_for_sdf2 = protonated_romol if is_protonated else romol
+        _mol_for_sdf2, _sdf2 = setup_molecular_properties_2d(
+            _mol_for_sdf2,
+            biln=biln,
+            db_name=db_name,
+            owner_id=owner_id,
+        )
+
+        # Draw molecule in svg format using rdkit.rdMolDraw2D
         drawer = rdMolDraw2D.MolDraw2DSVG(width, height)
         drawer_options = drawer.drawOptions()
         drawer_options.addAtomIndices = is_atom_indices
@@ -329,7 +392,7 @@ def generate_2d_depiction(
                     continue
                 monomer["bond_idx"].append(idx)
 
-        return svg, molecule, smiles, helm
+        return svg, molecule, smiles, helm, _sdf2
     except PyMongoError as ce:
         logger.error(f"ConnectionError: {ce}")
         raise ce
