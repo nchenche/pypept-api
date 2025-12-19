@@ -124,32 +124,60 @@ def update_monomers(
     ordered: bool = False,
     touch_updated_at: bool = True,
     allow_id_update: bool = False,
+    scope_filter: Optional[Mapping[str, Any]] = None,
     extra_filter: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
+    if scope_filter is not None and extra_filter is not None:
+        raise TypeError("Provide only one of scope_filter or extra_filter")
+    if scope_filter is None:
+        scope_filter = extra_filter
+
     # If no owner scoping (etc.) is needed, use pypeptdb directly.
-    if extra_filter is None:
-        return pypept_crud.update_monomers(
-            db,
-            targets,
-            collection=collection,
-            id_field=id_field,
-            set_fields=set_fields,
-            unset_fields=unset_fields,
-            rename_fields=rename_fields,
-            inc_fields=inc_fields,
-            push_fields=push_fields,
-            pull_fields=pull_fields,
-            add_to_set_fields=add_to_set_fields,
-            raw_update=raw_update,
-            upsert=upsert,
-            ordered=ordered,
-            touch_updated_at=touch_updated_at,
-            allow_id_update=allow_id_update,
-        )
+    if scope_filter is None:
+        try:
+            return pypept_crud.update_monomers(
+                db,
+                targets,
+                collection=collection,
+                id_field=id_field,
+                scope_filter=None,
+                set_fields=set_fields,
+                unset_fields=unset_fields,
+                rename_fields=rename_fields,
+                inc_fields=inc_fields,
+                push_fields=push_fields,
+                pull_fields=pull_fields,
+                add_to_set_fields=add_to_set_fields,
+                raw_update=raw_update,
+                upsert=upsert,
+                ordered=ordered,
+                touch_updated_at=touch_updated_at,
+                allow_id_update=allow_id_update,
+            )
+        except TypeError:
+            # Older pypeptdb versions don't accept scope_filter.
+            return pypept_crud.update_monomers(
+                db,
+                targets,
+                collection=collection,
+                id_field=id_field,
+                set_fields=set_fields,
+                unset_fields=unset_fields,
+                rename_fields=rename_fields,
+                inc_fields=inc_fields,
+                push_fields=push_fields,
+                pull_fields=pull_fields,
+                add_to_set_fields=add_to_set_fields,
+                raw_update=raw_update,
+                upsert=upsert,
+                ordered=ordered,
+                touch_updated_at=touch_updated_at,
+                allow_id_update=allow_id_update,
+            )
 
     # Otherwise, implement a thin query-scoping wrapper.
-    if not isinstance(extra_filter, Mapping):
-        raise TypeError("extra_filter must be a mapping")
+    if not isinstance(scope_filter, Mapping):
+        raise TypeError("scope_filter must be a mapping")
 
     coll = db[collection]
 
@@ -171,7 +199,7 @@ def update_monomers(
                 raise TypeError("Per-document update spec must be a mapping")
             update_doc = _build_update_doc(raw_update=spec, touch_updated_at=touch_updated_at)
             _guard_no_id_mutation(update_doc)
-            q: dict[str, Any] = {id_field: doc_id, **dict(extra_filter)}
+            q: dict[str, Any] = {id_field: doc_id, **dict(scope_filter)}
             ops.append(UpdateOne(q, update_doc, upsert=upsert))
 
         if not ops:
@@ -194,13 +222,13 @@ def update_monomers(
     _guard_no_id_mutation(update_doc)
 
     if isinstance(targets, str):
-        q: dict[str, Any] = {id_field: targets, **dict(extra_filter)}
+        q: dict[str, Any] = {id_field: targets, **dict(scope_filter)}
         res = coll.update_one(q, update_doc, upsert=upsert)
         return {"matched": int(res.matched_count), "modified": int(res.modified_count), "upserted": 1 if res.upserted_id is not None else 0}
 
     if isinstance(targets, Iterable):
         ids = list(targets)
-        q: dict[str, Any] = {id_field: {"$in": ids}, **dict(extra_filter)}
+        q: dict[str, Any] = {id_field: {"$in": ids}, **dict(scope_filter)}
         res = coll.update_many(q, update_doc, upsert=upsert)
         return {"matched": int(res.matched_count), "modified": int(res.modified_count), "upserted": 0}
 

@@ -345,39 +345,6 @@ def get_monomers_with_image():
         }), 500
     
 
-# @bp.route('/monomers/add', methods=['POST'])
-# def add_monomers():
-#     try:
-#         sdf_data = request.get_data(as_text=True) or ''
-#         if not sdf_data.strip():
-#             return jsonify({
-#                 "status": "error",
-#                 "message": "SDF payload is required",
-#                 "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
-#             }), 400
-#         affected = ingest_sdf_to_collection(sdf_content=sdf_data, collection="public_monomers")
-#         return jsonify({
-#             "status": "success",
-#             "message": "Monomer(s) successfully added to the database.",
-#             "data": {"affected": affected},
-#             "meta": {
-#                 "timestamp": datetime.datetime.now().isoformat() + "Z"
-#             }
-#         }), 200
-#     except Exception as e:
-#         return jsonify({
-#             "status": "error",
-#             "message": f"Error during ingestion: {str(e)}",
-#             "meta": {
-#                 "timestamp": datetime.datetime.now().isoformat() + "Z",
-#                 "error_code": 500
-#             }
-#         }), 500
-
-
-
-
-
 @bp.route("/monomers/add", methods=["POST"])
 def add_monomers_route():
     """ Add monomers from SDF payload to the database.
@@ -582,27 +549,241 @@ def patch_monomers():
                 "message": "Missing required field: targets",
                 "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
             }), 400
-        db = get_db()
+        db_name = payload.get("db_name") or request.args.get("db_name")
+        db = get_db(name=db_name) if db_name else get_db()
 
-        res = update_monomers(
-            db,
-            payload.get("targets"),
-            collection=payload.get("collection", "public_monomers"),
-            id_field=payload.get("id_field", "_id"),
-            set_fields=payload.get("set_fields"),
-            unset_fields=payload.get("unset_fields"),
-            rename_fields=payload.get("rename_fields"),
-            inc_fields=payload.get("inc_fields"),
-            push_fields=payload.get("push_fields"),
-            pull_fields=payload.get("pull_fields"),
-            add_to_set_fields=payload.get("add_to_set_fields"),
-            raw_update=payload.get("raw_update"),
-            upsert=bool(payload.get("upsert", False)),
-            ordered=bool(payload.get("ordered", False)),
-            touch_updated_at=bool(payload.get("touch_updated_at", True)),
-            allow_id_update=bool(payload.get("allow_id_update", False)),
-            extra_filter=payload.get("extra_filter"),
+        collection = payload.get("collection", "public_monomers")
+        id_field = payload.get("id_field", "_id")
+        set_fields = payload.get("set_fields") if isinstance(payload.get("set_fields"), dict) else None
+        unset_fields = payload.get("unset_fields")
+
+        # For pypeptdb >= current, the preferred update semantics are:
+        # update == recreate from stored SDF (SD-tag edits + re-ingest).
+        # We enable this for public_monomers and per-user collections (user_<owner_id>),
+        # but keep legacy shared user_monomers on the older patch+sync path.
+        collection_str = str(collection)
+        is_monomers_collection = (
+            collection_str == "public_monomers" or collection_str == "user_monomers" or collection_str.startswith("user_")
         )
+        sdf_driven_allowed = (
+            collection_str == "public_monomers" or (collection_str.startswith("user_") and collection_str != "user_monomers")
+        )
+        extra_filter = payload.get("extra_filter")
+
+        if is_monomers_collection and sdf_driven_allowed:
+            # Normalize tag updates.
+            targets = payload.get("targets")
+            per_target: dict[str, dict] = {}
+
+            if isinstance(targets, dict):
+                for k, v in targets.items():
+                    if not isinstance(v, dict):
+                        return jsonify({
+                            "status": "error",
+                            "message": "When targets is a dict, each value must be an object.",
+                            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
+                        }), 400
+                    if "set_fields" in v or "unset_fields" in v:
+                        tag_updates = {}
+                        if isinstance(v.get("set_fields"), dict):
+                            tag_updates.update(v["set_fields"])
+                        if isinstance(v.get("unset_fields"), (list, tuple)):
+                            for tag in v["unset_fields"]:
+                                tag_updates[str(tag)] = None
+                        per_target[str(k)] = tag_updates
+                    else:
+                        per_target[str(k)] = dict(v)
+            else:
+                tag_updates: dict[str, object] = {}
+                if isinstance(set_fields, dict):
+                    tag_updates.update(set_fields)
+                if isinstance(unset_fields, (list, tuple)):
+                    for tag in unset_fields:
+                        tag_updates[str(tag)] = None
+                if not tag_updates:
+                    return jsonify({
+                        "status": "error",
+                        "message": "No tag updates provided (use set_fields/unset_fields, or dict targets).",
+                        "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
+                    }), 400
+                if isinstance(targets, str):
+                    per_target = {targets: tag_updates}
+                elif isinstance(targets, (list, tuple)):
+                    per_target = {str(t): dict(tag_updates) for t in targets}
+                else:
+                    return jsonify({
+                        "status": "error",
+                        "message": "targets must be a string, list, or dict.",
+                        "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
+                    }), 400
+
+            # Run SDF-driven update/recreate.
+            from pypeptdb.database.ingestion import crud as pypept_ingest_crud
+
+            scope_filter = extra_filter if isinstance(extra_filter, dict) else None
+            results: list[dict] = []
+            updated = 0
+            renamed = 0
+
+            for source_id, tag_updates in per_target.items():
+                desired_symbol = None
+                if isinstance(tag_updates, dict):
+                    tag_updates = monomers_service.normalize_monomer_tag_updates(tag_updates)
+                    desired_symbol = tag_updates.get("symbol") or tag_updates.get("m_abbr") or tag_updates.get("_id")
+                    # `_id` is not an SD tag; treat it as alias for symbol.
+                    if "_id" in tag_updates:
+                        tag_updates = dict(tag_updates)
+                        tag_updates.pop("_id", None)
+
+                if desired_symbol is not None and str(desired_symbol) != str(source_id):
+                    if id_field not in {"_id", "symbol"}:
+                        return jsonify({
+                            "status": "error",
+                            "message": "Renaming requires id_field to be '_id' or 'symbol' for SDF-driven updates.",
+                            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
+                        }), 400
+                    res = pypept_ingest_crud.rename_monomer_symbol(
+                        db,
+                        source_symbol=str(source_id),
+                        new_symbol=str(desired_symbol),
+                        collection=collection_str,
+                        scope_filter=scope_filter,
+                        delete_source=True,
+                        allow_target_overwrite=False,
+                        backfill_canonic=True,
+                    )
+                    renamed += 1
+                    results.append(res)
+                else:
+                    res = pypept_ingest_crud.recreate_monomer_from_sdf(
+                        db,
+                        source_id=str(source_id),
+                        tag_updates=tag_updates,
+                        collection=collection_str,
+                        id_field=id_field,
+                        scope_filter=scope_filter,
+                        delete_source=False,
+                        allow_target_overwrite=False,
+                        backfill_canonic=True,
+                    )
+                    updated += 1
+                    results.append(res)
+
+            return jsonify({
+                "status": "success",
+                "data": {"updated": updated, "renamed": renamed, "results": results},
+                "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z"},
+            }), 200
+
+        # If updating identity fields, `_id` is immutable; use insert+delete rename.
+        rename_requested = False
+        desired_symbol = None
+        if is_monomers_collection and isinstance(set_fields, dict):
+            candidates = [set_fields.get("symbol"), set_fields.get("m_abbr"), set_fields.get("_id")]
+            candidates = [c for c in candidates if c not in (None, "")]
+            if candidates:
+                desired_symbol = str(candidates[0])
+                if any(str(c) != desired_symbol for c in candidates):
+                    return jsonify({
+                        "status": "error",
+                        "message": "If updating symbol/m_abbr/_id, they must all match.",
+                        "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
+                    }), 400
+                set_fields = dict(set_fields)
+                set_fields["symbol"] = desired_symbol
+                set_fields["m_abbr"] = desired_symbol
+                # Never attempt to update _id via update operators.
+                set_fields.pop("_id", None)
+                rename_requested = True
+
+        targets = payload.get("targets")
+        if rename_requested:
+            # Only allow rename for exactly one target to avoid collisions.
+            if not isinstance(targets, str):
+                return jsonify({
+                    "status": "error",
+                    "message": "Renaming requires targets to be a single string",
+                    "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
+                }), 400
+
+            res = monomers_service.rename_monomer_document(
+                db,
+                collection=collection,
+                id_field=id_field,
+                target=str(targets),
+                desired_symbol=str(desired_symbol),
+                scope_filter=extra_filter if isinstance(extra_filter, dict) else None,
+                set_fields=set_fields,
+                unset_fields=unset_fields,
+                raw_update=payload.get("raw_update"),
+                touch_updated_at=bool(payload.get("touch_updated_at", True)),
+            )
+        else:
+            # Never attempt to update _id via update operators.
+            if isinstance(set_fields, dict) and "_id" in set_fields:
+                set_fields = dict(set_fields)
+                set_fields.pop("_id", None)
+
+            raw_update = payload.get("raw_update")
+            if isinstance(raw_update, dict) and isinstance(raw_update.get("$set"), dict) and "_id" in raw_update["$set"]:
+                raw_update = dict(raw_update)
+                raw_set = dict(raw_update.get("$set") or {})
+                raw_set.pop("_id", None)
+                raw_update["$set"] = raw_set
+
+            res = update_monomers(
+                db,
+                targets,
+                collection=collection,
+                id_field=id_field,
+                scope_filter=extra_filter,
+                set_fields=set_fields,
+                unset_fields=unset_fields,
+                rename_fields=payload.get("rename_fields"),
+                inc_fields=payload.get("inc_fields"),
+                push_fields=payload.get("push_fields"),
+                pull_fields=payload.get("pull_fields"),
+                add_to_set_fields=payload.get("add_to_set_fields"),
+                raw_update=raw_update,
+                upsert=bool(payload.get("upsert", False)),
+                ordered=bool(payload.get("ordered", False)),
+                touch_updated_at=bool(payload.get("touch_updated_at", True)),
+                allow_id_update=False,
+            )
+
+        # Fix SDF tags to reflect updated fields (only if tags exist in stored SDF)
+        if is_monomers_collection:
+            keys: set[str] = set()
+            if isinstance(set_fields, dict):
+                keys.update(set_fields.keys())
+            if isinstance(unset_fields, (list, tuple)):
+                keys.update([str(x) for x in unset_fields])
+            keys.update({"symbol", "m_abbr", "_id"})
+
+            if isinstance(targets, str):
+                target_ids = [targets]
+            elif isinstance(targets, (list, tuple)):
+                target_ids = [str(x) for x in targets]
+            elif isinstance(targets, dict):
+                target_ids = [str(x) for x in targets.keys()]
+            else:
+                target_ids = []
+
+            # If we renamed, sync using the new symbol (single-doc only).
+            if rename_requested and desired_symbol:
+                target_ids = [str(desired_symbol)]
+
+            if target_ids:
+                match_query = {id_field: {"$in": target_ids}}
+                if isinstance(extra_filter, dict) and extra_filter:
+                    match_query = {"$and": [match_query, extra_filter]}
+                monomers_service.sync_sdf_tags_in_collection(
+                    db,
+                    collection=collection,
+                    match_query=match_query,
+                    keys=keys,
+                )
+
         return jsonify({
             "status": "success",
             "data": res,
@@ -707,20 +888,20 @@ def delete_monomers_route():
             "status": "success",
             "message": "Monomer(s) deleted.",
             "data": result,
-            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z"},
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z"},
         }), 200
 
     except ValueError as e:
         return jsonify({
             "status": "error",
             "message": str(e),
-            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
         }), 400
     except Exception as e:
         return jsonify({
             "status": "error",
             "message": str(e),
-            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 500},
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 500},
         }), 500
 
 
@@ -734,6 +915,10 @@ def list_personal_monomers_route():
     Examples:
       /api/db/monomers/personal?owner_id=user_1
       /api/db/monomers/personal?owner_id=user_1&filter=m_type:protein&limit=50
+
+    HTTPIE examples:
+        # include image_binary fields
+        http GET :5000/api/db/monomers/personal owner_id==user_1 ifields==m_name,symbol,image_binary limit==5
     """
     try:
         filters, projection, limit, offset, sort_by, sort_order, _ = extract_query_parameters(request.args)
@@ -743,16 +928,16 @@ def list_personal_monomers_route():
             return jsonify({
                 "status": "error",
                 "message": "owner_id (or user_id) is required",
-                "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+                "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
             }), 400
         if owner_id == "rpbs_staff":
             return jsonify({
                 "status": "error",
                 "message": "owner_id='rpbs_staff' is public-only and has no personal monomers",
-                "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+                "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
             }), 400
 
-        db_name = request.args.get("db_name")
+        db_name = request.args.get("db_name", type=str) or "pepedit"
 
         monomers = monomers_service.list_personal_monomers(
             filters,
@@ -772,26 +957,26 @@ def list_personal_monomers_route():
                 "count": len(monomers),
                 "limit": limit,
                 "offset": offset,
-                "timestamp": datetime.datetime.utcnow().isoformat() + "Z",
+                "timestamp": datetime.datetime.now().isoformat() + "Z",
             },
         }), 200
     except ValueError as e:
         return jsonify({
             "status": "error",
             "message": str(e),
-            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
         }), 400
     except PyMongoError as e:
         return jsonify({
             "status": "error",
             "message": f"Database error: {str(e)}",
-            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 500},
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 500},
         }), 500
     except Exception as e:
         return jsonify({
             "status": "error",
             "message": f"Unexpected error: {str(e)}",
-            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 500},
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 500},
         }), 500
 
 
@@ -838,7 +1023,7 @@ def create_personal_monomers_route():
             return jsonify({
                 "status": "error",
                 "message": "SDF payload is required",
-                "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+                "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
             }), 400
 
         db_name = payload.get("db_name") or args.get("db_name") or form.get("db_name") or "test_db"
@@ -847,13 +1032,13 @@ def create_personal_monomers_route():
             return jsonify({
                 "status": "error",
                 "message": "owner_id is required",
-                "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+                "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
             }), 400
         if owner_id == "rpbs_staff":
             return jsonify({
                 "status": "error",
                 "message": "owner_id='rpbs_staff' is public-only; use /monomers/add for public monomers",
-                "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+                "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
             }), 400
 
         backfill_canonic = _coerce_bool(payload.get("backfill_canonic"), default=None)
@@ -875,20 +1060,20 @@ def create_personal_monomers_route():
             "status": "success",
             "message": "Personal monomer(s) successfully created.",
             "data": {"affected": affected},
-            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z"},
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z"},
         }), 201
 
     except ValueError as e:
         return jsonify({
             "status": "error",
             "message": str(e),
-            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
         }), 400
     except Exception as e:
         return jsonify({
             "status": "error",
             "message": f"Error during ingestion: {str(e)}",
-            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 500},
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 500},
         }), 500
 
 
@@ -896,14 +1081,20 @@ def create_personal_monomers_route():
 def update_personal_monomers_route():
     """Update personal monomers (user scope only).
 
-    Expects JSON body with:
-      - owner_id (required)
-      - db_name (optional; default test_db)
-      - targets (required): str | list[str] | dict[id -> updateSpec]
-      - update fields: set_fields/unset_fields/... or raw_update
+        Expects JSON body with:
+            - owner_id (required)
+            - db_name (optional; default test_db)
+            - targets (required): str | list[str] | dict[id -> tag_updates]
+            - SD-tag edits via:
+                    - set_fields (dict[tag -> value]) and/or unset_fields (list[tag])
+                    - OR per-target tag_updates in targets (dict[id -> dict[tag -> value]])
 
     Default id_field is 'symbol'. For legacy shared user_monomers collection the
     update is scoped by owner_id.
+
+        HTTPIE examples:
+          http PATCH :5000/api/db/monomers/personal db_name==test_db owner_id==user_1 targets:='["A", "B"]' set_fields:='{"m_name": "New Name"}'
+          http PATCH :5000/api/db/monomers/personal db_name==test_db owner_id==user_1 targets:='{"A": {"set_fields": {"m_name": "Name A"}}, "B": {"unset_fields": ["m_description"]}}'
     """
     try:
         payload = request.get_json(silent=True) or {}
@@ -913,30 +1104,72 @@ def update_personal_monomers_route():
             return jsonify({
                 "status": "error",
                 "message": "owner_id is required",
-                "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+                "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
             }), 400
         if owner_id == "rpbs_staff":
             return jsonify({
                 "status": "error",
                 "message": "owner_id='rpbs_staff' is public-only and has no personal monomers",
-                "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+                "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
             }), 400
 
         if "targets" not in payload or payload.get("targets") in (None, ""):
             return jsonify({
                 "status": "error",
                 "message": "Missing required field: targets",
-                "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+                "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
             }), 400
 
         db_name = payload.get("db_name") or request.args.get("db_name") or "test_db"
 
+        set_fields = payload.get("set_fields") if isinstance(payload.get("set_fields"), dict) else None
+        if set_fields:
+            candidates = [set_fields.get("symbol"), set_fields.get("m_abbr"), set_fields.get("_id")]
+            candidates = [c for c in candidates if c not in (None, "")]
+            if candidates:
+                desired = str(candidates[0])
+                if any(str(c) != desired for c in candidates):
+                    return jsonify({
+                        "status": "error",
+                        "message": "If updating symbol/m_abbr/_id, they must all match.",
+                        "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
+                    }), 400
+                set_fields = dict(set_fields)
+                set_fields["symbol"] = desired
+                set_fields["m_abbr"] = desired
+                # `_id` is not an SD tag; treat it as alias for symbol.
+                set_fields.pop("_id", None)
+
+        # If targets is per-id mapping, accept either direct tag_updates dict or
+        # a legacy {set_fields, unset_fields} style object and normalize it.
+        targets = payload.get("targets")
+        if isinstance(targets, dict):
+            normalized: dict[str, dict] = {}
+            for k, v in targets.items():
+                if not isinstance(v, dict):
+                    return jsonify({
+                        "status": "error",
+                        "message": "When targets is a dict, each value must be an object.",
+                        "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
+                    }), 400
+                if "set_fields" in v or "unset_fields" in v:
+                    tag_updates = {}
+                    if isinstance(v.get("set_fields"), dict):
+                        tag_updates.update(v["set_fields"])
+                    if isinstance(v.get("unset_fields"), (list, tuple)):
+                        for tag in v["unset_fields"]:
+                            tag_updates[str(tag)] = None
+                    normalized[str(k)] = tag_updates
+                else:
+                    normalized[str(k)] = dict(v)
+            targets = normalized
+
         res = monomers_service.update_personal_monomers(
             db_name=db_name,
             owner_id=owner_id,
-            targets=payload.get("targets"),
+            targets=targets,
             id_field=payload.get("id_field") or "symbol",
-            set_fields=payload.get("set_fields"),
+            set_fields=set_fields,
             unset_fields=payload.get("unset_fields"),
             rename_fields=payload.get("rename_fields"),
             inc_fields=payload.get("inc_fields"),
@@ -947,32 +1180,32 @@ def update_personal_monomers_route():
             upsert=bool(payload.get("upsert", False)),
             ordered=bool(payload.get("ordered", False)),
             touch_updated_at=bool(payload.get("touch_updated_at", True)),
-            allow_id_update=bool(payload.get("allow_id_update", False)),
+            allow_id_update=False,
         )
 
         return jsonify({
             "status": "success",
             "data": res,
-            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z"},
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z"},
         }), 200
 
     except ValueError as e:
         return jsonify({
             "status": "error",
             "message": str(e),
-            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
         }), 400
     except PyMongoError as e:
         return jsonify({
             "status": "error",
             "message": f"Database error: {str(e)}",
-            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 500},
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 500},
         }), 500
     except Exception as e:
         return jsonify({
             "status": "error",
             "message": f"Unexpected error: {str(e)}",
-            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 500},
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 500},
         }), 500
 
 
@@ -1028,18 +1261,18 @@ def delete_personal_monomers_route():
             "status": "success",
             "message": "Personal monomer(s) deleted.",
             "data": result,
-            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z"},
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z"},
         }), 200
 
     except ValueError as e:
         return jsonify({
             "status": "error",
             "message": str(e),
-            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 400},
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
         }), 400
     except Exception as e:
         return jsonify({
             "status": "error",
             "message": str(e),
-            "meta": {"timestamp": datetime.datetime.utcnow().isoformat() + "Z", "error_code": 500},
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 500},
         }), 500

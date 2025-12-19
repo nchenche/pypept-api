@@ -1,19 +1,109 @@
 from __future__ import annotations
 import base64
+import ast
 from dataclasses import dataclass
+from datetime import datetime
 from io import BytesIO
+import re
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
-from pymongo.errors import PyMongoError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from pypeptdb.database.utils.db_connection import get_db
 from pypeptdb.database.ingestion.data_serializers import _normalize_sdf_text, split_sdf_records
 from pypeptdb.utils.data_pypept import load_sdf_data
 from pypeptdb.database.ingestion.data_cleaners import clean_dataframe
-from pypeptdb.database.ingestion.crud import add_monomers, update_monomers, delete_monomers
+from app.services.monomers_crud import add_monomers, update_monomers, delete_monomers
+from pypeptdb.database.ingestion import crud as pypept_ingest_crud
 
 
 MONOMERS_COLLECTION_NAME = "public_monomers"
+
+
+_LIST_LIKE_SD_TAGS: set[str] = {
+    "m_Rgroups",
+    "m_RgroupIdx",
+    "m_attachmentPointIdx",
+}
+
+
+def _normalize_list_like_sd_tag(tag: str, value: Any) -> Any:
+    """Normalize list-like monomer SD tag values to canonical CSV-ish single-line strings.
+
+    The monomer SDF parsing logic expects these tags to be stored as comma-separated
+    strings such as: H,OH,None,None.
+
+    If clients send arrays (JSON list) or a Python list string representation
+    like "['H', 'OH', None, None]", we normalize them back to the canonical form.
+    """
+    if tag not in _LIST_LIKE_SD_TAGS:
+        return value
+
+    if value is None:
+        return None
+
+    parsed = value
+
+    # If value is a string that looks like a Python list literal, parse it.
+    if isinstance(value, str):
+        s = value.strip()
+        if s.startswith("[") and s.endswith("]"):
+            try:
+                parsed = ast.literal_eval(s)
+            except Exception:
+                parsed = value
+        else:
+            # Allow CSV-ish strings as already-canonical inputs.
+            parsed = value
+
+    # Convert list/tuple inputs to canonical CSV-ish string.
+    if isinstance(parsed, (list, tuple)):
+        items = list(parsed)
+    elif isinstance(parsed, str):
+        # Treat as CSV-ish: split and strip.
+        items = [p.strip() for p in parsed.split(",")]
+    else:
+        # Fallback: don't mutate unknown types.
+        return value
+
+    normalized_tokens: list[str] = []
+    for item in items:
+        if item is None:
+            normalized_tokens.append("None")
+            continue
+
+        if isinstance(item, str):
+            token = item.strip()
+            # Clean up tokens originating from bad list-string forms.
+            token = token.strip("[]")
+            token = token.strip("\"")
+            token = token.strip("'")
+            token = token.strip()
+            if token.lower() in {"none", "null", ""}:
+                normalized_tokens.append("None")
+            else:
+                normalized_tokens.append(token)
+            continue
+
+        # Numeric / other types
+        if tag != "m_Rgroups":
+            try:
+                normalized_tokens.append(str(int(item)))
+            except Exception:
+                normalized_tokens.append(str(item))
+        else:
+            normalized_tokens.append(str(item))
+
+    return ",".join(normalized_tokens)
+
+
+def normalize_monomer_tag_updates(tag_updates: Mapping[str, Any]) -> dict[str, Any]:
+    """Normalize tag_updates before writing them into SDF SD tags."""
+    out: dict[str, Any] = dict(tag_updates or {})
+    for tag, value in list(out.items()):
+        if tag in _LIST_LIKE_SD_TAGS:
+            out[tag] = _normalize_list_like_sd_tag(tag, value)
+    return out
 
 
 def _get_db(db_name: str | None = None):
@@ -254,10 +344,12 @@ def list_personal_monomers(
     collections = collections or MonomerCollections()
 
     # By default, avoid returning non-JSON-serializable binary fields
-    projection = _normalize_projection(projection, default_exclude_image_binary=True)
+    projection = _normalize_projection(projection, default_exclude_image_binary=False)
 
     user_collection = _resolve_user_collection(collections.user, owner_id)
-    extra_filter = {"owner_id": owner_id}
+
+    # Only the legacy shared collection needs owner scoping.
+    extra_filter = {"owner_id": owner_id} if user_collection == "user_monomers" else None
     q = _merge_filters(filters, extra_filter)
 
     coll = db[user_collection]
@@ -360,6 +452,234 @@ def search_monomers(
         raise e
 
 
+def _format_sdf_tag_value(value: Any) -> str:
+    if value is None:
+        return "None"
+    if isinstance(value, (list, tuple)):
+        return ",".join(_format_sdf_tag_value(x) for x in value)
+    return str(value)
+
+
+def _sync_sdf_tags_text(*, sdf_text: str, doc: Mapping[str, Any], keys: set[str]) -> str:
+    """Update existing SDF data-item tags in `sdf_text` to match values in `doc`.
+
+    Only tags already present in the SDF are updated; nothing new is added.
+    """
+    if not sdf_text or not isinstance(sdf_text, str):
+        return sdf_text
+
+    out = sdf_text
+    for key in keys:
+        # Match: ">  <key>  (N)" then capture value lines until blank line.
+        pattern = re.compile(
+            rf'(>\s*<\s*{re.escape(str(key))}\s*>[^\n]*\n)(.*?)(\n\s*\n)',
+            re.DOTALL,
+        )
+        if not pattern.search(out):
+            continue
+
+        # If the field is missing/unset, remove that tag block.
+        if key not in doc or doc.get(key) is None:
+            out = pattern.sub("", out)
+            continue
+
+        replacement_value = _format_sdf_tag_value(doc.get(key)).rstrip("\n") + "\n"
+
+        def _repl(m: re.Match):
+            return m.group(1) + replacement_value + m.group(3)
+
+        out = pattern.sub(_repl, out)
+
+    return out
+
+
+def sync_sdf_tags_in_collection(
+    db,
+    *,
+    collection: str,
+    match_query: dict[str, Any],
+    keys: set[str],
+) -> dict[str, int]:
+    """Sync SDF tags for matching docs in `collection`.
+
+    Updates `sdf` only when it exists and actually changes.
+    """
+    if not collection:
+        raise ValueError("collection is required")
+    if not isinstance(match_query, dict) or not match_query:
+        raise ValueError("match_query must be a non-empty dict")
+    if not keys:
+        return {"matched": 0, "modified": 0}
+
+    coll = db[collection]
+    matched = 0
+    modified = 0
+    projection: dict[str, Any] = {"sdf": 1}
+    for k in keys:
+        if str(k) == "_id":
+            continue
+        projection[str(k)] = 1
+
+    for doc in coll.find(match_query, projection):
+        matched += 1
+        sdf_text = doc.get("sdf")
+        if not isinstance(sdf_text, str) or not sdf_text.strip():
+            continue
+
+        new_sdf = _sync_sdf_tags_text(sdf_text=sdf_text, doc=doc, keys=keys)
+        if new_sdf != sdf_text:
+            r = coll.update_one({"_id": doc.get("_id")}, {"$set": {"sdf": new_sdf}})
+            modified += int(r.modified_count)
+    return {"matched": matched, "modified": modified}
+
+
+def _apply_simple_updates_to_doc(
+    doc: dict[str, Any],
+    *,
+    set_fields: dict[str, Any] | None,
+    unset_fields,
+    raw_update,
+    touch_updated_at: bool,
+) -> dict[str, Any]:
+    new_doc = dict(doc)
+
+    if isinstance(set_fields, dict):
+        for k, v in set_fields.items():
+            if k == "_id":
+                continue
+            new_doc[k] = v
+
+    if isinstance(unset_fields, (list, tuple)):
+        for k in unset_fields:
+            if k == "_id":
+                continue
+            new_doc.pop(str(k), None)
+
+    if raw_update is not None:
+        if not isinstance(raw_update, dict):
+            raise ValueError("raw_update must be a dict")
+        unsupported = set(raw_update.keys()) - {"$set", "$unset"}
+        if unsupported:
+            raise ValueError(f"raw_update operators not supported for rename: {sorted(unsupported)}")
+        if isinstance(raw_update.get("$set"), dict):
+            for k, v in raw_update["$set"].items():
+                if k == "_id":
+                    continue
+                new_doc[k] = v
+        if isinstance(raw_update.get("$unset"), dict):
+            for k in raw_update["$unset"].keys():
+                if k == "_id":
+                    continue
+                new_doc.pop(str(k), None)
+
+    if touch_updated_at:
+        new_doc["updated_at"] = datetime.utcnow()
+
+    return new_doc
+
+
+def rename_monomer_document(
+    db,
+    *,
+    collection: str,
+    id_field: str,
+    target: str,
+    desired_symbol: str,
+    scope_filter: dict[str, Any] | None = None,
+    extra_filter: dict[str, Any] | None = None,
+    set_fields: dict[str, Any] | None = None,
+    unset_fields=None,
+    raw_update=None,
+    touch_updated_at: bool = True,
+) -> dict[str, Any]:
+    """Rename a monomer by creating a new doc with a new _id and deleting the old one.
+
+    MongoDB `_id` is immutable, so symbol changes that require `_id` alignment must
+    be implemented as insert+delete.
+    """
+    if not collection:
+        raise ValueError("collection is required")
+    if not target:
+        raise ValueError("target is required")
+    if not desired_symbol or not isinstance(desired_symbol, str) or not desired_symbol.strip():
+        raise ValueError("desired_symbol is required")
+
+    coll = db[collection]
+    if scope_filter is not None and extra_filter is not None:
+        raise TypeError("Provide only one of scope_filter or extra_filter")
+    if scope_filter is None:
+        scope_filter = extra_filter
+
+    q: dict[str, Any] = {id_field: target}
+    if scope_filter:
+        q = {"$and": [q, scope_filter]}
+
+    old_doc = coll.find_one(q)
+    if not old_doc:
+        return {"renamed": 0, "message": "not found"}
+
+    old_id = old_doc.get("_id")
+    desired_symbol = desired_symbol.strip()
+
+    # Build new document
+    new_doc = dict(old_doc)
+
+    # Apply the updates to the new doc first
+    new_doc = _apply_simple_updates_to_doc(
+        new_doc,
+        set_fields=set_fields,
+        unset_fields=unset_fields,
+        raw_update=raw_update,
+        touch_updated_at=touch_updated_at,
+    )
+
+    # Keep identity fields aligned (symbol/m_abbr) and compute new _id.
+    new_doc["symbol"] = desired_symbol
+    new_doc["m_abbr"] = desired_symbol
+
+    if collection == "user_monomers":
+        # legacy shared collection uses an owner-scoped _id
+        owner_id = None
+        if isinstance(scope_filter, dict):
+            owner_id = scope_filter.get("owner_id")
+        owner_id = owner_id or new_doc.get("owner_id")
+        if not owner_id:
+            raise ValueError("owner_id is required to rename documents in user_monomers")
+        new_id = _user_doc_id(str(owner_id), desired_symbol)
+    else:
+        new_id = desired_symbol
+
+    new_doc["_id"] = new_id
+
+    # Sync SDF tags to match the new doc (only if tags exist)
+    keys = set()
+    if isinstance(set_fields, dict):
+        keys.update(set_fields.keys())
+    if isinstance(unset_fields, (list, tuple)):
+        keys.update([str(x) for x in unset_fields])
+    if isinstance(raw_update, dict):
+        if isinstance(raw_update.get("$set"), dict):
+            keys.update(raw_update["$set"].keys())
+        if isinstance(raw_update.get("$unset"), dict):
+            keys.update(raw_update["$unset"].keys())
+    keys.update({"symbol", "m_abbr"})
+    if isinstance(new_doc.get("sdf"), str):
+        new_doc["sdf"] = _sync_sdf_tags_text(sdf_text=new_doc["sdf"], doc=new_doc, keys=keys)
+
+    # Insert new doc then delete old one
+    try:
+        coll.insert_one(new_doc)
+    except DuplicateKeyError as e:
+        raise e
+
+    del_q: dict[str, Any] = {"_id": old_id}
+    if collection == "user_monomers" and scope_filter:
+        del_q = {"$and": [del_q, scope_filter]}
+    r = coll.delete_one(del_q)
+
+    return {"renamed": int(r.deleted_count), "old_id": old_id, "new_id": new_id}
+
+
 def update_personal_monomers(
     *,
     db_name: str,
@@ -382,8 +702,9 @@ def update_personal_monomers(
 ) -> dict[str, Any]:
     """Update monomers in the user scope only.
 
-    This wraps pypeptdb's `update_monomers` while forcing the user collection and
-    ensuring legacy shared collection updates are scoped to the owner.
+    New behavior (pypeptdb >= current): "update == recreate from stored SDF".
+    We treat provided updates as SD-tag edits, then re-ingest the updated SDF so
+    derived fields (smiles/image_binary/_id/etc) stay consistent.
     """
     if not owner_id:
         raise ValueError("owner_id is required")
@@ -395,28 +716,85 @@ def update_personal_monomers(
 
     user_collection = _resolve_user_collection(collections.user, owner_id)
     legacy_shared_user_collection = user_collection == "user_monomers"
+    scope_filter = {"owner_id": owner_id} if legacy_shared_user_collection else None
 
-    extra_filter = {"owner_id": owner_id} if legacy_shared_user_collection else None
+    # Translate update payload into SD tag updates.
+    # - Prefer per-target mapping when `targets` is a dict.
+    # - Otherwise use `set_fields` and `unset_fields` as a shared tag_updates mapping.
+    per_target: dict[str, dict[str, Any]] = {}
 
-    return update_monomers(
-        db,
-        targets,
-        collection=user_collection,
-        id_field=id_field,
-        set_fields=set_fields,
-        unset_fields=unset_fields,
-        rename_fields=rename_fields,
-        inc_fields=inc_fields,
-        push_fields=push_fields,
-        pull_fields=pull_fields,
-        add_to_set_fields=add_to_set_fields,
-        raw_update=raw_update,
-        upsert=bool(upsert),
-        ordered=bool(ordered),
-        touch_updated_at=bool(touch_updated_at),
-        allow_id_update=bool(allow_id_update),
-        extra_filter=extra_filter,
-    )
+    if isinstance(targets, dict):
+        for k, v in targets.items():
+            if isinstance(v, dict):
+                per_target[str(k)] = dict(v)
+            else:
+                raise ValueError("When targets is a dict, each value must be a dict of tag_updates")
+    else:
+        tag_updates: dict[str, Any] = {}
+        if isinstance(set_fields, dict):
+            tag_updates.update(set_fields)
+        if isinstance(unset_fields, (list, tuple)):
+            for k in unset_fields:
+                tag_updates[str(k)] = None
+
+        # Ignore non-tag patch operators for this SDF-driven workflow.
+        if raw_update is not None or rename_fields or inc_fields or push_fields or pull_fields or add_to_set_fields:
+            pass
+
+        if not tag_updates:
+            raise ValueError("No tag updates provided (use set_fields and/or unset_fields, or per-target dict)")
+
+        if isinstance(targets, str):
+            per_target = {targets: tag_updates}
+        elif isinstance(targets, (list, tuple)):
+            per_target = {str(t): dict(tag_updates) for t in targets}
+        else:
+            raise TypeError("targets must be str, list[str], or dict[target->tag_updates]")
+
+    results: list[dict[str, Any]] = []
+    updated = 0
+    renamed = 0
+
+    for source_id, tag_updates in per_target.items():
+        if not isinstance(tag_updates, dict) or not tag_updates:
+            raise ValueError("tag_updates must be a non-empty dict")
+
+        tag_updates = normalize_monomer_tag_updates(tag_updates)
+
+        # Determine rename vs edit-in-place.
+        desired_symbol = tag_updates.get("symbol") or tag_updates.get("m_abbr")
+        if desired_symbol is not None and str(desired_symbol) != str(source_id):
+            # Rename: use pypeptdb helper that recreates under new symbol and deletes source.
+            res = pypept_ingest_crud.rename_monomer_symbol(
+                db,
+                source_symbol=str(source_id),
+                new_symbol=str(desired_symbol),
+                collection=user_collection,
+                scope_filter=scope_filter,
+                delete_source=True,
+                allow_target_overwrite=False,
+                backfill_canonic=True,
+            )
+            renamed += 1
+            results.append(res)
+            continue
+
+        # Edit-in-place: recreate from stored SDF and upsert back onto the same id.
+        res = pypept_ingest_crud.recreate_monomer_from_sdf(
+            db,
+            source_id=str(source_id),
+            tag_updates=tag_updates,
+            collection=user_collection,
+            id_field=id_field,
+            scope_filter=scope_filter,
+            delete_source=False,
+            allow_target_overwrite=False,
+            backfill_canonic=True,
+        )
+        updated += 1
+        results.append(res)
+
+    return {"updated": updated, "renamed": renamed, "results": results}
 
 
 def get_monomers_with_image(
