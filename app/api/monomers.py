@@ -247,6 +247,74 @@ def search_monomers():
         }), 500
 
 
+@bp.route('/monomers/exists', methods=['GET'])
+def monomers_exists():
+    """Check if monomer fields already exist.
+
+    Checks across the public collection and, when owner_id/user_id is provided,
+    also the corresponding user collection.
+
+    Query params (or JSON body):
+      - symbol: exact match
+      - name: matched against m_name (case-insensitive exact)
+      - pdb: matched against pdbName (case-insensitive exact)
+      - owner_id/user_id: optional (enables user-scope check)
+      - db_name: optional
+
+    Example:
+      /api/db/monomers/exists?db_name=pepedit&owner_id=...&symbol=A_test&name=Alanine_test&pdb=ALT
+
+    HTTPIE example:
+        http GET :5000/api/db/monomers/exists db_name==pepedit owner_id==user_1 symbol==A_test name==Alanine_test pdb==ALT
+    """
+    try:
+        payload = request.get_json(silent=True) if request.is_json else None
+        payload = payload if isinstance(payload, dict) else {}
+        args = request.args
+
+        db_name = payload.get("db_name") or args.get("db_name")
+        owner_id = payload.get("owner_id") or args.get("owner_id")
+        user_id = payload.get("user_id") or args.get("user_id")
+
+        symbol = payload.get("symbol") or args.get("symbol")
+        name = payload.get("name") or payload.get("m_name") or args.get("name") or args.get("m_name")
+        pdb = payload.get("pdb") or payload.get("pdbName") or args.get("pdb") or args.get("pdbName")
+
+        result = monomers_service.check_monomer_fields_exist(
+            symbol=symbol,
+            name=name,
+            pdb=pdb,
+            owner_id=owner_id,
+            user_id=user_id,
+            db_name=db_name,
+        )
+
+        return jsonify({
+            "status": "success",
+            "data": result,
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z"},
+        }), 200
+
+    except ValueError as e:
+        return jsonify({
+            "status": "error",
+            "message": str(e),
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
+        }), 400
+    except PyMongoError as e:
+        return jsonify({
+            "status": "error",
+            "message": f"Database error: {str(e)}",
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 500},
+        }), 500
+    except Exception as e:
+        return jsonify({
+            "status": "error",
+            "message": f"Unexpected error: {str(e)}",
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 500},
+        }), 500
+
+
 @bp.route('/monomers/images', methods=['GET'])
 def get_monomers_with_image():
     """

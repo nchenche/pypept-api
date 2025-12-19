@@ -106,6 +106,85 @@ def normalize_monomer_tag_updates(tag_updates: Mapping[str, Any]) -> dict[str, A
     return out
 
 
+def check_monomer_fields_exist(
+    *,
+    symbol: str | None = None,
+    name: str | None = None,
+    pdb: str | None = None,
+    owner_id: str | None = None,
+    user_id: str | None = None,
+    db_name: str | None = None,
+    collections: MonomerCollections | None = None,
+) -> dict[str, Any]:
+    """Check whether monomers already exist by key fields.
+
+    Searches across:
+    - public collection always
+    - and, when owner_id/user_id provided, the corresponding user collection
+
+    Matching rules:
+    - symbol: exact match
+    - name/pdb: case-insensitive exact match (regex anchored)
+    """
+    effective_owner_id = owner_id or user_id
+
+    def _clean(s: str | None) -> str | None:
+        if s is None:
+            return None
+        s2 = str(s).strip()
+        return s2 or None
+
+    symbol = _clean(symbol)
+    name = _clean(name)
+    pdb = _clean(pdb)
+    if not any([symbol, name, pdb]):
+        raise ValueError("At least one of symbol, name, or pdb is required")
+
+    db = _get_db(db_name)
+    collections = collections or MonomerCollections()
+
+    fields_to_check: list[tuple[str, str, str | None]] = [
+        ("symbol", "symbol", symbol),
+        ("name", "m_name", name),
+        ("pdb", "pdbName", pdb),
+    ]
+
+    out: dict[str, Any] = {"symbol": None, "name": None, "pdb": None}
+    for label, mongo_field, value in fields_to_check:
+        if value is None:
+            continue
+
+        if label == "symbol":
+            query_base: dict[str, Any] = {mongo_field: value}
+        else:
+            # case-insensitive exact match
+            query_base = {mongo_field: {"$regex": f"^{re.escape(value)}$", "$options": "i"}}
+
+        where: list[dict[str, Any]] = []
+        exists = False
+        for coll_name, extra_filter in _get_monomer_collections_for_query(
+            db,
+            owner_id=effective_owner_id,
+            collections=collections,
+        ):
+            q = _merge_filters(query_base, extra_filter)
+            doc = db[coll_name].find_one(q, {"_id": 1, "symbol": 1, "m_name": 1, "pdbName": 1, "owner_id": 1})
+            if doc:
+                exists = True
+                where.append({
+                    "collection": coll_name,
+                    "_id": str(doc.get("_id")) if doc.get("_id") is not None else None,
+                    "symbol": doc.get("symbol"),
+                    "m_name": doc.get("m_name"),
+                    "pdbName": doc.get("pdbName"),
+                    "owner_id": doc.get("owner_id"),
+                })
+
+        out[label] = {"value": value, "exists": exists, "where": where}
+
+    return out
+
+
 def _get_db(db_name: str | None = None):
     return get_db(name=db_name) if db_name else get_db()
 

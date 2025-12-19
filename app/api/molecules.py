@@ -24,11 +24,15 @@ def generate_svg():
             {"smiles": "C1=CC=CC=C1"}
     Returns:
         _type_: _description_
+
+    HTTPie example:
+        http POST :5000/api/molecules/svg-rendering smiles==C1=CC=CC=C1 width==400 height==400 add_bond_indices==false
     """
     is_explicit_only = request.args.get("h_explicit_only", 'true').lower() == 'true'
     is_bond_indices = request.args.get('add_bond_indices', 'false').lower() == 'true'
     is_atom_indices = request.args.get('add_atom_indices', 'false').lower() == 'true'
     is_annotate_dummy_atoms = request.args.get('is_annotate_dummy_atoms', 'false').lower() == 'true'
+    optimize_2d = request.args.get("optimize_2d", "true").lower() == "true"
     is_add_h = request.args.get("is_add_h", 'true').lower() == 'true'
     is_remove_h = request.args.get("is_remove_h", 'false').lower() == 'true'
     metadata = {}
@@ -50,7 +54,7 @@ def generate_svg():
         mols = [Chem.MolFromSmiles(x) for x in smiles]
     except:
         return jsonify({'error': 'Invalid SMILES string'}), 400
-
+    
     if is_add_h:
         mols = [Chem.AddHs(x, explicitOnly=is_explicit_only) for x in mols]
 
@@ -61,13 +65,33 @@ def generate_svg():
         modified_mols = [annotate_dummy_atoms(x) for x in smiles]
         metadata['r_groups'], mols = zip(*[(x['r_groups'], x['modified_mol']) for x in modified_mols])
 
+
+    if optimize_2d:
+        print("Optimizing 2D coordinates...")
+        # Prefer CoordGen (cleaner depictions for big/branched molecules)
+        try:
+            rdDepictor.SetPreferCoordGen(True)
+        except Exception:
+            pass
+
+        for m in mols:
+            if m is None:
+                continue
+            # Ensure fresh 2D coords (avoid reusing odd conformers/layouts)
+            rdDepictor.Compute2DCoords(m, clearConfs=True)
+            try:
+                rdDepictor.NormalizeDepiction(m)
+            except Exception:
+                pass
+
+
     # Instantiate a drawer object
     n_cols = int(request.args.get('mols_per_row', 1))
     n_rows = math.ceil(len(mols) / n_cols)
     # width = int(request.args.get('width', 300 / n_cols))
     # height = int(request.args.get('height', 300 / n_rows))
-    width = int(request.args.get('width', 200))
-    height = int(request.args.get('height', 200))
+    width = int(request.args.get('width', 800))
+    height = int(request.args.get('height', 800))
 
     drawer = rdMolDraw2D.MolDraw2DSVG(width=width, height=height)
     drawer_options = drawer.drawOptions()
