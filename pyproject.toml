@@ -29,6 +29,7 @@ dependencies = [
     "gunicorn>=23.0.0",
     "lxml>=5.3.0",
     "matplotlib>=3.10.7",
+    "flask-mail>=0.10.0",
      #"pypeptdb @ git+https://gitlab.rpbs.univ-paris-diderot.fr/rpbs/pypept-db.git@main#egg=pypeptdb",
 ]
 

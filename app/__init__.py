@@ -1,12 +1,15 @@
 from pathlib import Path
-from flask import Flask, render_template, send_from_directory, abort, current_app
+from flask import Flask, render_template, send_from_directory, abort, current_app, request, jsonify
+from flask_mail import Message
 from flask_cors import CORS
+from flask_mail import Mail 
 
 from app.config import config_by_name, STATIC_PATH
 
 from pypeptdb.log import get_logger
 
 logger = get_logger(__name__)
+mail = Mail()  # add
 
 
 def create_app(config_name):
@@ -19,14 +22,16 @@ def create_app(config_name):
     Path(app.config["SCAFFOLD_FOLDER"]).mkdir(parents=True, exist_ok=True)
 
     CORS(app, **app.config.get("CORS_KWARGS", {}))
+    mail.init_app(app)  # init mail
 
     # Register Blueprints
-    from app.api import molecules, pypept, monomers, structures, owners
+    from app.api import molecules, pypept, monomers, structures, owners, mailer
     app.register_blueprint(pypept.bp, url_prefix="/api/core")
     app.register_blueprint(molecules.bp, url_prefix="/api/molecules")
     app.register_blueprint(monomers.bp, url_prefix="/api/db")
     app.register_blueprint(owners.bp, url_prefix="/api/db")
     app.register_blueprint(structures.bp, url_prefix="/api/structures")
+    app.register_blueprint(mailer.bp, url_prefix="/api/mail")
 
     @app.route("/status", methods=(["GET"]))
     def status():
@@ -50,5 +55,30 @@ def create_app(config_name):
         if not full_path.exists():
             abort(404, description="File not found")
         return send_from_directory(base_folder, filename, as_attachment=True)
+    
+
+    @app.route("/mail/test", methods=["POST"])
+    def mail_test():
+        """ 
+        Test mail sending endpoint.
+
+        JSON body:
+          - to: str (recipient email address)
+        
+        HTTPIE example:
+          http POST :5000/mail/test to="recipient@example.com"
+        """
+        data = request.get_json(silent=True) or {}
+        to = data.get("to")
+        if not to:
+            return jsonify({"status": "error", "message": "Missing 'to'"}), 400
+
+        msg = Message(
+            subject="pyPept API mail test",
+            recipients=[to],
+            body="Test email from pyPept API",
+        )
+        mail.send(msg)
+        return jsonify({"status": "success"}), 200
 
     return app

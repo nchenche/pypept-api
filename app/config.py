@@ -19,6 +19,18 @@ class Config:
     ALLOWED_EXTENSIONS = [".pdb", "*"]
     MAX_CONTENT_LENGTH = 50 * 1024 * 1024  # maximum size a request body can have
 
+    MAIL_DEFAULT_SENDER = "nicolas.chevrollier@inserm.fr"
+    MAIL_SERVER = "get-away.rpbs.univ-paris-diderot.fr"
+    MAIL_PORT = 25
+    MAIL_USE_TLS = False
+    MAIL_USE_SSL = False
+
+    # Mail routing for generic contact / monomer submission.
+    # Can be overridden via environment-specific config.
+    MAIL_CONTACT_RECIPIENTS = ["nicolas.chevrollier@u-paris.fr", "pierre.tuffery@u-paris.fr"]
+    MAIL_MONOMER_SUBMISSION_RECIPIENTS = MAIL_CONTACT_RECIPIENTS
+    MAIL_MAX_SDF_BYTES = 2 * 1024 * 1024
+
     CORS_KWARGS = {
         "resources": {r"/api/*": {"origins": ["http://localhost:5174"]}},
         "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
