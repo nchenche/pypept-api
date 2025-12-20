@@ -133,6 +133,7 @@ def get_monomers():
         filters, projection, limit, offset, sort_by, sort_order, text_search = extract_query_parameters(request.args)
 
         owner_id = request.args.get("owner_id") or request.args.get("user_id")
+        include_images = _coerce_bool(request.args.get("include_images"), default=False) or False
         
         # return jsonify(filters), 200
         
@@ -145,6 +146,7 @@ def get_monomers():
             limit,
             offset,
             owner_id=owner_id,
+            include_images=include_images,
         )
 
         # Build response
@@ -251,6 +253,7 @@ def search_monomers():
         filters, projection, limit, offset, sort_by, sort_order, search_text = extract_query_parameters(request.args)
 
         owner_id = request.args.get("owner_id") or request.args.get("user_id")
+        include_images = _coerce_bool(request.args.get("include_images"), default=False) or False
 
         documents = monomers_service.search_monomers(
             search_text=search_text,
@@ -258,6 +261,7 @@ def search_monomers():
             limit=limit,
             offset=offset,
             owner_id=owner_id,
+            include_images=include_images,
         )
 
         response = {

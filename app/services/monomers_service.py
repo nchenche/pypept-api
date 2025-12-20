@@ -366,6 +366,7 @@ def list_monomers(
     user_id: str | None = None,
     db_name: str | None = None,
     collections: MonomerCollections | None = None,
+    include_images: bool = False,
 ):
     try:
         db = _get_db(db_name)
@@ -374,8 +375,12 @@ def list_monomers(
 
         effective_owner_id = owner_id or user_id
 
-        # By default, avoid returning non-JSON-serializable binary fields
-        projection = _normalize_projection(projection, default_exclude_image_binary=True)
+        # By default, avoid returning non-JSON-serializable binary fields.
+        # If include_images=True, allow image_binary to be returned (it will be base64-encoded).
+        projection = _normalize_projection(
+            projection,
+            default_exclude_image_binary=not bool(include_images),
+        )
 
         # Query public + (optionally) user collection, then apply sort/pagination on the merged set.
         documents: list[dict] = []
@@ -491,6 +496,7 @@ def search_monomers(
     user_id: str | None = None,
     db_name: str | None = None,
     collections: MonomerCollections | None = None,
+    include_images: bool = False,
 ):
     """
     Performs a text search in the public_monomers collection
@@ -502,8 +508,12 @@ def search_monomers(
         collections = collections or MonomerCollections()
         effective_owner_id = owner_id or user_id
 
-        # By default, avoid returning non-JSON-serializable binary fields
-        projection = _normalize_projection(projection, default_exclude_image_binary=True)
+        # By default, avoid returning non-JSON-serializable binary fields.
+        # If include_images=True, allow image_binary to be returned (it will be base64-encoded).
+        projection = _normalize_projection(
+            projection,
+            default_exclude_image_binary=not bool(include_images),
+        )
 
         or_conditions = []
         for f in fields:
