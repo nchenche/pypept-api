@@ -24,6 +24,7 @@ classifiers = [
 ]
 keywords = ["peptide", "bioinformatics", "api", "flask", "pypept"]
 dependencies = [
+    "dotenv>=0.9.9",
     "flask>=3.0.2",
     "flask-cors>=4.0.0",
     "gunicorn>=23.0.0",

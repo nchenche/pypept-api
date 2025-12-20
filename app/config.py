@@ -1,3 +1,5 @@
+from dotenv import load_dotenv
+load_dotenv()
 from pathlib import Path
 import os
 
@@ -10,8 +12,11 @@ DATA_ROOT = Path(os.getenv("DATA_ROOT", ROOT_PATH / "data"))
 
 class Config:
     SECRET_KEY = os.getenv('SECRET_KEY', 'my_secret_key')
+    # Optional guard for public monomer administration endpoints.
+    # If unset/empty, public update/delete remain unguarded (backwards compatible).
+    PUBLIC_ADMIN_TOKEN = os.getenv("PUBLIC_ADMIN_TOKEN")
     DEBUG = False
-    
+
     UPLOAD_FOLDER = DATA_ROOT / 'uploads'
     SCAFFOLD_FOLDER = DATA_ROOT / 'scaffold_files'
     EXPORT_FOLDER = DATA_ROOT / 'export' / "archives"
@@ -29,12 +34,12 @@ class Config:
     # Can be overridden via environment-specific config.
     MAIL_CONTACT_RECIPIENTS = ["nicolas.chevrollier@u-paris.fr", "pierre.tuffery@u-paris.fr"]
     MAIL_MONOMER_SUBMISSION_RECIPIENTS = MAIL_CONTACT_RECIPIENTS
-    MAIL_MAX_SDF_BYTES = 2 * 1024 * 1024
+    MAIL_MAX_SDF_BYTES = 2 * 1024 * 1024  # set to 2 MB
 
     CORS_KWARGS = {
         "resources": {r"/api/*": {"origins": ["http://localhost:5174"]}},
         "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-        "allow_headers": ["Content-Type", "Authorization"],
+        "allow_headers": ["Content-Type", "Authorization", "X-Admin-Token"],
         "expose_headers": ["Content-Length"],
         "supports_credentials": False,
         "max_age": 600,
@@ -55,7 +60,7 @@ class ProductionConfig(Config):
         "resources": {r"/api/*": {"origins": ["http://172.27.7.106:4173"]}},
         "origins": ["*"],
         "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-        "allow_headers": ["Content-Type", "Authorization"],
+        "allow_headers": ["Content-Type", "Authorization", "X-Admin-Token"],
         "expose_headers": ["Content-Length"],
         "supports_credentials": False,
         "max_age": 600,

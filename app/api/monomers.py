@@ -1,5 +1,5 @@
 import datetime
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, current_app
 from pymongo.errors import PyMongoError
 
 from app.lib.monomers import extract_query_parameters
@@ -14,6 +14,25 @@ logger = get_logger(__name__)
 
 
 bp = Blueprint('monomers', __name__)
+
+
+def _require_public_admin() -> tuple[dict, int] | None:
+    """Enforce admin token for public-monomer write operations.
+
+    Backwards compatible: if PUBLIC_ADMIN_TOKEN is not set, no auth is enforced.
+    """
+    expected = current_app.config.get("PUBLIC_ADMIN_TOKEN")
+    if not expected:
+        return None
+
+    provided = request.headers.get("X-Admin-Token")
+    if not provided or provided != expected:
+        return {
+            "status": "error",
+            "message": "Forbidden: missing or invalid X-Admin-Token",
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 403},
+        }, 403
+    return None
 
 
 def _coerce_bool(value, default: bool | None = None) -> bool | None:
@@ -56,6 +75,35 @@ def get_monomers_status():
                 "error_code": 500
             }
         }), 500
+
+
+@bp.route('/monomers/admin/check', methods=['GET'])
+def check_admin_token():
+        """Validate the optional public-admin token.
+
+        This is intended for admin UIs to confirm that the `X-Admin-Token` header
+        is correct.
+
+        Behavior:
+            - If `PUBLIC_ADMIN_TOKEN` is not set, returns 200 with enabled=false.
+            - If set, requires `X-Admin-Token` and returns 200 only when valid.
+
+        HTTPIE:
+            http GET :5000/api/db/monomers/admin/check X-Admin-Token:YOUR_TOKEN
+        """
+        expected = current_app.config.get("PUBLIC_ADMIN_TOKEN")
+        denied = _require_public_admin()
+        if denied:
+                return jsonify(denied[0]), denied[1]
+
+        return jsonify({
+                "status": "success",
+                "data": {
+                        "enabled": bool(expected),
+                        "authorized": True,
+                },
+                "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z"},
+        }), 200
 
 @bp.route('/monomers', methods=['GET'])
 def get_monomers():
@@ -630,6 +678,13 @@ def patch_monomers():
         # We enable this for public_monomers and per-user collections (user_<owner_id>),
         # but keep legacy shared user_monomers on the older patch+sync path.
         collection_str = str(collection)
+
+        # Optional admin guard for public monomer modifications.
+        if collection_str == "public_monomers":
+            denied = _require_public_admin()
+            if denied:
+                return jsonify(denied[0]), denied[1]
+
         is_monomers_collection = (
             collection_str == "public_monomers" or collection_str == "user_monomers" or collection_str.startswith("user_")
         )
@@ -944,6 +999,12 @@ def delete_monomers_route():
                 if scope_raw and scope_raw != "user":
                     raise ValueError("If owner_id is provided, scope must be 'user' (except owner_id='rpbs_staff').")
                 scope = "user"
+
+        # Optional admin guard for public monomer deletions.
+        if scope == "public":
+            denied = _require_public_admin()
+            if denied:
+                return jsonify(denied[0]), denied[1]
 
         result = monomers_service.delete_monomers_api(
             db_name=db_name,
