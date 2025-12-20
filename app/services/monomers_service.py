@@ -17,6 +17,46 @@ from app.services.monomers_crud import add_monomers, update_monomers, delete_mon
 from pypeptdb.database.ingestion import crud as pypept_ingest_crud
 
 
+def _safe_set_sd_tag_value(sdf_record: str, tag: str, value: Any) -> str:
+    """Safe replacement for pypeptdb's _set_sd_tag_value.
+
+    pypeptdb's implementation uses a replacement string like "\\1{value}\\3".
+    If `value` starts with a digit (e.g. "2-amino..."), the regex engine may
+    interpret "\\12" as a backreference to group 12 and raise:
+    "invalid group reference".
+
+    This version uses a callable replacement and is safe for any value.
+    """
+    value_str = "" if value is None else str(value)
+
+    pattern = re.compile(
+        rf"(>\s*<\s*{re.escape(tag)}\s*>[^\n]*\n)([^\n\r]*)(\r?\n)",
+        flags=0,
+    )
+
+    def _repl(m: re.Match) -> str:
+        return m.group(1) + value_str + m.group(3)
+
+    out, n = pattern.subn(_repl, sdf_record, count=1)
+    if n == 1:
+        return out
+
+    insert = f"\n>  <{tag}>\n{value_str}\n\n"
+    if "$$$$" in sdf_record:
+        return sdf_record.replace("$$$$", f"{insert}$$$$", 1)
+    return sdf_record.rstrip() + insert + "$$$$\n"
+
+
+# Patch pypeptdb in-process so all SDF-driven update paths become robust.
+# This keeps backwards compatibility and avoids requiring a pypeptdb release.
+try:
+    if getattr(pypept_ingest_crud, "_set_sd_tag_value", None) is not _safe_set_sd_tag_value:
+        pypept_ingest_crud._set_sd_tag_value = _safe_set_sd_tag_value  # type: ignore[attr-defined]
+except Exception:
+    # If patching fails for any reason, leave behavior unchanged.
+    pass
+
+
 MONOMERS_COLLECTION_NAME = "public_monomers"
 
 

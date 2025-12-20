@@ -112,26 +112,20 @@ def get_monomers():
     Returns:
         JSON response containing the list of monomers and metadata.
 
-    Examples:
-        - Get all monomers:
-            /api/db/monomers
-        - Filter by monomer type:
-            /api/db/monomers?filter=m_type:protein
-        - Search by name:
-            /api/db/monomers?search=alanine
-        - Select specific fields:
-            /api/db/monomers?ifields=m_name,symbol
-        - Sort by molecular weight:
-            /api/db/monomers?sort_by=MolWt&order=asc
-        - Pagination:
-            /api/db/monomers?limit=10&offset=20
-        - Return only specific fields:
-            /api/db/monomers?ifields=m_name,symbol
+    HTTPIE Examples:
+        http GET :5000/api/db/monomers
+        http GET :5000/api/db/monomers?filter=m_subtype:cap&limit=10&offset=5&sort_by=MolLogP&order=desc
+        http GET :5000/api/db/monomers?ifields=m_name,symbol&efields=image_data
+
+    # search for '_ol' in m_name
+        http GET :5000/api/db/monomers?filter=m_name:_ol
+
     """
     try:
         # Extract query parameters (logic omitted for brevity)
         filters, projection, limit, offset, sort_by, sort_order, text_search = extract_query_parameters(request.args)
 
+        db_name = request.args.get("db_name")
         owner_id = request.args.get("owner_id") or request.args.get("user_id")
         include_images = _coerce_bool(request.args.get("include_images"), default=False) or False
         
@@ -147,6 +141,7 @@ def get_monomers():
             offset,
             owner_id=owner_id,
             include_images=include_images,
+            db_name=db_name,
         )
 
         # Build response
@@ -198,8 +193,9 @@ def get_monomers_fields():
     Useful for clients to see available filter fields.
     """
     try:
+        db_name = request.args.get("db_name")
         owner_id = request.args.get("owner_id") or request.args.get("user_id")
-        result = monomers_service.get_fields(owner_id=owner_id)
+        result = monomers_service.get_fields(owner_id=owner_id, db_name=db_name)
         if not result:
             # If the collection is empty, just return an empty list
             return jsonify({
@@ -252,6 +248,7 @@ def search_monomers():
     try:
         filters, projection, limit, offset, sort_by, sort_order, search_text = extract_query_parameters(request.args)
 
+        db_name = request.args.get("db_name")
         owner_id = request.args.get("owner_id") or request.args.get("user_id")
         include_images = _coerce_bool(request.args.get("include_images"), default=False) or False
 
@@ -262,6 +259,7 @@ def search_monomers():
             offset=offset,
             owner_id=owner_id,
             include_images=include_images,
+            db_name=db_name,
         )
 
         response = {
@@ -413,6 +411,7 @@ def get_monomers_with_image():
     try:
         filters, projection, limit, offset, sort_by, sort_order, search_text = extract_query_parameters(request.args)
 
+        db_name = request.args.get("db_name")
         owner_id = request.args.get("owner_id") or request.args.get("user_id")
 
         documents, metadata = monomers_service.get_monomers_with_image(
@@ -424,6 +423,7 @@ def get_monomers_with_image():
             offset=offset,
             search_text=search_text,
             owner_id=owner_id,
+            db_name=db_name,
         )
 
         response = {
@@ -675,6 +675,9 @@ def patch_monomers():
         collection = payload.get("collection", "public_monomers")
         id_field = payload.get("id_field", "_id")
         set_fields = payload.get("set_fields") if isinstance(payload.get("set_fields"), dict) else None
+        if isinstance(set_fields, dict) and "id_field" in set_fields:
+            set_fields = dict(set_fields)
+            set_fields.pop("id_field", None)
         unset_fields = payload.get("unset_fields")
 
         # For pypeptdb >= current, the preferred update semantics are:
