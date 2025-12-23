@@ -56,6 +56,107 @@ _KNOWN_PDB_RECORDS: set[str] = {
 }
 
 
+_BACKBONE_ATOMS: set[str] = {"N", "CA", "C", "O", "OXT"}
+
+
+def _filter_pdb_backbone_only(pdb_text: str) -> Tuple[str, List[str]]:
+    """Filter a PDB down to backbone atoms only.
+
+    Keeps:
+    - ATOM lines whose atom name is in _BACKBONE_ATOMS
+    - MODEL/ENDMDL, TER, and header-ish records (REMARK, HEADER, etc.)
+
+    Drops:
+    - HETATM, CONECT, ANISOU (to avoid dangling connectivity/anisotropic records)
+
+    Returns (filtered_text, warnings)
+    """
+    warnings: List[str] = []
+    if not isinstance(pdb_text, str) or not pdb_text.strip():
+        return pdb_text, ["Cannot filter empty PDB content."]
+
+    kept_lines: List[str] = []
+    total_atom = 0
+    kept_atom = 0
+
+    for line in pdb_text.splitlines():
+        if not line:
+            continue
+        record = (line[:6].strip().upper() if len(line) >= 6 else "").strip()
+
+        if record == "ATOM":
+            total_atom += 1
+            atom_name = (line[12:16].strip() if len(line) >= 16 else "")
+            if atom_name in _BACKBONE_ATOMS:
+                kept_lines.append(line)
+                kept_atom += 1
+            continue
+
+        if record in {"HETATM", "CONECT", "ANISOU"}:
+            continue
+
+        # Preserve other records as-is.
+        kept_lines.append(line)
+
+    if total_atom == 0:
+        # Let the main validator raise the canonical error.
+        warnings.append("Backbone-only filtering skipped: no ATOM records found.")
+        return pdb_text, warnings
+
+    if kept_atom == 0:
+        return "", [
+            "Backbone-only filtering removed all atoms (no N/CA/C/O/OXT atoms found)."
+        ]
+
+    if kept_atom < total_atom:
+        warnings.append(
+            f"Backbone-only filtering kept {kept_atom}/{total_atom} ATOM records."
+        )
+
+    filtered = "\n".join(kept_lines).rstrip() + "\n"
+    if not filtered.strip().splitlines() or filtered.strip().splitlines()[-1].strip().upper() != "END":
+        filtered = filtered.rstrip() + "\nEND\n"
+
+    return filtered, warnings
+
+
+def _rdkit_validate_pdb_instantiation(
+    pdb_block: str,
+    *,
+    remove_hs: bool,
+    sanitize: bool,
+) -> Optional[str]:
+    """Try to instantiate an RDKit molecule from a PDB block.
+
+    Returns an optional warning string. Raises ValueError for parse/instantiation failures.
+    """
+    try:
+        from rdkit import Chem  # type: ignore
+    except Exception:
+        return "RDKit is not available; skipping RDKit PDB instantiation validation."
+
+    try:
+        mol = Chem.MolFromPDBBlock(
+            pdb_block,
+            removeHs=bool(remove_hs),
+            sanitize=bool(sanitize),
+            proximityBonding=True,
+        )
+    except Exception as exc:
+        raise ValueError(
+            "PDB passed text/Biopython validation but RDKit failed to parse it "
+            f"(MolFromPDBBlock error: {exc}). This suggests the PDB structure/format may be problematic."
+        ) from exc
+
+    if mol is None or mol.GetNumAtoms() == 0:
+        raise ValueError(
+            "PDB passed text/Biopython validation but failed RDKit instantiation "
+            "(MolFromPDBBlock returned empty molecule). This suggests something may be wrong with the PDB structure."
+        )
+
+    return None
+
+
 def _validate_pdb_text(pdb_text: str) -> Tuple[List[str], List[str]]:
     """Validate PDB format (common standards) and produce warnings.
 
@@ -295,8 +396,18 @@ def handle_template_upload(
     except Exception as e:
         raise RuntimeError("Database connection error.") from e
 
-def parse_pdb_file(file_storage=None, pdb_id: str = None, *, standardize: bool = True) -> Dict:
+def parse_pdb_file(
+    file_storage=None,
+    pdb_id: str = None,
+    *,
+    standardize: bool = True,
+    backbone_only: bool = False,
+    remove_hs: bool = True,
+    sanitize: bool = True,
+    rdkit_validate: bool = True,
+) -> Dict:
     pdb_text = _load_pdb_text(file_storage, pdb_id)
+    logger.debug(f"Loaded PDB text ({len(pdb_text)} chars) for pdb_id={pdb_id or 'uploaded_file'}")
 
     warnings, errors = _validate_pdb_text(pdb_text)
     if errors:
@@ -306,6 +417,7 @@ def parse_pdb_file(file_storage=None, pdb_id: str = None, *, standardize: bool =
     if biopython_warnings:
         warnings = list(warnings) + biopython_warnings
 
+    did_standardize = False
     if standardize:
         standardized_text, std_warnings = _standardize_pdb_text_with_biopython(pdb_text)
         if std_warnings:
@@ -320,6 +432,35 @@ def parse_pdb_file(file_storage=None, pdb_id: str = None, *, standardize: bool =
             ]
         else:
             pdb_text = standardized_text
+            did_standardize = True
+
+
+    if backbone_only:
+        backbone_text, bb_warnings = _filter_pdb_backbone_only(pdb_text)
+        if bb_warnings:
+            warnings = list(warnings) + list(bb_warnings)
+
+        # If filtering produced empty output, fail early with a clear message.
+        if not isinstance(backbone_text, str) or not backbone_text.strip():
+            raise ValueError(
+                "Backbone-only parsing produced empty PDB (no backbone atoms found)."
+            )
+
+        # Ensure the filtered text still passes our validator.
+        _w3, e3 = _validate_pdb_text(backbone_text)
+        if e3:
+            raise ValueError(
+                "Backbone-only PDB failed validation: " + "; ".join(e3)
+            )
+
+        pdb_text = backbone_text
+
+    if rdkit_validate:
+        rdkit_warning = _rdkit_validate_pdb_instantiation(
+            pdb_text, remove_hs=remove_hs, sanitize=sanitize
+        )
+        if rdkit_warning:
+            warnings = list(warnings) + [rdkit_warning]
 
     chains = _chains_from_pdb(text=pdb_text)
 
@@ -328,8 +469,16 @@ def parse_pdb_file(file_storage=None, pdb_id: str = None, *, standardize: bool =
         "pdb_id": pdb_id.strip().upper() if pdb_id else file_storage.filename if file_storage else None,
     }
 
-    if standardize:
-        source = {**source, "standardized": True, "standardizer": "biopython_pdbio"}
+    source = {
+        **source,
+        "standardize_requested": bool(standardize),
+        "standardized": bool(did_standardize),
+        "backbone_only_requested": bool(backbone_only),
+        "backbone_only": bool(backbone_only),
+        "rdkit_validate_requested": bool(rdkit_validate),
+    }
+    if did_standardize:
+        source = {**source, "standardizer": "biopython_pdbio"}
 
     template_doc = handle_template_upload(pdb_text=pdb_text, chains=chains, source=source, warnings=warnings)
     return template_doc

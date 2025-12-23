@@ -2,6 +2,7 @@ from dotenv import load_dotenv
 load_dotenv()
 from pathlib import Path
 import os
+from distutils.util import strtobool
 
 
 ROOT_PATH =  Path(__file__).parent.parent
@@ -10,12 +11,39 @@ STATIC_PATH = APP_PATH / 'static'
 # Default data dir: project_root / "data"
 DATA_ROOT = Path(os.getenv("DATA_ROOT", ROOT_PATH / "data"))
 
+
+def _get_env_bool(name: str, default: bool = False) -> bool:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    try:
+        return bool(strtobool(value))
+    except Exception:
+        return default
+
+
+def _normalize_log_level(level: str) -> str:
+    level = (level or "").strip().upper()
+    if level in {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"}:
+        return level
+    return "INFO"
+
 class Config:
     SECRET_KEY = os.getenv('SECRET_KEY', 'my_secret_key')
     # Optional guard for public monomer administration endpoints.
     # If unset/empty, public update/delete remain unguarded (backwards compatible).
     PUBLIC_ADMIN_TOKEN = os.getenv("PUBLIC_ADMIN_TOKEN")
     DEBUG = False
+
+    # Logging:
+    # - Set `PYPEPT_LOG_LEVEL=INFO|DEBUG|...` to force a specific level
+    # - Or set `PYPEPT_VERBOSE=1` to get DEBUG ("debug and more")
+    _ENV_LOG_LEVEL = os.getenv("PYPEPT_LOG_LEVEL")
+    LOG_LEVEL = (
+        _normalize_log_level(_ENV_LOG_LEVEL)
+        if _ENV_LOG_LEVEL
+        else ("DEBUG" if _get_env_bool("PYPEPT_VERBOSE", False) else "INFO")
+    )
 
     UPLOAD_FOLDER = DATA_ROOT / 'uploads'
     SCAFFOLD_FOLDER = DATA_ROOT / 'scaffold_files'

@@ -685,10 +685,12 @@ def generate_conformer_from_template(
     pdb_path = doc.get("pdb_path")
     if not pdb_path:
         raise ValueError(f"PDB path not found for template ID {template_id}.")
-    logger.info("Template PDB path retrieved from database")
+    logger.debug("Template PDB path retrieved from database")
+
 
     # Instantiate ScaffoldMapping object
     mapping_objs = get_mappings(scaffold_mappings)
+    logger.debug(f"Total scaffold mappings received: {len(mapping_objs)}")
 
     # Convert scaffold mappings -> TemplateSpecifications
     specs = specs_from_scaffold_mappings(

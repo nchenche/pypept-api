@@ -11,4 +11,20 @@ max_requests_jitter = 100
 # --- logging ---
 accesslog = "/home/chevrollier/pepedit/pypept-api/logs/gunicorn-access.log"
 errorlog  = "/home/chevrollier/pepedit/pypept-api/logs/gunicorn-error.log"
-loglevel  = "debug"  # debug, info, warning, error, critical
+import os
+
+
+def _gunicorn_loglevel() -> str:
+	# Shared with the app:
+	# - PYPEPT_LOG_LEVEL=INFO|DEBUG|... (preferred)
+	# - PYPEPT_VERBOSE=1 -> debug
+	level = os.getenv("PYPEPT_LOG_LEVEL")
+	if level:
+		return level.strip().lower()
+	verbose = os.getenv("PYPEPT_VERBOSE", "").strip().lower()
+	if verbose in {"1", "true", "yes", "y", "on"}:
+		return "debug"
+	return "info"
+
+
+loglevel = _gunicorn_loglevel()  # debug, info, warning, error, critical

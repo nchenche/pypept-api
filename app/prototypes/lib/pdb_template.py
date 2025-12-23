@@ -168,10 +168,10 @@ def rdkit_from_pdb_block(
     """
     Create an RDKit molecule from a PDB block. Coordinates preserved.
     """
-    mol = Chem.MolFromPDBBlock(pdb_block, removeHs=remove_hs, sanitize=sanitize)
+    mol = Chem.MolFromPDBBlock(pdb_block, removeHs=remove_hs, sanitize=sanitize, proximityBonding=True)
     if mol is None:
         # Try a second pass without sanitize, then sanitize manually.
-        mol = Chem.MolFromPDBBlock(pdb_block, removeHs=remove_hs, sanitize=False)
+        mol = Chem.MolFromPDBBlock(pdb_block, removeHs=remove_hs, sanitize=False, proximityBonding=True)
         if mol is None:
             raise ValueError("RDKit failed to parse the PDB selection.")
         Chem.SanitizeMol(mol)

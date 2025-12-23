@@ -6,6 +6,8 @@ from flask_mail import Mail
 
 from app.config import config_by_name, STATIC_PATH
 
+from app.logging_utils import configure_logging
+
 from pypeptdb.log import get_logger
 
 logger = get_logger(__name__)
@@ -15,6 +17,9 @@ mail = Mail()  # add
 def create_app(config_name):
     app = Flask(__name__, instance_relative_config=True, static_folder=STATIC_PATH)
     app.config.from_object(config_by_name[config_name])
+
+    # Configure logging early so all subsequent imports/handlers respect the level.
+    configure_logging(app.config.get("LOG_LEVEL"))
 
     # Ensure data directories exist
     Path(app.config["UPLOAD_FOLDER"]).mkdir(parents=True, exist_ok=True)

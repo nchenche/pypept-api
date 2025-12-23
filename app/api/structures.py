@@ -35,6 +35,9 @@ def parse_pdb():
         standardize_raw = request.args.get("standardize", "true")
         standardize = str(standardize_raw).lower() not in {"0", "false", "no"}
 
+        backbone_raw = request.args.get("backbone_only", "false")
+        backbone_only = str(backbone_raw).lower() in {"1", "true", "yes", "y", "on"}
+
         pdb_id = None
         if request.is_json:
             data = request.get_json(silent=True) or {}
@@ -42,23 +45,62 @@ def parse_pdb():
         else:
             pdb_id = request.form.get("pdb_id")
 
-        template_doc = parse_pdb_file(file_storage=file_storage, pdb_id=pdb_id, standardize=standardize)
+        template_doc = parse_pdb_file(
+            file_storage=file_storage,
+            pdb_id=pdb_id,
+            standardize=standardize,
+            backbone_only=backbone_only,
+        )
         warnings = template_doc.get("warnings") if isinstance(template_doc, dict) else None
-        return jsonify({"status": "success", "data": template_doc, "warnings": list(warnings or [])}), 200
+
+        source = template_doc.get("source") if isinstance(template_doc, dict) else None
+        standardization = {
+            "requested": bool(standardize),
+            "applied": bool((source or {}).get("standardized")),
+            "standardizer": (source or {}).get("standardizer"),
+        }
+
+        standardization_message = None
+        if standardization["applied"] and standardization.get("standardizer") == "biopython_pdbio":
+            standardization_message = (
+                "Input PDB was standardized by pypept-api using Biopython (Bio.PDB.PDBIO)."
+            )
+        standardization["message"] = standardization_message
+
+        client_messages = list(warnings or [])
+        if standardization_message:
+            client_messages.append(standardization_message)
+
+        logger.info(f"PDB parsing successful for pdb_id={pdb_id or 'uploaded_file'}")
+
+        # Flatten response: return template fields at top level (no embedded `data: {...}`)
+        # while keeping warnings/messages/standardization alongside.
+        template_payload = dict(template_doc) if isinstance(template_doc, dict) else {}
+        template_payload.pop("warnings", None)
+        return jsonify(
+            {
+                "status": "success",
+                **template_payload,
+                "warnings": list(warnings or []),
+                "standardization": standardization,
+                "messages": client_messages,
+            }
+        ), 200
     except ValueError as ve:
         logger.error(f"ValueError: {ve}")
 
-        message = str(ve)
-        errors = None
-        if message.startswith("Invalid PDB format:"):
-            tail = message.split(":", 1)[1].strip()
-            if tail:
-                errors = [p.strip() for p in tail.split(";") if p.strip()]
+        raw_message = str(ve)
 
-        payload = {"status": "error", "message": message}
-        if errors is not None:
-            payload["errors"] = errors
-        return jsonify(payload), 400
+        # Normalize "Invalid PDB format" into a clean structure:
+        # - message: short, stable
+        # - errors: detailed list
+        if raw_message.startswith("Invalid PDB format:"):
+            tail = raw_message.split(":", 1)[1].strip()
+            errors = [p.strip() for p in tail.split(";") if p.strip()] if tail else []
+            return jsonify({"status": "error", "message": "Invalid PDB format.", "errors": errors}), 400
+
+        # Other ValueErrors: preserve message, no redundant nesting.
+        return jsonify({"status": "error", "message": raw_message}), 400
     except PyMongoError as pme:
         logger.error(f"Database error: {pme}")
         return jsonify({"status": "error", "message": "Database error occurred."}), 500
