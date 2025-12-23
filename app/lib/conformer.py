@@ -918,7 +918,7 @@ def update_parameters(
         "ignore_smoothing_failures": True,
         "method": EMBED_METHOD["ETKDGv3"],
         "num_threads": 4,
-        "timeout": 80,
+        "timeout": 50,
         "track_failures": False,
         "use_basic_knowledge": False,
         "use_random_coords": True,

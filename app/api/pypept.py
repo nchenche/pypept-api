@@ -408,7 +408,7 @@ def generate_conformer():
         data = request.get_json()
         biln = data.get("biln", None)
         ss_constraints = data.get("ss_constraints", None)
-        embed_params = data.get("embed_params", {"use_random_coords": True, "timeout": 80})
+        embed_params = data.get("embed_params", {"use_random_coords": True, "timeout": 50})
 
         db_name = data.get("db_name") or request.args.get("db_name") or "pepedit"
         owner_id = data.get("owner_id") or request.args.get("owner_id")
@@ -478,7 +478,7 @@ def generate_conformer_from_template():
         biln = data.get("biln", None)
         template_id = data.get("template_id", None)
         scaffold_mappings = data.get("scaffold_mappings", None)
-        embed_params = data.get("embed_params", {"use_random_coords": True, "timeout": 80})
+        embed_params = data.get("embed_params", {"use_random_coords": True, "timeout": 50})
 
         db_name = data.get("db_name") or request.args.get("db_name") or "pepedit"
         owner_id = data.get("owner_id") or request.args.get("owner_id")
