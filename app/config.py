@@ -2,7 +2,6 @@ from dotenv import load_dotenv
 load_dotenv()
 from pathlib import Path
 import os
-from distutils.util import strtobool
 
 
 ROOT_PATH =  Path(__file__).parent.parent
@@ -17,7 +16,12 @@ def _get_env_bool(name: str, default: bool = False) -> bool:
     if value is None:
         return default
     try:
-        return bool(strtobool(value))
+        v = str(value).strip().lower()
+        if v in {"1", "true", "yes", "y", "on"}:
+            return True
+        if v in {"0", "false", "no", "n", "off"}:
+            return False
+        return default
     except Exception:
         return default
 
