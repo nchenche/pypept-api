@@ -3,21 +3,17 @@ import matplotlib.pyplot as plt
 from pathlib import Path
 from dataclasses import dataclass
 from datetime import datetime
-from typing import List, Dict, Tuple, Optional, Set
+from typing import List, Dict, Tuple, Optional
 import random
 from rdkit import Chem, DistanceGeometry
-from rdkit.Chem import AllChem, rdMolTransforms, rdFMCS, rdDistGeom
+from rdkit.Chem import AllChem, rdMolTransforms
 from rdkit.Chem.rdForceFieldHelpers import UFFGetMoleculeForceField
 from rdkit.Chem import rdMolTransforms
 from rdkit.Geometry import Point3D
 import numpy as np
-import math
-import time
+
 from copy import deepcopy
 import requests
-from itertools import chain as chain_ittertools
-from itertools import combinations
-import string
 
 from pypeptdb.core.sequence import Sequence, correct_pdb_atoms
 from pypeptdb.core.molecule import Molecule

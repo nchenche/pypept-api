@@ -525,7 +525,7 @@ def generate_conformer(
     num_confs: int = 1,
     mapping_ratios: List[Tuple[float, float]] = [
         (1.0, 5),
-        (0.9, 5),
+        (0.9, 10),
         (0.8, 10),
         (0.5, 50),
     ],
@@ -679,7 +679,7 @@ def generate_conformer_from_template(
     logger.info("Setting up templates from scaffold mappings")
 
     # Retrieve template PDB and document from database
-    doc = get_template_by_id(template_id, properties={"pdb_path": 1})
+    _pdb_text, doc = get_template_by_id(template_id, properties={"pdb_path": 1})
     if not doc:
         raise ValueError(f"Template with ID {template_id} not found.")
     pdb_path = doc.get("pdb_path")

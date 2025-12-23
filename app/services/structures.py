@@ -2,9 +2,13 @@ from datetime import datetime, timedelta
 from pathlib import Path
 import io
 import uuid
-from typing import List, Dict
+import warnings as py_warnings
+from datetime import timezone
+from typing import List, Dict, Tuple, Optional
 import requests
 from Bio.PDB import PDBParser
+from Bio.PDB.PDBExceptions import PDBConstructionWarning
+from Bio.PDB.PDBIO import PDBIO
 from Bio.PDB.Polypeptide import protein_letters_3to1
 
 from app.config import Config
@@ -12,6 +16,207 @@ from pypeptdb.database.utils.db_connection import get_db
 
 from pypeptdb.log import get_logger
 logger = get_logger(__name__)
+
+
+_KNOWN_PDB_RECORDS: set[str] = {
+    "HEADER",
+    "TITLE",
+    "COMPND",
+    "SOURCE",
+    "KEYWDS",
+    "EXPDTA",
+    "AUTHOR",
+    "REVDAT",
+    "JRNL",
+    "REMARK",
+    "DBREF",
+    "SEQRES",
+    "HELIX",
+    "SHEET",
+    "TURN",
+    "SSBOND",
+    "LINK",
+    "CISPEP",
+    "CRYST1",
+    "ORIGX1",
+    "ORIGX2",
+    "ORIGX3",
+    "SCALE1",
+    "SCALE2",
+    "SCALE3",
+    "MODEL",
+    "ATOM",
+    "HETATM",
+    "ANISOU",
+    "TER",
+    "ENDMDL",
+    "CONECT",
+    "MASTER",
+    "END",
+}
+
+
+def _validate_pdb_text(pdb_text: str) -> Tuple[List[str], List[str]]:
+    """Validate PDB format (common standards) and produce warnings.
+
+    Returns: (warnings, errors)
+    - errors: should be treated as fatal (400)
+    - warnings: non-fatal issues the client should know about
+
+    Notes:
+    - This is intentionally stricter than Bio.PDB's parser in order to catch
+      common formatting problems early.
+    - We do not accept mmCIF content here.
+    """
+    warnings: List[str] = []
+    errors: List[str] = []
+
+    if not isinstance(pdb_text, str) or not pdb_text.strip():
+        return warnings, ["Empty PDB content."]
+
+    # Reject mmCIF early
+    if "_atom_site." in pdb_text or pdb_text.lstrip().startswith("data_"):
+        return warnings, ["Input appears to be mmCIF, not PDB. Please upload a .pdb formatted file."]
+
+    lines = pdb_text.splitlines()
+    atom_like_count = 0
+    has_end = False
+
+    for idx, line in enumerate(lines, start=1):
+        if not line:
+            continue
+
+        record = (line[:6].strip().upper() if len(line) >= 6 else "").strip()
+        if record == "END":
+            has_end = True
+
+        if record and record not in _KNOWN_PDB_RECORDS:
+            # Many files have extra records; warn rather than error.
+            warnings.append(f"Line {idx}: unknown record type '{record}'.")
+
+        if record in {"ATOM", "HETATM"}:
+            atom_like_count += 1
+
+            # Require coordinates columns (x,y,z) to exist.
+            if len(line) < 54:
+                errors.append(f"Line {idx}: {record} line is too short for coordinates (expected >= 54 chars).")
+                continue
+
+            # Validate chain ID and residue sequence fields.
+            chain_id = line[21:22]
+            if len(chain_id) != 1:
+                errors.append(f"Line {idx}: invalid chain ID column.")
+
+            resseq_raw = line[22:26].strip()
+            if not resseq_raw:
+                errors.append(f"Line {idx}: missing residue sequence number (resSeq).")
+            else:
+                try:
+                    int(resseq_raw)
+                except ValueError:
+                    errors.append(f"Line {idx}: invalid residue sequence number '{resseq_raw}'.")
+
+            # Validate coordinates are parseable floats.
+            for label, sl in ("x", line[30:38]), ("y", line[38:46]), ("z", line[46:54]):
+                try:
+                    float(sl.strip())
+                except ValueError:
+                    errors.append(f"Line {idx}: invalid {label} coordinate '{sl.strip()}'.")
+
+    if atom_like_count == 0:
+        errors.append("No ATOM/HETATM records found; not a valid PDB structure.")
+
+    if not has_end:
+        warnings.append("PDB does not contain an END record.")
+
+    return warnings, errors
+
+
+def _collect_biopython_strict_warnings(pdb_text: str) -> List[str]:
+    """Run a strict Biopython parse (PERMISSIVE=False) and collect warnings.
+
+    This is non-fatal: if strict parsing fails, we return a warning rather than
+    blocking the request (since we still parse chains with the permissive parser).
+    """
+    if not isinstance(pdb_text, str) or not pdb_text.strip():
+        return []
+
+    caught: List[str] = []
+    with py_warnings.catch_warnings(record=True) as records:
+        py_warnings.simplefilter("always", category=PDBConstructionWarning)
+        try:
+            strict_parser = PDBParser(QUIET=False, PERMISSIVE=False)
+            strict_parser.get_structure("strict", io.StringIO(pdb_text))
+        except Exception as exc:
+            caught.append(f"Biopython strict parse failed: {exc}")
+
+        for w in records:
+            # Some Biopython warnings come through without the PDBConstructionWarning
+            # category filter; keep anything we captured here.
+            msg = str(getattr(w, "message", w))
+            if msg:
+                caught.append(f"Biopython: {msg}")
+
+    # De-duplicate while preserving order
+    out: List[str] = []
+    seen = set()
+    for item in caught:
+        key = item.strip()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        out.append(item)
+    return out
+
+
+def _standardize_pdb_text_with_biopython(pdb_text: str) -> Tuple[str, List[str]]:
+    """Rewrite PDB text using Biopython to standardize formatting.
+
+    - Adds a REMARK line to explicitly mark pypept-api standardization
+    - Ensures an END record exists
+
+    Returns: (standardized_text, warnings)
+    """
+    warnings: List[str] = []
+
+    if not isinstance(pdb_text, str) or not pdb_text.strip():
+        return pdb_text, ["Cannot standardize empty PDB content."]
+
+    # Parse permissively to maximize chance of round-trip.
+    try:
+        parser = PDBParser(QUIET=True)
+        structure = parser.get_structure("std", io.StringIO(pdb_text))
+    except Exception as exc:
+        return pdb_text, [f"Standardization skipped (Biopython parse failed): {exc}"]
+
+    try:
+        buf = io.StringIO()
+        io_writer = PDBIO()
+        io_writer.set_structure(structure)
+        io_writer.save(buf)
+        rewritten = buf.getvalue()
+    except Exception as exc:
+        return pdb_text, [f"Standardization skipped (Biopython write failed): {exc}"]
+
+    # Prepend REMARK describing standardization.
+    # Keep it short and PDB-ish (REMARK columns are flexible).
+    ts = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    remark = f"REMARK   1 Standardized by pypept-api (Bio.PDB.PDBIO) at {ts}"
+    if rewritten and not rewritten.startswith("REMARK"):
+        rewritten = remark + "\n" + rewritten
+    else:
+        rewritten = remark + "\n" + (rewritten or "")
+
+    # Ensure END exists (some writers include it; make sure anyway).
+    stripped_lines = [ln.rstrip("\r") for ln in rewritten.splitlines() if ln.strip()]
+    if not stripped_lines or stripped_lines[-1].strip().upper() != "END":
+        rewritten = rewritten.rstrip() + "\nEND\n"
+
+    # Light sanity checks
+    if "TER" not in rewritten:
+        warnings.append("Standardized PDB contains no TER records.")
+
+    return rewritten, warnings
 
 
 def allocate_template_path() -> tuple[str, Path]:
@@ -61,7 +266,13 @@ def _chains_from_pdb(text: str) -> List[Dict]:
         )
     return chains_out
 
-def handle_template_upload(pdb_text: str, chains: List[Dict], source: dict) -> dict:
+def handle_template_upload(
+    pdb_text: str,
+    chains: List[Dict],
+    source: dict,
+    *,
+    warnings: Optional[List[str]] = None,
+) -> dict:
     try:
         db = get_db()
         templates_col = db.scaffolds
@@ -75,6 +286,7 @@ def handle_template_upload(pdb_text: str, chains: List[Dict], source: dict) -> d
             "source": source,
             "pdb_path": str(pdb_path),
             "chains": chains,
+            "warnings": list(warnings or []),
             "created_at": datetime.now(),
             "expires_at": datetime.now() + timedelta(days=2)
         }
@@ -83,8 +295,32 @@ def handle_template_upload(pdb_text: str, chains: List[Dict], source: dict) -> d
     except Exception as e:
         raise RuntimeError("Database connection error.") from e
 
-def parse_pdb_file(file_storage=None, pdb_id: str = None) -> List[Dict]:
+def parse_pdb_file(file_storage=None, pdb_id: str = None, *, standardize: bool = True) -> Dict:
     pdb_text = _load_pdb_text(file_storage, pdb_id)
+
+    warnings, errors = _validate_pdb_text(pdb_text)
+    if errors:
+        raise ValueError("Invalid PDB format: " + "; ".join(errors))
+
+    biopython_warnings = _collect_biopython_strict_warnings(pdb_text)
+    if biopython_warnings:
+        warnings = list(warnings) + biopython_warnings
+
+    if standardize:
+        standardized_text, std_warnings = _standardize_pdb_text_with_biopython(pdb_text)
+        if std_warnings:
+            warnings = list(warnings) + std_warnings
+
+        # If standardization produces something invalid per our validator, fall back.
+        _w2, e2 = _validate_pdb_text(standardized_text)
+        if e2:
+            warnings = list(warnings) + [
+                "Standardization output failed validation; falling back to original input.",
+                "Standardization errors: " + "; ".join(e2),
+            ]
+        else:
+            pdb_text = standardized_text
+
     chains = _chains_from_pdb(text=pdb_text)
 
     source = {
@@ -92,18 +328,21 @@ def parse_pdb_file(file_storage=None, pdb_id: str = None) -> List[Dict]:
         "pdb_id": pdb_id.strip().upper() if pdb_id else file_storage.filename if file_storage else None,
     }
 
-    template_doc = handle_template_upload(pdb_text=pdb_text, chains=chains, source=source)
+    if standardize:
+        source = {**source, "standardized": True, "standardizer": "biopython_pdbio"}
+
+    template_doc = handle_template_upload(pdb_text=pdb_text, chains=chains, source=source, warnings=warnings)
     return template_doc
 
-def get_template_by_id(template_id: str, properties: dict = {}) -> tuple[str, dict]:
+def get_template_by_id(template_id: str, properties: Optional[dict] = None) -> tuple[str, dict]:
     db = get_db()
     templates_col = db.scaffolds
     properties = properties or {}
     doc = templates_col.find_one({"_id": template_id}, properties)
     if not doc:
         raise ValueError("Unknown template_id")
-    # pdb_text = Path(doc["pdb_path"]).read_text()
-    return doc
+    pdb_text = Path(doc["pdb_path"]).read_text()
+    return pdb_text, doc
 
 def delete_expired_templates():
     db = get_db()

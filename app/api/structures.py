@@ -32,6 +32,9 @@ def parse_pdb():
     try:
         file_storage = request.files.get('file')
 
+        standardize_raw = request.args.get("standardize", "true")
+        standardize = str(standardize_raw).lower() not in {"0", "false", "no"}
+
         pdb_id = None
         if request.is_json:
             data = request.get_json(silent=True) or {}
@@ -39,11 +42,23 @@ def parse_pdb():
         else:
             pdb_id = request.form.get("pdb_id")
 
-        template_doc = parse_pdb_file(file_storage=file_storage, pdb_id=pdb_id)
-        return jsonify({"status": "success", "data": template_doc}), 200
+        template_doc = parse_pdb_file(file_storage=file_storage, pdb_id=pdb_id, standardize=standardize)
+        warnings = template_doc.get("warnings") if isinstance(template_doc, dict) else None
+        return jsonify({"status": "success", "data": template_doc, "warnings": list(warnings or [])}), 200
     except ValueError as ve:
         logger.error(f"ValueError: {ve}")
-        return jsonify({"status": "error", "message": str(ve)}), 400
+
+        message = str(ve)
+        errors = None
+        if message.startswith("Invalid PDB format:"):
+            tail = message.split(":", 1)[1].strip()
+            if tail:
+                errors = [p.strip() for p in tail.split(";") if p.strip()]
+
+        payload = {"status": "error", "message": message}
+        if errors is not None:
+            payload["errors"] = errors
+        return jsonify(payload), 400
     except PyMongoError as pme:
         logger.error(f"Database error: {pme}")
         return jsonify({"status": "error", "message": "Database error occurred."}), 500
