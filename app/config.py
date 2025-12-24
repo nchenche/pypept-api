@@ -77,6 +77,27 @@ class Config:
         "max_age": 600,
     }
 
+    # --- Celery / Redis (async jobs) ---
+    # These are not used by the HTTP app directly yet (Slice 1), but they define
+    # the default configuration for the upcoming background job system.
+    REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+    CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", REDIS_URL)
+    CELERY_RESULT_BACKEND = os.getenv("CELERY_RESULT_BACKEND", REDIS_URL)
+
+    # Time limits (seconds). Use a hard limit for runaway jobs.
+    CELERY_TASK_SOFT_TIME_LIMIT = int(os.getenv("CELERY_TASK_SOFT_TIME_LIMIT", "1800"))
+    CELERY_TASK_TIME_LIMIT = int(os.getenv("CELERY_TASK_TIME_LIMIT", "2100"))
+
+    # Reliability tuning. For CPU-bound RDKit work, keep prefetch low.
+    CELERY_WORKER_PREFETCH_MULTIPLIER = int(
+        os.getenv("CELERY_WORKER_PREFETCH_MULTIPLIER", "1")
+    )
+    CELERY_TASK_ACKS_LATE = _get_env_bool("CELERY_TASK_ACKS_LATE", True)
+    CELERY_TASK_TRACK_STARTED = _get_env_bool("CELERY_TASK_TRACK_STARTED", True)
+
+    # Mongo job retention (days) for conformer job documents.
+    CONFORMER_JOBS_TTL_DAYS = int(os.getenv("CONFORMER_JOBS_TTL_DAYS", "7"))
+
 
 class DevelopmentConfig(Config):
     DEBUG = True
