@@ -199,6 +199,83 @@ HTTPie:
 http :5000/api/core/molecules/conformer_jobs/$JOB_ID db_name==pepedit
 ```
 
+Typical status payloads (examples):
+
+Queued:
+
+```json
+{
+	"status": "success",
+	"data": {
+		"job_id": "7b3c...",
+		"state": "queued",
+		"progress": null,
+		"result_ref": null,
+		"error": null
+	},
+	"meta": {"timestamp": "2025-12-25T12:00:00Z"}
+}
+```
+
+Running (progress updates during embedding attempts):
+
+```json
+{
+	"status": "success",
+	"data": {
+		"job_id": "7b3c...",
+		"state": "running",
+		"progress": {
+			"stage": "embedding",
+			"message": "Embedding (12/75, ratio=0.8, seed=123456)",
+			"raw": {"stage": "embedding", "current": 12, "total": 75, "mapping_ratio": 0.8, "seed": 123456}
+		},
+		"result_ref": null,
+		"error": null
+	},
+	"meta": {"timestamp": "2025-12-25T12:00:10Z"}
+}
+```
+
+Success (result available):
+
+```json
+{
+	"status": "success",
+	"data": {
+		"job_id": "7b3c...",
+		"state": "success",
+		"progress": {"stage": "success", "message": "Done"},
+		"result_ref": {
+			"properties": {
+				"BILN": "A-A-dI-A-A.A-C",
+				"SMILES": "...",
+				"PDB": "...",
+				"SDF": "..."
+			}
+		},
+		"error": null
+	},
+	"meta": {"timestamp": "2025-12-25T12:01:00Z"}
+}
+```
+
+Failed:
+
+```json
+{
+	"status": "success",
+	"data": {
+		"job_id": "7b3c...",
+		"state": "failed",
+		"progress": {"stage": "failed", "message": "Unhandled exception"},
+		"result_ref": null,
+		"error": {"type": "ConformerGenerationError", "message": "Embedding failed"}
+	},
+	"meta": {"timestamp": "2025-12-25T12:01:00Z"}
+}
+```
+
 #### 3) List jobs
 
 Anonymous jobs:
