@@ -523,6 +523,7 @@ def generate_conformer(
     owner_id: str | None = None,
     embed_params: dict = {},
     num_confs: int = 1,
+    progress_callback=None,
     mapping_ratios: List[Tuple[float, float]] = [
         (1.0, 5),
         (0.9, 10),
@@ -535,6 +536,9 @@ def generate_conformer(
 
     logger.info(f"Embedding parameters: {embed_params}")
 
+    if progress_callback is not None:
+        progress_callback({"stage": "setup", "message": "Setting up BILN molecule"})
+
     ####### SETTING UP BILN MOLECULE ########
     logger.info("Setting up BILN molecule from sequence")
     rd_mol, pp_mol, pp_seq = get_molecule(biln, db_name=db_name, owner_id=owner_id)
@@ -543,6 +547,8 @@ def generate_conformer(
     if is_protonated:
         # --- Protonate before conformer generation ---
         logger.info("Protonating ROMol according to pH before conformer generation")
+        if progress_callback is not None:
+            progress_callback({"stage": "protonation", "message": "Protonating molecule"})
         try:
             romol_protonated, protonated_smiles = protonate_romol_for_ph(
                 rd_mol, ph_value=ph_value
@@ -562,6 +568,13 @@ def generate_conformer(
     if constraints:
         ####### SETTING UP SECONDARY STRUCTURE CONSTRAINTS ########
         logger.info("Setting up secondary structure constraints for embedding")
+        if progress_callback is not None:
+            progress_callback(
+                {
+                    "stage": "constraints",
+                    "message": "Applying secondary structure constraints",
+                }
+            )
         # 1. Get backbones per chain
         backbone_by_chain = get_backbones(molecule=pp_mol, add_chirality=True)
 
@@ -589,6 +602,8 @@ def generate_conformer(
 
     ####### EMBEDDING ########
     logger.info("Starting embedding process")
+    if progress_callback is not None:
+        progress_callback({"stage": "embedding", "message": "Starting embedding"})
 
     # Embedding parameters
     parameters = set_parameters(
@@ -607,10 +622,13 @@ def generate_conformer(
         parameters=parameters,
         mapping_ratios=mapping_ratios,
         numConfs=num_confs,
+        progress_callback=progress_callback,
     )
 
     if not result:
         logger.error("Embedding failed for all conformers.")
+        if progress_callback is not None:
+            progress_callback({"stage": "failed", "message": "Embedding failed"})
         return result, None
 
     # Post-processing: translate fragments if multiple disconnected parts
@@ -621,10 +639,17 @@ def generate_conformer(
     # Remove hydrogens if specified
     if no_hydrogens:
         logger.info("Removing hydrogens from the molecule")
+        if progress_callback is not None:
+            progress_callback({"stage": "post", "message": "Removing hydrogens"})
         rd_mol = Chem.RemoveHs(rd_mol)
 
     # Generate and set molecular properties
+    if progress_callback is not None:
+        progress_callback({"stage": "finalize", "message": "Generating properties"})
     rd_mol = setup_molecular_properties(mol=rd_mol, biln=biln)
+
+    if progress_callback is not None:
+        progress_callback({"stage": "success", "message": "Done"})
 
     return result, rd_mol
 

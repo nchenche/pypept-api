@@ -21,6 +21,15 @@ def create_app(config_name):
     # Configure logging early so all subsequent imports/handlers respect the level.
     configure_logging(app.config.get("LOG_LEVEL"))
 
+    # Initialize Celery config from Flask config (async jobs).
+    try:
+        from app.tasks.celery_app import init_celery
+
+        init_celery(app)
+    except Exception:
+        # Celery wiring should not prevent the HTTP app from starting.
+        logger.exception("Failed to initialize Celery")
+
     # Ensure data directories exist
     Path(app.config["UPLOAD_FOLDER"]).mkdir(parents=True, exist_ok=True)
     Path(app.config["EXPORT_FOLDER"]).mkdir(parents=True, exist_ok=True)

@@ -95,6 +95,10 @@ class Config:
     CELERY_TASK_ACKS_LATE = _get_env_bool("CELERY_TASK_ACKS_LATE", True)
     CELERY_TASK_TRACK_STARTED = _get_env_bool("CELERY_TASK_TRACK_STARTED", True)
 
+    # Testing/dev option: execute tasks inline in-process.
+    CELERY_TASK_ALWAYS_EAGER = _get_env_bool("CELERY_TASK_ALWAYS_EAGER", False)
+    CELERY_TASK_EAGER_PROPAGATES = _get_env_bool("CELERY_TASK_EAGER_PROPAGATES", False)
+
     # Mongo job retention (days) for conformer job documents.
     CONFORMER_JOBS_TTL_DAYS = int(os.getenv("CONFORMER_JOBS_TTL_DAYS", "7"))
 

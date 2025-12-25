@@ -1,8 +1,17 @@
 from pathlib import Path
 import json
 from flask import Blueprint, jsonify, request
-from datetime import datetime
+from datetime import datetime, timezone
 import uuid
+
+from app.services.conformer_jobs_service import (
+    create_job,
+    get_job,
+    list_jobs,
+    serialize_job,
+    update_job,
+)
+from app.tasks.celery_app import celery_app
 
 from app.config import Config
 from app.services import pypept_service, utils
@@ -404,72 +413,198 @@ def generate_conformer():
             biln="A-A-dI-A-A.A-C" \
             ss_constraints:='["-----", "HH"]'
     """
+    """Async entrypoint: enqueue conformer generation and return a job_id."""
+    payload = request.get_json(silent=True) or {}
+    biln = payload.get("biln")
+    if not biln:
+        return _error_response("Missing 'biln'", 400)
+
+    db_name = payload.get("db_name") or request.args.get("db_name") or "pepedit"
+    owner_id = payload.get("owner_id") or request.args.get("owner_id")
+    embed_params = payload.get("embed_params", {"use_random_coords": True, "timeout": 50})
+
+    query_params = request.args
+    no_hydrogens = query_params.get("no_hydrogens", "true").lower() == "true"
+    ph_value = query_params.get("ph_value", default=7.4, type=float)
+    is_protonated = query_params.get("is_protonated", default="true").lower() == "true"
+
+    job_id = str(uuid.uuid4())
+    task_payload = dict(payload)
+    task_payload.update(
+        {
+            "db_name": db_name,
+            "owner_id": owner_id,
+            "embed_params": embed_params,
+            "no_hydrogens": no_hydrogens,
+            "ph_value": ph_value,
+            "is_protonated": is_protonated,
+        }
+    )
+
     try:
-        data = request.get_json()
-        biln = data.get("biln", None)
-        ss_constraints = data.get("ss_constraints", None)
-        embed_params = data.get("embed_params", {"use_random_coords": True, "timeout": 50})
+        ttl_days = int(getattr(Config, "CONFORMER_JOBS_TTL_DAYS", 7))
+    except Exception:
+        ttl_days = 7
 
-        db_name = data.get("db_name") or request.args.get("db_name") or "pepedit"
-        owner_id = data.get("owner_id") or request.args.get("owner_id")
-
-        # Extract query parameters
-        query_params = request.args
-        no_hydrogens = query_params.get("no_hydrogens", "true").lower() == "true"
-        ph_value = query_params.get("ph_value", default=7.4, type=float)
-        is_protonated = query_params.get("is_protonated", default="true").lower() == "true"
-
-        print("Parameters received:", json.dumps(data, indent=2))
-
-        result, rd_mol = pypept_service.generate_conformer(
-            biln=biln,
-            constraints=ss_constraints,
-            no_hydrogens=no_hydrogens,
-            is_protonated=is_protonated,
-            ph_value=ph_value,
+    try:
+        # Create a new conformer job entry in the database
+        create_job(
+            job_id=job_id,
             db_name=db_name,
             owner_id=owner_id,
-            embed_params=embed_params,
+            ttl_days=ttl_days,
+            inputs={"payload": task_payload, "query_params": query_params.to_dict()},
         )
+    except Exception as exc:
+        logger.exception("Failed to create conformer job")
+        return _error_response(f"Failed to create job: {exc}", 500)
 
-        logger.info("Conformer generation result: %s", result)
-        if result is False:
-            response = {
-                "status": "error",
-                "message": "Failed to generate conformer with secondary structure constraints.",
-                "meta": {
-                    "timestamp": datetime.now().isoformat() + "Z",
-                    "error_code": 500,
-                },
-            }
-            logger.error("Failed to generate conformer with secondary structure constraints.")
-            return jsonify(response), 500
-        
-    
-        response = {
-            "status": "success",
-            "data": rd_mol.GetPropsAsDict(),
-            "meta": {
-                "timestamp": datetime.now().isoformat() + "Z",
-                "inputs": data,
-                "query_params": query_params.to_dict(),
-            },
-        }
-        return response, 200
-    except Exception as e:
-        return (
-            jsonify(
-                {
-                    "status": "error",
-                    "message": f"An unexpected error occurred: {str(e)}",
-                    "meta": {
-                        "timestamp": datetime.now().isoformat() + "Z",
-                        "error_code": 500,
-                    },
-                }
-            ),
-            500,
+    try:
+        from app.tasks.conformer_tasks import generate_conformer_task
+        # Enqueue the conformer generation task asynchronously
+        async_result = generate_conformer_task.apply_async(
+            args=[job_id, task_payload],
+            task_id=job_id,
         )
+        # Update the job entry with the Celery task ID
+        update_job(
+            job_id=job_id,
+            db_name=db_name,
+            celery_task_id=async_result.id,
+        )
+    except Exception as exc:
+        logger.exception("Failed to enqueue conformer job")
+        # Mark the job as failed due to enqueue error
+        update_job(
+            job_id=job_id,
+            db_name=db_name,
+            state="failed",
+            error={"type": type(exc).__name__, "message": str(exc)},
+        )
+        return _error_response(f"Failed to enqueue job: {exc}", 503)
+
+    return (
+        jsonify(
+            {
+                "status": "success",
+                "data": {
+                    "job_id": job_id,
+                    "status_url": f"/api/core/molecules/conformer_jobs/{job_id}",
+                    "cancel_url": f"/api/core/molecules/conformer_jobs/{job_id}/cancel",
+                },
+                "meta": {"timestamp": datetime.now().isoformat() + "Z"},
+            }
+        ),
+        202,
+    )
+
+
+@bp.route("/molecules/conformer_jobs", methods=["GET"])
+def list_conformer_jobs():
+    db_name = request.args.get("db_name") or "pepedit"
+    owner_id = request.args.get("owner_id")
+    scope = request.args.get("scope")
+    limit = request.args.get("limit", default=50, type=int)
+    before_raw = request.args.get("before")
+
+    before_dt = None
+    if before_raw:
+        try:
+            # Accept either plain ISO or a trailing 'Z'.
+            before_dt = datetime.fromisoformat(before_raw.replace("Z", "+00:00"))
+        except Exception:
+            return _error_response("Invalid 'before' (expected ISO datetime)", 400)
+
+    try:
+        docs = list_jobs(
+            db_name=db_name,
+            owner_id=owner_id,
+            scope=scope,
+            limit=limit,
+            before=before_dt,
+        )
+    except Exception as exc:
+        logger.exception("Failed to list jobs")
+        return _error_response(f"Failed to list jobs: {exc}", 500)
+
+    items = [serialize_job(d) for d in docs]
+    next_before = items[-1]["created_at"] if items else None
+
+    return (
+        jsonify(
+            {
+                "status": "success",
+                "data": {"items": items, "next": {"before": next_before}},
+                "meta": {"timestamp": datetime.now().isoformat() + "Z"},
+            }
+        ),
+        200,
+    )
+
+
+@bp.route("/molecules/conformer_jobs/<job_id>", methods=["GET"])
+def get_conformer_job(job_id: str):
+    db_name = request.args.get("db_name") or "pepedit"
+    try:
+        doc = get_job(job_id=job_id, db_name=db_name)
+    except Exception as exc:
+        logger.exception("Failed to fetch job")
+        return _error_response(f"Failed to fetch job: {exc}", 500)
+
+    if not doc:
+        return _error_response("Job not found", 404)
+
+    return (
+        jsonify(
+            {
+                "status": "success",
+                "data": serialize_job(doc),
+                "meta": {"timestamp": datetime.now().isoformat() + "Z"},
+            }
+        ),
+        200,
+    )
+
+
+@bp.route("/molecules/conformer_jobs/<job_id>/cancel", methods=["POST"])
+def cancel_conformer_job(job_id: str):
+    db_name = request.args.get("db_name") or "pepedit"
+    doc = get_job(job_id=job_id, db_name=db_name)
+    if not doc:
+        return _error_response("Job not found", 404)
+
+    state = doc.get("state")
+    if state in {"success", "failed", "canceled"}:
+        return _error_response(f"Job already finished (state={state})", 409)
+
+    celery_task_id = doc.get("celery_task_id") or job_id
+
+    # Mark canceled in Mongo first (the worker may be killed immediately).
+    update_job(
+        job_id=job_id,
+        db_name=db_name,
+        cancel_requested=True,
+        state="canceled",
+        finished_at=datetime.now(timezone.utc),
+        progress={"stage": "canceled", "message": "Canceled by user"},
+    )
+
+    try:
+        celery_app.control.revoke(celery_task_id, terminate=True, signal="SIGTERM")
+    except Exception:
+        logger.exception("Failed to revoke celery task")
+        # Do not fail the API request: state is already set to canceled.
+
+    return (
+        jsonify(
+            {
+                "status": "success",
+                "data": {"job_id": job_id, "state": "canceled"},
+                "meta": {"timestamp": datetime.now().isoformat() + "Z"},
+            }
+        ),
+        200,
+    )
 
 @bp.route("/molecules/generate_3d_from_template", methods=["POST"])
 def generate_conformer_from_template():

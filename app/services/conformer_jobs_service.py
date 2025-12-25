@@ -1,0 +1,197 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Any, Optional
+
+from pypeptdb.database.utils.db_connection import get_db
+
+
+CONFORMER_JOBS_COLLECTION = "conformer_jobs"
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _scope_for_owner(owner_id: str | None) -> str:
+    return "owner" if owner_id else "anonymous"
+
+
+def _default_expires_at(*, ttl_days: int) -> datetime:
+    return _utcnow() + timedelta(days=ttl_days)
+
+
+def ensure_conformer_jobs_indexes(*, db_name: str = "pepedit") -> None:
+    """Ensure indexes exist for listing + TTL cleanup.
+
+    Best-effort: failures should not break API behavior.
+
+    TTL index is on `expires_at` with `expireAfterSeconds=0`.
+    """
+    db = get_db(name=db_name)
+    coll = db[CONFORMER_JOBS_COLLECTION]
+
+    try:
+        coll.create_index("expires_at", expireAfterSeconds=0)
+    except Exception:
+        pass
+
+    # Listing indexes
+    try:
+        coll.create_index([("owner_id", 1), ("created_at", -1)])
+    except Exception:
+        pass
+
+    try:
+        coll.create_index([("scope", 1), ("created_at", -1)])
+    except Exception:
+        pass
+
+    try:
+        coll.create_index([("owner_id", 1), ("state", 1), ("updated_at", -1)])
+    except Exception:
+        pass
+
+
+def create_job(
+    *,
+    job_id: str,
+    db_name: str = "pepedit",
+    owner_id: str | None = None,
+    ttl_days: int = 7,
+    inputs: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    if not job_id or not isinstance(job_id, str) or not job_id.strip():
+        raise ValueError("job_id is required")
+
+    ensure_conformer_jobs_indexes(db_name=db_name)
+
+    now = _utcnow()
+    doc: dict[str, Any] = {
+        "_id": job_id,
+        "job_id": job_id,
+        "db_name": db_name,
+        "scope": _scope_for_owner(owner_id),
+        "owner_id": owner_id,
+        "state": "queued",
+        "created_at": now,
+        "updated_at": now,
+        "started_at": None,
+        "finished_at": None,
+        "expires_at": _default_expires_at(ttl_days=ttl_days),
+        "celery_task_id": None,
+        "cancel_requested": False,
+        "progress": None,
+        "result_ref": None,
+        "error": None,
+        "inputs": inputs or {},
+    }
+
+    db = get_db(name=db_name)
+    coll = db[CONFORMER_JOBS_COLLECTION]
+    coll.insert_one(doc)
+    return doc
+
+
+def get_job(*, job_id: str, db_name: str = "pepedit") -> Optional[dict[str, Any]]:
+    db = get_db(name=db_name)
+    coll = db[CONFORMER_JOBS_COLLECTION]
+    return coll.find_one({"_id": job_id})
+
+
+def update_job(
+    *,
+    job_id: str,
+    db_name: str = "pepedit",
+    state: str | None = None,
+    celery_task_id: str | None = None,
+    cancel_requested: bool | None = None,
+    progress: dict[str, Any] | None = None,
+    result_ref: dict[str, Any] | None = None,
+    error: dict[str, Any] | None = None,
+    started_at: datetime | None = None,
+    finished_at: datetime | None = None,
+) -> None:
+    db = get_db(name=db_name)
+    coll = db[CONFORMER_JOBS_COLLECTION]
+
+    updates: dict[str, Any] = {"updated_at": _utcnow()}
+    if state is not None:
+        updates["state"] = state
+    if celery_task_id is not None:
+        updates["celery_task_id"] = celery_task_id
+    if cancel_requested is not None:
+        updates["cancel_requested"] = bool(cancel_requested)
+    if progress is not None:
+        updates["progress"] = progress
+    if result_ref is not None:
+        updates["result_ref"] = result_ref
+    if error is not None:
+        updates["error"] = error
+    if started_at is not None:
+        updates["started_at"] = started_at
+    if finished_at is not None:
+        updates["finished_at"] = finished_at
+
+    coll.update_one({"_id": job_id}, {"$set": updates})
+
+
+def list_jobs(
+    *,
+    db_name: str = "pepedit",
+    owner_id: str | None = None,
+    scope: str | None = None,
+    limit: int = 50,
+    before: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """List jobs for owner or anonymous scope.
+
+    - If owner_id is provided: filters by owner_id.
+    - Else if scope is provided: filters by scope ("anonymous"|"owner").
+    - Else: returns all jobs (admin-style).
+
+    `before` enables pagination by created_at.
+    """
+
+    limit = max(1, min(int(limit), 200))
+
+    query: dict[str, Any] = {}
+    if owner_id:
+        query["owner_id"] = owner_id
+    elif scope:
+        query["scope"] = scope
+
+    if before is not None:
+        query["created_at"] = {"$lt": before}
+
+    db = get_db(name=db_name)
+    coll = db[CONFORMER_JOBS_COLLECTION]
+    return list(coll.find(query).sort("created_at", -1).limit(limit))
+
+
+def serialize_job(doc: dict[str, Any]) -> dict[str, Any]:
+    def _iso(value: Any) -> Any:
+        if isinstance(value, datetime):
+            if value.tzinfo is None:
+                # Treat naive timestamps as UTC for backward compatibility.
+                return value.isoformat() + "Z"
+            return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+        return value
+
+    return {
+        "job_id": doc.get("job_id") or doc.get("_id"),
+        "db_name": doc.get("db_name"),
+        "scope": doc.get("scope"),
+        "owner_id": doc.get("owner_id"),
+        "state": doc.get("state"),
+        "cancel_requested": doc.get("cancel_requested"),
+        "celery_task_id": doc.get("celery_task_id"),
+        "progress": doc.get("progress"),
+        "result_ref": doc.get("result_ref"),
+        "error": doc.get("error"),
+        "created_at": _iso(doc.get("created_at")),
+        "updated_at": _iso(doc.get("updated_at")),
+        "started_at": _iso(doc.get("started_at")),
+        "finished_at": _iso(doc.get("finished_at")),
+        "expires_at": _iso(doc.get("expires_at")),
+    }

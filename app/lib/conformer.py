@@ -3,7 +3,7 @@ import matplotlib.pyplot as plt
 from pathlib import Path
 from dataclasses import dataclass
 from datetime import datetime
-from typing import List, Dict, Tuple, Optional
+from typing import List, Dict, Tuple, Optional, Callable, Any
 import random
 from rdkit import Chem, DistanceGeometry
 from rdkit.Chem import AllChem, rdMolTransforms
@@ -202,6 +202,7 @@ def iterative_embed(
     default_params: Chem.rdDistGeom.EmbedParameters = AllChem.ETKDGv3(),
     mapping_ratios: List[Tuple[float, int]] | None = None,
     numConfs: int = 1,
+    progress_callback: Callable[[dict[str, Any]], None] | None = None,
 ) -> bool:
     """
     Try to embed `rd_mol`.
@@ -251,6 +252,17 @@ def iterative_embed(
             # params = base_params  # deepcopy(base_params)
             params.randomSeed = random.randrange(1, 2**31)
 
+            if progress_callback is not None:
+                progress_callback(
+                    {
+                        "stage": "embedding",
+                        "mode": "no_coordmap",
+                        "current": attempt + 1,
+                        "total": total_attempts,
+                        "seed": int(params.randomSeed),
+                    }
+                )
+
             print(f"Embedding attempt {attempt+1} (no coordMap)...")
             if _try_embed(params):
                 return True
@@ -258,11 +270,14 @@ def iterative_embed(
         return False
 
     # ---- Case B: coord map(s) provided -> iterative partial coordMap embedding ----
+    total_attempts = sum(attempts for _, attempts in mapping_ratios) or 0
+    attempt_index = 0
     for mapping_ratio, attempts in mapping_ratios:
         if not (0.0 < mapping_ratio <= 1.0):
             continue
 
         for attempt in range(attempts):
+            attempt_index += 1
             combined_cmap: Dict[int, Point3D] = {}
             for cmap in coord_maps:
                 n_select = max(1, int(len(cmap) * mapping_ratio))
@@ -273,6 +288,18 @@ def iterative_embed(
             # params = base_params  # deepcopy(base_params)
             params.SetCoordMap(combined_cmap)
             params.randomSeed = random.randrange(1, 2**31)
+
+            if progress_callback is not None:
+                progress_callback(
+                    {
+                        "stage": "embedding",
+                        "mode": "coordmap",
+                        "current": attempt_index,
+                        "total": total_attempts,
+                        "mapping_ratio": float(mapping_ratio),
+                        "seed": int(params.randomSeed),
+                    }
+                )
 
             print(f"Embedding attempt {attempt+1} with mapping ratio {mapping_ratio}...")
             if _try_embed(params):

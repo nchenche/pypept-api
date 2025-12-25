@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+import os
+from typing import Any
+
+from celery import Celery
+
+
+celery_app = Celery("pypept_api")
+
+
+def _env_bool(name: str, default: bool) -> bool:
+  raw = os.getenv(name)
+  if raw is None:
+    return default
+  return str(raw).strip().lower() in {"1", "true", "yes", "y", "on"}
+
+
+def init_celery(flask_app: Any | None = None) -> Celery:
+  """Initialize the shared Celery instance.
+
+  This is meant to be called from the Flask app factory.
+
+  Notes:
+  - For reliable immediate termination (revoke(terminate=True)), run workers with
+    a prefork pool (Celery default). Thread/gevent pools cannot be killed the same way.
+  """
+
+  if flask_app is not None:
+    conf = flask_app.config
+    redis_url = conf.get("REDIS_URL")
+    broker_url = conf.get("CELERY_BROKER_URL")
+    result_backend = conf.get("CELERY_RESULT_BACKEND")
+    always_eager = bool(conf.get("CELERY_TASK_ALWAYS_EAGER", False))
+    eager_propagates = bool(conf.get("CELERY_TASK_EAGER_PROPAGATES", False))
+    track_started = bool(conf.get("CELERY_TASK_TRACK_STARTED", True))
+    acks_late = bool(conf.get("CELERY_TASK_ACKS_LATE", True))
+    prefetch = int(conf.get("CELERY_WORKER_PREFETCH_MULTIPLIER", 1))
+    soft_limit = int(conf.get("CELERY_TASK_SOFT_TIME_LIMIT", 1800))
+    hard_limit = int(conf.get("CELERY_TASK_TIME_LIMIT", 2100))
+  else:
+    redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+    broker_url = os.getenv("CELERY_BROKER_URL", redis_url)
+    result_backend = os.getenv("CELERY_RESULT_BACKEND", redis_url)
+    always_eager = _env_bool("CELERY_TASK_ALWAYS_EAGER", False)
+    eager_propagates = _env_bool("CELERY_TASK_EAGER_PROPAGATES", False)
+    track_started = _env_bool("CELERY_TASK_TRACK_STARTED", True)
+    acks_late = _env_bool("CELERY_TASK_ACKS_LATE", True)
+    prefetch = int(os.getenv("CELERY_WORKER_PREFETCH_MULTIPLIER", "1"))
+    soft_limit = int(os.getenv("CELERY_TASK_SOFT_TIME_LIMIT", "1800"))
+    hard_limit = int(os.getenv("CELERY_TASK_TIME_LIMIT", "2100"))
+
+  celery_app.conf.update(
+    broker_url=broker_url,
+    result_backend=result_backend,
+    task_track_started=track_started,
+    task_acks_late=acks_late,
+    worker_prefetch_multiplier=prefetch,
+    task_soft_time_limit=soft_limit,
+    task_time_limit=hard_limit,
+    broker_connection_retry_on_startup=True,
+    task_always_eager=always_eager,
+    task_eager_propagates=eager_propagates,
+    task_serializer="json",
+    accept_content=["json"],
+    result_serializer="json",
+    timezone="UTC",
+    enable_utc=True,
+  )
+
+  celery_app.autodiscover_tasks(["app.tasks"])
+  return celery_app
+
+
+# Default initialize from env so `celery -A app.tasks.celery_app.celery_app worker ...`
+# works even without importing the Flask app factory.
+init_celery(None)

@@ -74,3 +74,171 @@ export REDIS_URL=redis://localhost:6379/0
 export CELERY_BROKER_URL=$REDIS_URL
 export CELERY_RESULT_BACKEND=$REDIS_URL
 ```
+
+## Running the Celery worker
+
+Run the Celery worker in a separate terminal (Redis must be running):
+
+```bash
+export REDIS_URL=redis://localhost:6379/0
+celery -A app.tasks.celery_app.celery_app worker -l INFO --concurrency=1
+```
+
+Notes:
+- For reliable immediate cancellation (`revoke(terminate=True)`), the worker must use the default **prefork** pool (avoid gevent/eventlet).
+- Keep `--concurrency` low initially: RDKit conformer generation is CPU/RAM heavy.
+
+
+## Dev loop (Redis + API + worker)
+
+1) Start Redis:
+
+```bash
+docker run -d --name pypept-redis -p 6379:6379 redis:7-alpine
+export REDIS_URL=redis://localhost:6379/0
+```
+
+2) Start the API:
+
+```bash
+export FLASK_ENV=dev
+python wsgi.py --host 0.0.0.0 --port 5000 --verbose
+```
+
+3) Start the Celery worker (new terminal):
+
+```bash
+export REDIS_URL=redis://localhost:6379/0
+celery -A app.tasks.celery_app.celery_app worker -l INFO --concurrency=1
+```
+
+## How async conformer jobs work (Celery + MongoDB)
+
+The conformer generation endpoint is asynchronous: the HTTP request enqueues work and returns immediately with a `job_id`. Your client (React/Vite) polls Mongo-backed status endpoints until completion.
+
+### Components
+
+- **HTTP API**: Core endpoints live under `/api/core` in [app/api/pypept.py](app/api/pypept.py).
+- **Celery**: Task app is created/configured in [app/tasks/celery_app.py](app/tasks/celery_app.py) and initialized from the Flask factory in [app/__init__.py](app/__init__.py).
+- **Worker task**: The conformer job task is [app/tasks/conformer_tasks.py](app/tasks/conformer_tasks.py).
+- **Mongo job storage**: Job documents are stored in the `conformer_jobs` collection via [app/services/conformer_jobs_service.py](app/services/conformer_jobs_service.py).
+
+### Request/processing flow
+
+1) **Client submits a job**
+	- `POST /api/core/molecules/generate_conformer`
+	- Server creates a Mongo `conformer_jobs` document with state `queued` and enqueues a Celery task.
+	- Response is `202 Accepted` with `{job_id, status_url, cancel_url}`.
+
+2) **Worker runs the task**
+	- Celery worker consumes the task `pypept.conformer.generate`.
+	- The task calls `pypept_service.generate_conformer(...)` and periodically updates the Mongo job doc:
+	  - `state`: `running` → `success`/`failed` (or `canceled` if you cancel)
+	  - `progress`: phase + message (and embedding attempt progress)
+	  - `result_ref`: stores output metadata (currently: RDKit props dict)
+
+3) **Client polls status**
+	- `GET /api/core/molecules/conformer_jobs/<job_id>` returns the job state/progress/result.
+
+4) **Client lists jobs (owner/anonymous)**
+	- `GET /api/core/molecules/conformer_jobs?owner_id=<...>&limit=50&before=<ISO>`
+	- or `GET /api/core/molecules/conformer_jobs?scope=anonymous`
+
+5) **Cancellation (immediate termination)**
+	- `POST /api/core/molecules/conformer_jobs/<job_id>/cancel`
+	- Server marks the job as `canceled` in Mongo and calls Celery `revoke(terminate=True)`.
+	- This relies on Celery prefork workers to actually terminate the running child process.
+
+### API examples (curl + HTTPie)
+
+Set a base URL once:
+
+```bash
+export API=http://localhost:5000
+```
+
+#### 1) Start a conformer job
+
+curl:
+
+```bash
+curl -sS -X POST "$API/api/core/molecules/generate_conformer?db_name=pepedit" \
+	-H 'Content-Type: application/json' \
+	-d '{
+		"biln": "A-A-dI-A-A.A-C",
+		"ss_constraints": ["-----", "HH"],
+		"embed_params": {"use_random_coords": true, "timeout": 50},
+		"owner_id": "optional-owner-id"
+	}'
+```
+
+HTTPie:
+
+```bash
+http POST :5000/api/core/molecules/generate_conformer db_name==pepedit \
+	biln="A-A-dI-A-A.A-C" \
+	ss_constraints:='["-----","HH"]' \
+	embed_params:='{"use_random_coords":true,"timeout":50}' \
+	owner_id="optional-owner-id"
+```
+
+You’ll get `202` and a JSON body containing `data.job_id`, `data.status_url`, `data.cancel_url`.
+
+#### 2) Poll job status
+
+curl:
+
+```bash
+JOB_ID="<paste-job-id-here>"
+curl -sS "$API/api/core/molecules/conformer_jobs/$JOB_ID?db_name=pepedit"
+```
+
+HTTPie:
+
+```bash
+http :5000/api/core/molecules/conformer_jobs/$JOB_ID db_name==pepedit
+```
+
+#### 3) List jobs
+
+Anonymous jobs:
+
+```bash
+curl -sS "$API/api/core/molecules/conformer_jobs?db_name=pepedit&scope=anonymous&limit=50"
+```
+
+Owner jobs:
+
+```bash
+OWNER_ID="<your-owner-id>"
+curl -sS "$API/api/core/molecules/conformer_jobs?db_name=pepedit&owner_id=$OWNER_ID&limit=50"
+```
+
+Pagination (use the returned `data.next.before`):
+
+```bash
+BEFORE="2025-12-25T10:00:00Z"
+curl -sS "$API/api/core/molecules/conformer_jobs?db_name=pepedit&owner_id=$OWNER_ID&limit=50&before=$BEFORE"
+```
+
+HTTPie equivalents:
+
+```bash
+http :5000/api/core/molecules/conformer_jobs db_name==pepedit scope==anonymous limit==50
+http :5000/api/core/molecules/conformer_jobs db_name==pepedit owner_id==$OWNER_ID limit==50
+http :5000/api/core/molecules/conformer_jobs db_name==pepedit owner_id==$OWNER_ID limit==50 before==$BEFORE
+```
+
+#### 4) Cancel a running job (immediate termination)
+
+curl:
+
+```bash
+curl -sS -X POST "$API/api/core/molecules/conformer_jobs/$JOB_ID/cancel?db_name=pepedit"
+```
+
+HTTPie:
+
+```bash
+http POST :5000/api/core/molecules/conformer_jobs/$JOB_ID/cancel db_name==pepedit
+```
