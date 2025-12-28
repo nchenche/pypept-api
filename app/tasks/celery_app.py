@@ -66,9 +66,15 @@ def init_celery(flask_app: Any | None = None) -> Celery:
     result_serializer="json",
     timezone="UTC",
     enable_utc=True,
+    # Ensure the worker imports modules that define @celery_app.task functions.
+    # This is the most reliable way to avoid "Received unregistered task".
+    imports=("app.tasks.conformer_tasks",),
   )
 
-  celery_app.autodiscover_tasks(["app.tasks"])
+  # Only force-import task modules in worker-like contexts.
+  # Importing them in the Flask API process can pull in heavy RDKit modules.
+  if flask_app is None or _env_bool("CELERY_IMPORT_TASKS", False):
+    import app.tasks.conformer_tasks  # noqa: F401
   return celery_app
 
 
