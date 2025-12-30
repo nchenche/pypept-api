@@ -45,12 +45,15 @@ def generate_conformer_task(self, job_id: str, payload: dict[str, Any]) -> None:
         nonlocal last_update_at
         now = time.monotonic()
         # throttle writes to mongo
-        if now - last_update_at < 0.5:
+        if now - last_update_at < 0.1:
             return
         last_update_at = now
 
         stage = evt.get("stage")
         message = evt.get("message")
+
+        print("***************************", flush=True)
+        logger.info("Conformer job %s progress: %s", job_id, evt)
 
         if stage == "embedding" and isinstance(evt.get("current"), int) and isinstance(evt.get("total"), int):
             msg_parts = ["Embedding", f"{evt['current']}/{evt['total']}"]

@@ -375,7 +375,7 @@ def handle_template_upload(
     warnings: Optional[List[str]] = None,
 ) -> dict:
     try:
-        db = get_db()
+        db = get_db(silent=True)
         templates_col = db.scaffolds
 
         template_id, pdb_path = allocate_template_path()
@@ -484,7 +484,7 @@ def parse_pdb_file(
     return template_doc
 
 def get_template_by_id(template_id: str, properties: Optional[dict] = None) -> tuple[str, dict]:
-    db = get_db()
+    db = get_db(silent=True)
     templates_col = db.scaffolds
     properties = properties or {}
     doc = templates_col.find_one({"_id": template_id}, properties)
@@ -494,7 +494,7 @@ def get_template_by_id(template_id: str, properties: Optional[dict] = None) -> t
     return pdb_text, doc
 
 def delete_expired_templates():
-    db = get_db()
+    db = get_db(silent=True)
     templates_col = db.scaffolds
     now = datetime.now()
     # find and delete expired templates
@@ -511,7 +511,7 @@ def delete_expired_templates():
     return result.deleted_count
 
 def delete_template_by_id(template_id: str) -> bool:
-    db = get_db()
+    db = get_db(silent=True)
     templates_col = db.scaffolds
     doc = templates_col.find_one({"_id": template_id})
     if not doc:

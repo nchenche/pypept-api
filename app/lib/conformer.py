@@ -235,7 +235,7 @@ def iterative_embed(
             coord_maps = None
 
     def _try_embed(params: Chem.rdDistGeom.EmbedParameters) -> bool:
-        # NOTE: embedFragmentsSeparately should be False only when there are multiple fragments
+        # embedFragmentsSeparately should be False only when there are multiple fragments
         params.embedFragmentsSeparately = not (n_fragments > 1)
 
         if numConfs > 1:
@@ -263,10 +263,10 @@ def iterative_embed(
                     }
                 )
 
-            print(f"Embedding attempt {attempt+1} (no coordMap)...")
+            logger.info(f"Embedding attempt {attempt+1} (no coordMap)...")
             if _try_embed(params):
                 return True
-            print(f"Embedding failed (seed={params.randomSeed}), retrying...")
+            logger.info(f"Embedding failed (seed={params.randomSeed}), retrying...")
         return False
 
     # ---- Case B: coord map(s) provided -> iterative partial coordMap embedding ----
@@ -301,10 +301,10 @@ def iterative_embed(
                     }
                 )
 
-            print(f"Embedding attempt {attempt+1} with mapping ratio {mapping_ratio}...")
+            logger.info(f"Embedding attempt {attempt+1} with mapping ratio {mapping_ratio}...")
             if _try_embed(params):
                 return True
-            print(f"Embedding failed (seed={params.randomSeed}; mapping_ratio={mapping_ratio}), retrying...")
+            logger.info(f"Embedding failed (seed={params.randomSeed}; mapping_ratio={mapping_ratio}), retrying...")
 
     return False
 
@@ -321,47 +321,6 @@ def _find_backbone_indices(mol: Chem.Mol, offset: int=0) -> Dict[str, Optional[i
         return {}
     iN, iCA, iC, iOcarbonyl = m  # mapped order in pattern
     return {"N": iN + offset, "CA": iCA + offset, "C": iC + offset, "O": iOcarbonyl + offset}
-
-def _get_backbones(molecule: Molecule, template_offsets: List[int] = None) -> Dict[int, List[Tuple[int,...]]]:
-    """ Get backbone atom indices for each chain in the molecule. If template_offsets is provided,
-        adjust the backbone atom indices accordingly.
-        
-        Given a template offset of 2 for chain 0, and backbone residues:
-            Chain 0: [res0, res1, res2, res3, res4]
-        Then the adjusted backbone for chain 0 will be:
-            [res2, res3, res4]
-
-    Args:
-        molecule (Molecule): _pypept Molecule object
-        template_offsets (List[int], optional): List of residue offsets corresponding to template fragments. Defaults to None.
-
-    Returns:
-        Dict[int, List[Tuple[int,...]]]: Dictionary mapping chain IDs to lists of backbone atom index tuples
-    """
-    backbone_by_chain = {}
-    for monomer in molecule.monomers:
-        if monomer['m_type'] != "aa":
-            continue
-        chain_id = monomer['m_chainID']
-        if chain_id not in backbone_by_chain:
-            backbone_by_chain[chain_id] = []
-        bb_atoms = _find_backbone_indices(monomer['m_romol'], offset=monomer['offset'])
-        if bb_atoms:
-            backbone_by_chain[chain_id].append(bb_atoms)
-        else:
-            print(f"Warning: could not find backbone for residue {monomer['m_name']} in chain {chain_id}")
-            
-    if template_offsets:
-        # Adjust backbone_by_chain atoms with offsets from specs
-        for i, template_offset in enumerate(template_offsets):
-            if template_offset and (i in backbone_by_chain):
-                backbone_atoms = backbone_by_chain[i]
-                if len(backbone_atoms) > template_offset:
-                    backbone_by_chain[i] = backbone_atoms[template_offset:]
-                else:
-                    backbone_by_chain[i] = []
-                    
-    return backbone_by_chain
 
 def get_backbones(molecule: Molecule, rd_mol: Chem.Mol=None, add_chirality: bool=False) -> Dict[int, List[Tuple[int,...]]]:
     """ Get backbone atom indices for each chain in the molecule. If template_offsets is provided,

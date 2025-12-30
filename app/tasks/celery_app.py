@@ -26,6 +26,16 @@ def init_celery(flask_app: Any | None = None) -> Celery:
     a prefork pool (Celery default). Thread/gevent pools cannot be killed the same way.
   """
 
+  # Ensure Python logging is configured in worker-only contexts too.
+  # The Flask app factory calls this already, but `celery -A ... worker` does not.
+  try:
+    from app.logging_utils import configure_logging
+
+    configure_logging(os.getenv("PYPEPT_LOG_LEVEL"))
+  except Exception:
+    # Never prevent Celery from starting due to logging wiring.
+    pass
+
   if flask_app is not None:
     conf = flask_app.config
     redis_url = conf.get("REDIS_URL")

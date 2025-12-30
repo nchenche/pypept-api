@@ -393,27 +393,29 @@ def generate_3d():
 
 @bp.route("/molecules/generate_conformer", methods=["POST"])
 def generate_conformer():
-    """ Generate 3D conformer from BILN with secondary structure constraints.
+    """Async entrypoint: enqueue conformer generation and return a job_id.
 
-        Expects JSON body with keys:
-        - biln: str, the BILN sequence
-        - ss_constraints: list[str], secondary structure constraint letters ('H', 'E', '-')
+    This endpoint creates a conformer-generation job record, enqueues a Celery task,
+    and immediately returns a 202 response with URLs to poll job status or cancel.
 
-        Query parameters:
-        - predict_ss: bool, whether to predict secondary structure if not provided (default: false)
-        - no_hydrogens: bool, whether to exclude hydrogens in the output (default: true)
-        - ph_value: float, pH value for protonation state (default: 7.4)
-        - is_protonated: bool, whether to protonate the molecule (default: false)
+    Expects JSON body:
+      - biln (str, required): BILN sequence to build/optimize a 3D conformer for
+      - db_name (str, optional): Mongo database name (default: "pepedit")
+      - owner_id (str, optional): owner/user scope for monomer lookup
+      - embed_params (dict, optional): RDKit embedding params forwarded to the worker
+        (default: {"use_random_coords": True, "timeout": 50})
 
-        Returns JSON response with status, data (including pdb string), and metadata.
+    Query parameters:
+      - no_hydrogens (bool, optional): omit hydrogens in output (default: true)
+      - ph_value (float, optional): pH used for protonation state (default: 7.4)
+      - is_protonated (bool, optional): protonate before embedding (default: true)
 
-        HTTPIE example:
-        http POST :5000/api/molecules/generate_3d_with_ss \
-            predict_ss:=true no_hydrogens:=true ph_value:=7.4 is_protonated:=false \
-            biln="A-A-dI-A-A.A-C" \
-            ss_constraints:='["-----", "HH"]'
+    Returns:
+      - 202 Accepted with:
+        - job_id
+        - status_url: /api/core/molecules/conformer_jobs/<job_id>
+        - cancel_url: /api/core/molecules/conformer_jobs/<job_id>/cancel
     """
-    """Async entrypoint: enqueue conformer generation and return a job_id."""
     payload = request.get_json(silent=True) or {}
     biln = payload.get("biln")
     if not biln:
@@ -447,7 +449,7 @@ def generate_conformer():
         ttl_days = 7
 
     try:
-        # Create a new conformer job entry in the database
+        # Create a new conformer job entry in the database 'mongoDB'
         create_job(
             job_id=job_id,
             db_name=db_name,

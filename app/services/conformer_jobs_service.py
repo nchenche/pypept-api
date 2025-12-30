@@ -28,7 +28,7 @@ def ensure_conformer_jobs_indexes(*, db_name: str = "pepedit") -> None:
 
     TTL index is on `expires_at` with `expireAfterSeconds=0`.
     """
-    db = get_db(name=db_name)
+    db = get_db(name=db_name, silent=True)
     coll = db[CONFORMER_JOBS_COLLECTION]
 
     try:
@@ -87,14 +87,14 @@ def create_job(
         "inputs": inputs or {},
     }
 
-    db = get_db(name=db_name)
+    db = get_db(name=db_name, silent=True)
     coll = db[CONFORMER_JOBS_COLLECTION]
     coll.insert_one(doc)
     return doc
 
 
 def get_job(*, job_id: str, db_name: str = "pepedit") -> Optional[dict[str, Any]]:
-    db = get_db(name=db_name)
+    db = get_db(name=db_name, silent=True)
     coll = db[CONFORMER_JOBS_COLLECTION]
     return coll.find_one({"_id": job_id})
 
@@ -112,7 +112,7 @@ def update_job(
     started_at: datetime | None = None,
     finished_at: datetime | None = None,
 ) -> None:
-    db = get_db(name=db_name)
+    db = get_db(name=db_name, silent=True)
     coll = db[CONFORMER_JOBS_COLLECTION]
 
     updates: dict[str, Any] = {"updated_at": _utcnow()}
@@ -164,7 +164,7 @@ def list_jobs(
     if before is not None:
         query["created_at"] = {"$lt": before}
 
-    db = get_db(name=db_name)
+    db = get_db(name=db_name, silent=True)
     coll = db[CONFORMER_JOBS_COLLECTION]
     return list(coll.find(query).sort("created_at", -1).limit(limit))
 
