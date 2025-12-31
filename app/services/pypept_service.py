@@ -790,7 +790,7 @@ def generate_conformer_from_template(
     ####### EMBEDDING ########
     logger.info("Starting embedding process")
     if progress_callback is not None:
-        progress_callback({"stage": "embedding", "message": "Embedding"})
+        progress_callback({"stage": "embedding", "message": "Starting iterative embedding"})
     # Embedding parameters
     parameters = set_parameters(
         method=embed_params["method"](),

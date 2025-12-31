@@ -4,6 +4,8 @@ from pathlib import Path
 from dataclasses import dataclass
 from datetime import datetime
 from typing import List, Dict, Tuple, Optional, Callable, Any
+import threading
+import time
 import random
 from rdkit import Chem, DistanceGeometry
 from rdkit.Chem import AllChem, rdMolTransforms
@@ -164,6 +166,15 @@ def embed_with_iterative_coordmap(
 
     total_attempts = sum(attempts for _, attempts in mapping_ratios) or 0
     attempt_index = 0
+
+    def _safe_progress(evt: dict[str, Any]) -> None:
+        if progress_callback is None:
+            return
+        try:
+            progress_callback(evt)
+        except Exception:
+            # Never let UI/reporting failures break embedding.
+            pass
     
     for mapping_ratio, attempts in mapping_ratios:
         if not (0.0 < mapping_ratio <= 1.0):
@@ -185,30 +196,89 @@ def embed_with_iterative_coordmap(
             params.randomSeed = random.randrange(1, 2 ** 31)
             params.embedFragmentsSeparately = not (n_fragments > 1)
 
-            if progress_callback is not None:
-                progress_callback(
+            timeout_s = getattr(params, "timeout", None)
+            if timeout_s is not None:
+                try:
+                    timeout_s = float(timeout_s)
+                except Exception:
+                    timeout_s = None
+
+            _safe_progress(
+                {
+                    "stage": "embedding",
+                    "mode": "coordmap",
+                    "current": int(attempt_index),
+                    "total": int(total_attempts),
+                    "mapping_ratio": float(mapping_ratio),
+                    "seed": int(params.randomSeed),
+                    "timeout_s": timeout_s,
+                    "elapsed_s": 0.0,
+                }
+            )
+
+            stop_evt = threading.Event()
+            start_t = time.monotonic()
+
+            def _ticker() -> None:
+                if timeout_s is None or timeout_s <= 0:
+                    return
+                # Keep this relatively low-frequency to avoid excessive DB writes.
+                interval_s = 1.0
+                while not stop_evt.wait(interval_s):
+                    elapsed = time.monotonic() - start_t
+                    remaining = max(0.0, timeout_s - elapsed)
+                    pct = min(1.0, elapsed / timeout_s) if timeout_s else None
+                    _safe_progress(
+                        {
+                            "stage": "embedding",
+                            "mode": "coordmap",
+                            "state": "running",
+                            "current": int(attempt_index),
+                            "total": int(total_attempts),
+                            "mapping_ratio": float(mapping_ratio),
+                            "seed": int(params.randomSeed),
+                            "timeout_s": timeout_s,
+                            "elapsed_s": float(elapsed),
+                            "remaining_s": float(remaining),
+                            "timeout_ratio": float(pct) if pct is not None else None,
+                        }
+                    )
+
+            ticker_thread = None
+            if progress_callback is not None and timeout_s is not None and timeout_s > 0:
+                ticker_thread = threading.Thread(target=_ticker, daemon=True)
+                ticker_thread.start()
+
+            logger.info(f"Embedding attempt {attempt+1} with mapping ratio {mapping_ratio}...")
+
+            try:
+                if numConfs > 1:
+                    conf_ids = list(AllChem.EmbedMultipleConfs(rd_mol, numConfs=numConfs, params=params))
+                    success = len(conf_ids) >= numConfs
+                else:
+                    success = AllChem.EmbedMolecule(rd_mol, params) == 0
+            finally:
+                stop_evt.set()
+                if ticker_thread is not None:
+                    ticker_thread.join(timeout=0.2)
+                elapsed = time.monotonic() - start_t
+                _safe_progress(
                     {
                         "stage": "embedding",
                         "mode": "coordmap",
-                        "current": int(attempt_index),
-                        "total": int(total_attempts),
+                        "state": "finished",
                         "mapping_ratio": float(mapping_ratio),
                         "seed": int(params.randomSeed),
+                        "timeout_s": timeout_s,
+                        "elapsed_s": float(elapsed),
+                        "success": bool(success) if "success" in locals() else None,
                     }
                 )
-            
-            print(f"Embedding attempt {attempt+1} with mapping ratio {mapping_ratio}...")
-            
-            if numConfs > 1:
-                conf_ids = list(AllChem.EmbedMultipleConfs(rd_mol, numConfs=numConfs, params=params))
-                success = len(conf_ids) >= numConfs
-            else:
-                success = AllChem.EmbedMolecule(rd_mol, params) == 0
 
             if success:
                 return True
             else:
-                print(f"Embedding failed (seed={params.randomSeed}; mapping_ratio={mapping_ratio}), retrying...")
+                logger.info(f"Embedding failed (seed={params.randomSeed}; mapping_ratio={mapping_ratio}), retrying...")
     return False
 
 def iterative_embed(
@@ -234,6 +304,15 @@ def iterative_embed(
     """
     if rd_mol is None:
         raise ValueError("rd_mol is required")
+
+    def _safe_progress(evt: dict[str, Any]) -> None:
+        if progress_callback is None:
+            return
+        try:
+            progress_callback(evt)
+        except Exception:
+            # Never let UI/reporting failures break embedding.
+            pass
 
     # fragments handling
     fragments = Chem.GetMolFrags(rd_mol, asMols=False, sanitizeFrags=False)
@@ -262,6 +341,79 @@ def iterative_embed(
 
     params = base_params
 
+    def _run_with_timeout_progress(
+        *,
+        mode: str,
+        payload: dict[str, Any],
+        fn: Callable[[], bool],
+    ) -> bool:
+        timeout_s = getattr(params, "timeout", None)
+        if timeout_s is not None:
+            try:
+                timeout_s = float(timeout_s)
+            except Exception:
+                timeout_s = None
+
+        # initial event
+        _safe_progress(
+            {
+                "stage": "embedding",
+                "mode": mode,
+                **payload,
+                "timeout_s": timeout_s,
+                "elapsed_s": 0.0,
+            }
+        )
+
+        stop_evt = threading.Event()
+        start_t = time.monotonic()
+
+        def _ticker() -> None:
+            if timeout_s is None or timeout_s <= 0:
+                return
+            interval_s = 1.0
+            while not stop_evt.wait(interval_s):
+                elapsed = time.monotonic() - start_t
+                remaining = max(0.0, timeout_s - elapsed)
+                pct = min(1.0, elapsed / timeout_s) if timeout_s else None
+                _safe_progress(
+                    {
+                        "stage": "embedding",
+                        "mode": mode,
+                        "state": "running",
+                        **payload,
+                        "timeout_s": timeout_s,
+                        "elapsed_s": float(elapsed),
+                        "remaining_s": float(remaining),
+                        "timeout_ratio": float(pct) if pct is not None else None,
+                    }
+                )
+
+        ticker_thread = None
+        if progress_callback is not None and timeout_s is not None and timeout_s > 0:
+            ticker_thread = threading.Thread(target=_ticker, daemon=True)
+            ticker_thread.start()
+
+        try:
+            success = fn()
+            return success
+        finally:
+            stop_evt.set()
+            if ticker_thread is not None:
+                ticker_thread.join(timeout=0.2)
+            elapsed = time.monotonic() - start_t
+            _safe_progress(
+                {
+                    "stage": "embedding",
+                    "mode": mode,
+                    "state": "finished",
+                    **payload,
+                    "timeout_s": timeout_s,
+                    "elapsed_s": float(elapsed),
+                    "success": bool(success) if "success" in locals() else None,
+                }
+            )
+
     # ---- Case A: no coord map provided -> just retry with seeds ----
     if coord_maps is None:
         total_attempts = sum(attempts for _, attempts in mapping_ratios) or 10
@@ -269,19 +421,18 @@ def iterative_embed(
             # params = base_params  # deepcopy(base_params)
             params.randomSeed = random.randrange(1, 2**31)
 
-            if progress_callback is not None:
-                progress_callback(
-                    {
-                        "stage": "embedding",
-                        "mode": "no_coordmap",
-                        "current": attempt + 1,
-                        "total": total_attempts,
-                        "seed": int(params.randomSeed),
-                    }
-                )
-
             logger.info(f"Embedding attempt {attempt+1} (no coordMap)...")
-            if _try_embed(params):
+
+            payload = {
+                "current": attempt + 1,
+                "total": int(total_attempts),
+                "seed": int(params.randomSeed),
+            }
+            if _run_with_timeout_progress(
+                mode="no_coordmap",
+                payload=payload,
+                fn=lambda: _try_embed(params),
+            ):
                 return True
             logger.info(f"Embedding failed (seed={params.randomSeed}), retrying...")
         return False
@@ -306,20 +457,19 @@ def iterative_embed(
             params.SetCoordMap(combined_cmap)
             params.randomSeed = random.randrange(1, 2**31)
 
-            if progress_callback is not None:
-                progress_callback(
-                    {
-                        "stage": "embedding",
-                        "mode": "coordmap",
-                        "current": attempt_index,
-                        "total": total_attempts,
-                        "mapping_ratio": float(mapping_ratio),
-                        "seed": int(params.randomSeed),
-                    }
-                )
-
             logger.info(f"Embedding attempt {attempt+1} with mapping ratio {mapping_ratio}...")
-            if _try_embed(params):
+
+            payload = {
+                "current": int(attempt_index),
+                "total": int(total_attempts),
+                "mapping_ratio": float(mapping_ratio),
+                "seed": int(params.randomSeed),
+            }
+            if _run_with_timeout_progress(
+                mode="coordmap",
+                payload=payload,
+                fn=lambda: _try_embed(params),
+            ):
                 return True
             logger.info(f"Embedding failed (seed={params.randomSeed}; mapping_ratio={mapping_ratio}), retrying...")
 
