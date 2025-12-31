@@ -164,6 +164,11 @@ def embed_with_iterative_coordmap(
     mapping_ratios = mapping_ratios or [(0.8, 10), (0.6, 10), (0.5, 30)]
     base_params = parameters or default_params
 
+    embedding_start_t = time.monotonic()
+
+    # Total available anchors across all coord maps (union of keys).
+    anchors_total_all = len(set().union(*(set(cmap.keys()) for cmap in coord_maps)))
+
     total_attempts = sum(attempts for _, attempts in mapping_ratios) or 0
     attempt_index = 0
 
@@ -189,6 +194,13 @@ def embed_with_iterative_coordmap(
                 for key in selected_keys:
                     combined_cmap[key] = cmap[key]
 
+            anchors_used = len(combined_cmap)
+            anchors_total = int(anchors_total_all)
+            anchors_kept_pct = (
+                (float(anchors_used) / float(anchors_total)) if anchors_total > 0 else None
+            )
+            mapping_ratio_pct = int(round(float(mapping_ratio) * 100.0))
+
             params = base_params
             params.SetCoordMap(combined_cmap)
             if not hasattr(params, "trackFailures"):
@@ -207,12 +219,22 @@ def embed_with_iterative_coordmap(
                 {
                     "stage": "embedding",
                     "mode": "coordmap",
+                    "state": "starting",
                     "current": int(attempt_index),
                     "total": int(total_attempts),
+                    "attempt_index": int(attempt_index),
+                    "total_attempts": int(total_attempts),
                     "mapping_ratio": float(mapping_ratio),
+                    "mapping_ratio_pct": int(mapping_ratio_pct),
+                    "anchors_used": int(anchors_used),
+                    "anchors_total": int(anchors_total),
+                    "anchors_kept_pct": float(anchors_kept_pct) if anchors_kept_pct is not None else None,
                     "seed": int(params.randomSeed),
                     "timeout_s": timeout_s,
                     "elapsed_s": 0.0,
+                    "attempt_elapsed_s": 0.0,
+                    "attempt_timeout_s": timeout_s,
+                    "embedding_elapsed_total_s": float(time.monotonic() - embedding_start_t),
                 }
             )
 
@@ -235,12 +257,21 @@ def embed_with_iterative_coordmap(
                             "state": "running",
                             "current": int(attempt_index),
                             "total": int(total_attempts),
+                            "attempt_index": int(attempt_index),
+                            "total_attempts": int(total_attempts),
                             "mapping_ratio": float(mapping_ratio),
+                            "mapping_ratio_pct": int(mapping_ratio_pct),
+                            "anchors_used": int(anchors_used),
+                            "anchors_total": int(anchors_total),
+                            "anchors_kept_pct": float(anchors_kept_pct) if anchors_kept_pct is not None else None,
                             "seed": int(params.randomSeed),
                             "timeout_s": timeout_s,
                             "elapsed_s": float(elapsed),
+                            "attempt_elapsed_s": float(elapsed),
+                            "attempt_timeout_s": timeout_s,
                             "remaining_s": float(remaining),
                             "timeout_ratio": float(pct) if pct is not None else None,
+                            "embedding_elapsed_total_s": float(time.monotonic() - embedding_start_t),
                         }
                     )
 
@@ -267,10 +298,21 @@ def embed_with_iterative_coordmap(
                         "stage": "embedding",
                         "mode": "coordmap",
                         "state": "finished",
+                        "current": int(attempt_index),
+                        "total": int(total_attempts),
+                        "attempt_index": int(attempt_index),
+                        "total_attempts": int(total_attempts),
                         "mapping_ratio": float(mapping_ratio),
+                        "mapping_ratio_pct": int(mapping_ratio_pct),
+                        "anchors_used": int(anchors_used),
+                        "anchors_total": int(anchors_total),
+                        "anchors_kept_pct": float(anchors_kept_pct) if anchors_kept_pct is not None else None,
                         "seed": int(params.randomSeed),
                         "timeout_s": timeout_s,
                         "elapsed_s": float(elapsed),
+                        "attempt_elapsed_s": float(elapsed),
+                        "attempt_timeout_s": timeout_s,
+                        "embedding_elapsed_total_s": float(time.monotonic() - embedding_start_t),
                         "success": bool(success) if "success" in locals() else None,
                     }
                 )
@@ -321,6 +363,8 @@ def iterative_embed(
     mapping_ratios = mapping_ratios or [(1.0, 10), (0.8, 10), (0.6, 10), (0.5, 30)]
     base_params = parameters or default_params
 
+    embedding_start_t = time.monotonic()
+
     # Normalize coord_maps into a list (or None)
     if isinstance(coord_maps, dict):
         coord_maps = [coord_maps]
@@ -329,6 +373,10 @@ def iterative_embed(
         coord_maps = [c for c in coord_maps if c]
         if len(coord_maps) == 0:
             coord_maps = None
+
+    anchors_total_all: int | None = None
+    if coord_maps is not None:
+        anchors_total_all = len(set().union(*(set(cmap.keys()) for cmap in coord_maps)))
 
     def _try_embed(params: Chem.rdDistGeom.EmbedParameters) -> bool:
         # embedFragmentsSeparately should be False only when there are multiple fragments
@@ -359,9 +407,13 @@ def iterative_embed(
             {
                 "stage": "embedding",
                 "mode": mode,
+                "state": "starting",
                 **payload,
                 "timeout_s": timeout_s,
                 "elapsed_s": 0.0,
+                "attempt_elapsed_s": 0.0,
+                "attempt_timeout_s": timeout_s,
+                "embedding_elapsed_total_s": float(time.monotonic() - embedding_start_t),
             }
         )
 
@@ -384,8 +436,11 @@ def iterative_embed(
                         **payload,
                         "timeout_s": timeout_s,
                         "elapsed_s": float(elapsed),
+                        "attempt_elapsed_s": float(elapsed),
+                        "attempt_timeout_s": timeout_s,
                         "remaining_s": float(remaining),
                         "timeout_ratio": float(pct) if pct is not None else None,
+                        "embedding_elapsed_total_s": float(time.monotonic() - embedding_start_t),
                     }
                 )
 
@@ -410,6 +465,9 @@ def iterative_embed(
                     **payload,
                     "timeout_s": timeout_s,
                     "elapsed_s": float(elapsed),
+                    "attempt_elapsed_s": float(elapsed),
+                    "attempt_timeout_s": timeout_s,
+                    "embedding_elapsed_total_s": float(time.monotonic() - embedding_start_t),
                     "success": bool(success) if "success" in locals() else None,
                 }
             )
@@ -426,6 +484,8 @@ def iterative_embed(
             payload = {
                 "current": attempt + 1,
                 "total": int(total_attempts),
+                "attempt_index": attempt + 1,
+                "total_attempts": int(total_attempts),
                 "seed": int(params.randomSeed),
             }
             if _run_with_timeout_progress(
@@ -453,6 +513,13 @@ def iterative_embed(
                 for key in selected_keys:
                     combined_cmap[key] = cmap[key]
 
+            anchors_used = len(combined_cmap)
+            anchors_total = int(anchors_total_all or 0)
+            anchors_kept_pct = (
+                (float(anchors_used) / float(anchors_total)) if anchors_total > 0 else None
+            )
+            mapping_ratio_pct = int(round(float(mapping_ratio) * 100.0))
+
             # params = base_params  # deepcopy(base_params)
             params.SetCoordMap(combined_cmap)
             params.randomSeed = random.randrange(1, 2**31)
@@ -462,7 +529,13 @@ def iterative_embed(
             payload = {
                 "current": int(attempt_index),
                 "total": int(total_attempts),
+                "attempt_index": int(attempt_index),
+                "total_attempts": int(total_attempts),
                 "mapping_ratio": float(mapping_ratio),
+                "mapping_ratio_pct": int(mapping_ratio_pct),
+                "anchors_used": int(anchors_used),
+                "anchors_total": int(anchors_total),
+                "anchors_kept_pct": float(anchors_kept_pct) if anchors_kept_pct is not None else None,
                 "seed": int(params.randomSeed),
             }
             if _run_with_timeout_progress(
