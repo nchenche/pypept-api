@@ -67,7 +67,7 @@ class _FakeMol:
 
 def test_generate_conformer_enqueues_and_returns_job(client, monkeypatch):
     coll = _FakeCollection()
-    monkeypatch.setattr(svc, "get_db", lambda name=None: _FakeDB(coll))
+    monkeypatch.setattr(svc, "get_db", lambda name=None, **kwargs: _FakeDB(coll))
 
     # Avoid heavy RDKit work: patch the service call used by the task.
     from app.services import pypept_service
@@ -92,9 +92,45 @@ def test_generate_conformer_enqueues_and_returns_job(client, monkeypatch):
     assert doc["job_id"] == job_id
 
 
+def test_generate_conformer_from_template_enqueues_and_returns_job(client, monkeypatch):
+    coll = _FakeCollection()
+    monkeypatch.setattr(svc, "get_db", lambda name=None, **kwargs: _FakeDB(coll))
+
+    # Avoid heavy RDKit work: patch the service call used by the task.
+    from app.services import pypept_service
+
+    monkeypatch.setattr(
+        pypept_service,
+        "generate_conformer_from_template",
+        lambda **kwargs: (True, "PDB", _FakeMol()),
+    )
+
+    res = client.post(
+        "/api/core/molecules/generate_3d_from_template",
+        json={
+            "biln": "A-A",
+            "template_id": "tmpl-1",
+            "scaffold_mappings": [],
+            "db_name": "pepedit",
+        },
+    )
+    assert res.status_code == 202
+    body = res.get_json()
+    job_id = body["data"]["job_id"]
+
+    # Job doc created
+    assert job_id in coll.docs
+
+    # Status endpoint returns the job
+    res2 = client.get(f"/api/core/molecules/conformer_jobs/{job_id}?db_name=pepedit")
+    assert res2.status_code == 200
+    doc = res2.get_json()["data"]
+    assert doc["job_id"] == job_id
+
+
 def test_cancel_job_marks_canceled(client, monkeypatch):
     coll = _FakeCollection()
-    monkeypatch.setattr(svc, "get_db", lambda name=None: _FakeDB(coll))
+    monkeypatch.setattr(svc, "get_db", lambda name=None, **kwargs: _FakeDB(coll))
 
     # Create a queued job directly
     svc.create_job(job_id="job-x", db_name="pepedit", owner_id=None, ttl_days=7)
@@ -116,7 +152,7 @@ def test_cancel_job_marks_canceled(client, monkeypatch):
 
 def test_list_jobs(client, monkeypatch):
     coll = _FakeCollection()
-    monkeypatch.setattr(svc, "get_db", lambda name=None: _FakeDB(coll))
+    monkeypatch.setattr(svc, "get_db", lambda name=None, **kwargs: _FakeDB(coll))
 
     svc.create_job(job_id="job-1", db_name="pepedit", owner_id=None, ttl_days=7)
     svc.create_job(job_id="job-2", db_name="pepedit", owner_id="abc", ttl_days=7)

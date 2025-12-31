@@ -65,7 +65,7 @@ class _FakeDB:
 
 def test_create_get_update_list_serialize(monkeypatch):
     coll = _FakeCollection()
-    monkeypatch.setattr(svc, "get_db", lambda name=None: _FakeDB(coll))
+    monkeypatch.setattr(svc, "get_db", lambda name=None, **kwargs: _FakeDB(coll))
 
     created = svc.create_job(job_id="job-1", db_name="pepedit", owner_id=None, ttl_days=7)
     assert created["job_id"] == "job-1"
@@ -89,7 +89,7 @@ def test_create_get_update_list_serialize(monkeypatch):
 
 def test_list_before(monkeypatch):
     coll = _FakeCollection()
-    monkeypatch.setattr(svc, "get_db", lambda name=None: _FakeDB(coll))
+    monkeypatch.setattr(svc, "get_db", lambda name=None, **kwargs: _FakeDB(coll))
 
     svc.create_job(job_id="job-1", db_name="pepedit", owner_id="abc", ttl_days=7)
     svc.create_job(job_id="job-2", db_name="pepedit", owner_id="abc", ttl_days=7)

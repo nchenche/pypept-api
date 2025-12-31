@@ -1,5 +1,5 @@
 import json
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from io import StringIO
 
 from pymongo.errors import PyMongoError
@@ -548,7 +548,7 @@ def generate_conformer(
         # --- Protonate before conformer generation ---
         logger.info("Protonating ROMol according to pH before conformer generation")
         if progress_callback is not None:
-            progress_callback({"stage": "protonation", "message": "Protonating molecule"})
+            progress_callback({"stage": "protonation", "message": f"Protonating molecule at pH {ph_value}"})
         try:
             romol_protonated, protonated_smiles = protonate_romol_for_ph(
                 rd_mol, ph_value=ph_value
@@ -603,7 +603,7 @@ def generate_conformer(
     ####### EMBEDDING ########
     logger.info("Starting embedding process")
     if progress_callback is not None:
-        progress_callback({"stage": "embedding", "message": "Starting embedding"})
+        progress_callback({"stage": "embedding", "message": "Starting iterative embedding"})
 
     # Embedding parameters
     parameters = set_parameters(
@@ -645,7 +645,7 @@ def generate_conformer(
 
     # Generate and set molecular properties
     if progress_callback is not None:
-        progress_callback({"stage": "finalize", "message": "Generating properties"})
+        progress_callback({"stage": "finalize", "message": "Generating outputs"})
     rd_mol = setup_molecular_properties(mol=rd_mol, biln=biln)
 
     if progress_callback is not None:
@@ -671,10 +671,14 @@ def generate_conformer_from_template(
         (0.8, 10),
         (0.5, 30),
     ],
+    progress_callback: Callable[[dict[str, Any]], None] | None = None,
 ):
     # Merge defaults + overrides without mutating caller input
     embed_params = update_parameters(embed_params)
     logger.info(f"Embedding parameters: {embed_params}")
+
+    if progress_callback is not None:
+        progress_callback({"stage": "setup", "message": "Setting up inputs"})
 
     ####### SETTING UP BILN MOLECULE ########
     logger.info("Setting up BILN molecule from sequence")
@@ -684,6 +688,8 @@ def generate_conformer_from_template(
     if is_protonated:
         # --- Protonate before conformer generation ---
         logger.info("Protonating ROMol according to pH before conformer generation")
+        if progress_callback is not None:
+            progress_callback({"stage": "protonation", "message": "Protonating"})
         try:
             romol_protonated, protonated_smiles = protonate_romol_for_ph(
                 rd_mol, ph_value=ph_value
@@ -702,6 +708,9 @@ def generate_conformer_from_template(
 
     ####### SETTING UP TEMPLATES ########
     logger.info("Setting up templates from scaffold mappings")
+
+    if progress_callback is not None:
+        progress_callback({"stage": "templates", "message": "Loading templates"})
 
     # Retrieve template PDB and document from database
     _pdb_text, doc = get_template_by_id(template_id, properties={"pdb_path": 1})
@@ -747,6 +756,9 @@ def generate_conformer_from_template(
 
     ####### SETTING UP ATOM MAPPING ########
     logger.info("Setting up atom mappings for embedding")
+
+    if progress_callback is not None:
+        progress_callback({"stage": "mapping", "message": "Building atom mappings"})
     backbone_by_chain = get_backbones(molecule=pp_mol)
     backbone_by_chain = set_offset_backbones(
         bb_by_chain=backbone_by_chain, offsets=template_offsets
@@ -777,6 +789,8 @@ def generate_conformer_from_template(
 
     ####### EMBEDDING ########
     logger.info("Starting embedding process")
+    if progress_callback is not None:
+        progress_callback({"stage": "embedding", "message": "Embedding"})
     # Embedding parameters
     parameters = set_parameters(
         method=embed_params["method"](),
@@ -799,10 +813,13 @@ def generate_conformer_from_template(
         parameters=parameters,
         mapping_ratios=mapping_ratios,
         numConfs=num_confs,
+        progress_callback=progress_callback,
     )
 
     if not result:
         logger.error("Embedding failed for all conformers.")
+        if progress_callback is not None:
+            progress_callback({"stage": "failed", "message": "Embedding failed"})
         return None, None
 
     # Optional alignment if not using random coords
@@ -822,10 +839,20 @@ def generate_conformer_from_template(
 
     if no_hydrogens:
         logger.info("Removing hydrogens from the molecule")
+        if progress_callback is not None:
+            progress_callback({"stage": "post", "message": "Removing hydrogens"})
         rd_mol = Chem.RemoveHs(rd_mol)
 
-    pdb_string = MolToPDBBlock(rd_mol)
-    return result, pdb_string, rd_mol
+    if progress_callback is not None:
+        progress_callback({"stage": "finalize", "message": "Generating outputs"})
+
+    # Generate and set molecular properties
+    rd_mol = setup_molecular_properties(mol=rd_mol, biln=biln)
+
+    # pdb_string = MolToPDBBlock(rd_mol)
+    if progress_callback is not None:
+        progress_callback({"stage": "success", "message": "Done"})
+    return result, rd_mol or None
 
 
 if __name__ == "__main__":

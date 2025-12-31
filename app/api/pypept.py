@@ -610,77 +610,93 @@ def cancel_conformer_job(job_id: str):
 
 @bp.route("/molecules/generate_3d_from_template", methods=["POST"])
 def generate_conformer_from_template():
+    payload = request.get_json(silent=True) or {}
+
+    biln = payload.get("biln")
+    if not biln:
+        return _error_response("Missing 'biln'", 400)
+
+    template_id = payload.get("template_id")
+    if not template_id:
+        return _error_response("Missing 'template_id'", 400)
+
+    scaffold_mappings = payload.get("scaffold_mappings")
+    embed_params = payload.get("embed_params", {"use_random_coords": True, "timeout": 50})
+
+    db_name = payload.get("db_name") or request.args.get("db_name") or "pepedit"
+    owner_id = payload.get("owner_id") or request.args.get("owner_id")
+
+    query_params = request.args
+    no_hydrogens = query_params.get("no_hydrogens", "true").lower() == "true"
+    is_protonated = query_params.get("is_protonated", default="false").lower() == "true"
+    ph_value = query_params.get("ph_value", default=7.4, type=float)
+
+    job_id = str(uuid.uuid4())
+    task_payload = dict(payload)
+    task_payload.update(
+        {
+            "db_name": db_name,
+            "owner_id": owner_id,
+            "no_hydrogens": no_hydrogens,
+            "is_protonated": is_protonated,
+            "ph_value": ph_value,
+            "template_id": template_id,
+            "scaffold_mappings": scaffold_mappings,
+            "embed_params": embed_params,
+        }
+    )
+
     try:
-        data = request.get_json()
-        biln = data.get("biln", None)
-        template_id = data.get("template_id", None)
-        scaffold_mappings = data.get("scaffold_mappings", None)
-        embed_params = data.get("embed_params", {"use_random_coords": True, "timeout": 50})
+        ttl_days = int(getattr(Config, "CONFORMER_JOBS_TTL_DAYS", 7))
+    except Exception:
+        ttl_days = 7
 
-        db_name = data.get("db_name") or request.args.get("db_name") or "pepedit"
-        owner_id = data.get("owner_id") or request.args.get("owner_id")
-
-        # Extract query parameters
-        query_params = request.args
-        no_hydrogens = query_params.get("no_hydrogens", "true")
-        no_hydrogens = no_hydrogens.lower() == "true"
-        is_protonated = query_params.get("is_protonated", "false")
-        is_protonated = is_protonated.lower() == "true"
-        ph_value = query_params.get("ph_value", default=7.4, type=float)
-
-        success, pdb_string, rd = pypept_service.generate_conformer_from_template(
-            biln=biln,
-            template_id=template_id,
-            scaffold_mappings=scaffold_mappings,
-            no_hydrogens=no_hydrogens,
-            is_protonated=is_protonated,
-            ph_value=ph_value,
+    try:
+        create_job(
+            job_id=job_id,
             db_name=db_name,
             owner_id=owner_id,
-            embed_params=embed_params,
+            ttl_days=ttl_days,
+            inputs={"payload": task_payload, "query_params": query_params.to_dict()},
         )
+    except Exception as exc:
+        logger.exception("Failed to create conformer-from-template job")
+        return _error_response(f"Failed to create job: {exc}", 500)
 
-        # if pdb_string is None or not success:
-        #     return _error_response("Failed to generate conformer from template.", 500)
-        if pdb_string is None:
-            response = {
-                "status": "error",
-                "message": "Failed to generate conformer from template. Please relax your constraints or check your inputs.",
-                "meta": {
-                    "timestamp": datetime.now().isoformat() + "Z",
-                    "error_code": 200,
+    try:
+        from app.tasks.conformer_tasks import generate_conformer_from_template_task
+
+        async_result = generate_conformer_from_template_task.apply_async(
+            args=[job_id, task_payload],
+            task_id=job_id,
+        )
+        update_job(
+            job_id=job_id,
+            db_name=db_name,
+            celery_task_id=async_result.id,
+        )
+    except Exception as exc:
+        logger.exception("Failed to enqueue conformer-from-template job")
+        update_job(
+            job_id=job_id,
+            db_name=db_name,
+            state="failed",
+            error={"type": type(exc).__name__, "message": str(exc)},
+        )
+        return _error_response(f"Failed to enqueue job: {exc}", 503)
+
+    return (
+        jsonify(
+            {
+                "status": "success",
+                "data": {
+                    "job_id": job_id,
+                    "status_url": f"/api/core/molecules/conformer_jobs/{job_id}",
+                    "cancel_url": f"/api/core/molecules/conformer_jobs/{job_id}/cancel",
                 },
+                "meta": {"timestamp": datetime.now().isoformat() + "Z"},
             }
-            logger.error("Failed to generate conformer from template.")
-            return jsonify(response), 200
-
-        
-        response = {
-            "status": "success",
-            "data": {
-                "pdb": pdb_string,
-            },
-            "meta": {
-                "timestamp": datetime.now().isoformat() + "Z",
-                "inputs": data,
-                "query_params": query_params.to_dict(),
-            },
-        }
-
-        # return post data for testing
-        return jsonify(response), 200
-    except Exception as e:
-        return (
-            jsonify(
-                {
-                    "status": "error",
-                    "message": f"An unexpected error occurred: {str(e)}",
-                    "meta": {
-                        "timestamp": datetime.now().isoformat() + "Z",
-                        "error_code": 500,
-                    },
-                }
-            ),
-            500,
-        )
+        ),
+        202,
+    )
 

@@ -133,6 +133,7 @@ def embed_with_iterative_coordmap(
     default_params: Chem.rdDistGeom.EmbedParameters = AllChem.ETKDGv3(),
     mapping_ratios: List[Tuple[float, int]] | None = None,
     numConfs: int = 1,
+    progress_callback: Callable[[dict[str, Any]], None] | None = None,
 ) -> bool:
     """
     Iteratively try to embed `rd_mol` using partial coordMaps.
@@ -160,12 +161,16 @@ def embed_with_iterative_coordmap(
 
     mapping_ratios = mapping_ratios or [(0.8, 10), (0.6, 10), (0.5, 30)]
     base_params = parameters or default_params
+
+    total_attempts = sum(attempts for _, attempts in mapping_ratios) or 0
+    attempt_index = 0
     
     for mapping_ratio, attempts in mapping_ratios:
         if not (0.0 < mapping_ratio <= 1.0):
             continue
 
         for attempt in range(attempts):
+            attempt_index += 1
             combined_cmap: Dict[int, Point3D] = {}
             for cmap in coord_maps:
                 n_select = max(1, int(len(cmap) * mapping_ratio))
@@ -179,6 +184,18 @@ def embed_with_iterative_coordmap(
                 params.trackFailures = True
             params.randomSeed = random.randrange(1, 2 ** 31)
             params.embedFragmentsSeparately = not (n_fragments > 1)
+
+            if progress_callback is not None:
+                progress_callback(
+                    {
+                        "stage": "embedding",
+                        "mode": "coordmap",
+                        "current": int(attempt_index),
+                        "total": int(total_attempts),
+                        "mapping_ratio": float(mapping_ratio),
+                        "seed": int(params.randomSeed),
+                    }
+                )
             
             print(f"Embedding attempt {attempt+1} with mapping ratio {mapping_ratio}...")
             
@@ -222,7 +239,7 @@ def iterative_embed(
     fragments = Chem.GetMolFrags(rd_mol, asMols=False, sanitizeFrags=False)
     n_fragments = len(fragments)
 
-    mapping_ratios = mapping_ratios or [(0.8, 10), (0.6, 10), (0.5, 30)]
+    mapping_ratios = mapping_ratios or [(1.0, 10), (0.8, 10), (0.6, 10), (0.5, 30)]
     base_params = parameters or default_params
 
     # Normalize coord_maps into a list (or None)
