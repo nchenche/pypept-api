@@ -88,8 +88,6 @@ def generate_svg():
     # Instantiate a drawer object
     n_cols = int(request.args.get('mols_per_row', 1))
     n_rows = math.ceil(len(mols) / n_cols)
-    # width = int(request.args.get('width', 300 / n_cols))
-    # height = int(request.args.get('height', 300 / n_rows))
     width = int(request.args.get('width', 800))
     height = int(request.args.get('height', 800))
 
@@ -160,14 +158,11 @@ def fragment_molecule():
 def generate_molblock():
     # Access JSON data if available
     data = request.json or {}
-
     smiles =  data.get('smiles')
     form_data = data.get('form')
 
     molblock = get_molblock(smiles=smiles, data=form_data)
-
     response = {'data': molblock}
-    # print(json.dumps(response, indent=2))
 
     return jsonify(response), 200
 
