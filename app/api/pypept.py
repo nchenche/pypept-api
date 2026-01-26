@@ -11,6 +11,7 @@ from app.services.conformer_jobs_service import (
     serialize_job,
     update_job,
 )
+from app.services import owners_service
 from app.tasks.celery_app import celery_app
 
 from app.config import Config
@@ -21,6 +22,15 @@ from pypeptdb.log import get_logger
 logger = get_logger(__name__)
 
 bp = Blueprint("pypept", __name__)
+
+
+def _get_session_id_from_request(payload: dict | None = None) -> str | None:
+    """Extract session_id from payload, query param, or header."""
+    if payload:
+        sid = payload.get("session_id")
+        if sid:
+            return sid
+    return request.args.get("session_id") or request.headers.get("X-Session-Id")
 
 
 def _error_response(message, status_code):
@@ -410,11 +420,18 @@ def generate_conformer():
       - ph_value (float, optional): pH used for protonation state (default: 7.4)
       - is_protonated (bool, optional): protonate before embedding (default: true)
 
+    Session handling:
+      - session_id can be provided via JSON body, query param, or X-Session-Id header
+      - If not provided, a new session is created automatically
+      - The session_id is returned in the response and required for status/cancel
+
     Returns:
       - 202 Accepted with:
+        - session_id
         - job_id
-        - status_url: /api/core/molecules/conformer_jobs/<job_id>
-        - cancel_url: /api/core/molecules/conformer_jobs/<job_id>/cancel
+        - status_url: /api/core/molecules/conformer_jobs/<job_id>?session_id=...
+        - cancel_url: /api/core/molecules/conformer_jobs/<job_id>/cancel?session_id=...
+        - session_jobs_url: /api/db/sessions/<session_id>/conformer_jobs
     """
     payload = request.get_json(silent=True) or {}
     biln = payload.get("biln")
@@ -424,6 +441,29 @@ def generate_conformer():
     db_name = payload.get("db_name") or request.args.get("db_name") or "pepedit"
     owner_id = payload.get("owner_id") or request.args.get("owner_id")
     embed_params = payload.get("embed_params", {"use_random_coords": True, "timeout": 50})
+
+    # Session handling: use provided session_id or create a new one
+    session_id = _get_session_id_from_request(payload)
+    if not session_id:
+        # Auto-generate a new session for this job
+        session_id = owners_service.generate_owner_id()
+        try:
+            owners_service.create_owner_id(owner_id=session_id, db_name=db_name, user_id=None)
+        except Exception:
+            # Session creation failed, but continue (job won't be scoped)
+            logger.warning(f"Failed to create session {session_id}, job will be sessionless")
+            session_id = None
+    else:
+        # Touch existing session to extend TTL
+        try:
+            owners_service.get_owner_id(owner_id=session_id, db_name=db_name, touch=True)
+        except Exception:
+            pass
+
+    # Convenience: if a session_id is present but owner_id isn't, default owner_id
+    # to the session_id so monomer lookup uses the personal/session scope.
+    if not owner_id and session_id:
+        owner_id = session_id
 
     query_params = request.args
     no_hydrogens = query_params.get("no_hydrogens", "true").lower() == "true"
@@ -436,6 +476,7 @@ def generate_conformer():
         {
             "db_name": db_name,
             "owner_id": owner_id,
+            "session_id": session_id,
             "embed_params": embed_params,
             "no_hydrogens": no_hydrogens,
             "ph_value": ph_value,
@@ -454,6 +495,7 @@ def generate_conformer():
             job_id=job_id,
             db_name=db_name,
             owner_id=owner_id,
+            session_id=session_id,
             ttl_days=ttl_days,
             inputs={"payload": task_payload, "query_params": query_params.to_dict()},
         )
@@ -485,14 +527,18 @@ def generate_conformer():
         )
         return _error_response(f"Failed to enqueue job: {exc}", 503)
 
+    # Build response URLs with session_id for stateful access
+    session_param = f"?session_id={session_id}" if session_id else ""
     return (
         jsonify(
             {
                 "status": "success",
                 "data": {
+                    "session_id": session_id,
                     "job_id": job_id,
-                    "status_url": f"/api/core/molecules/conformer_jobs/{job_id}",
-                    "cancel_url": f"/api/core/molecules/conformer_jobs/{job_id}/cancel",
+                    "status_url": f"/api/core/molecules/conformer_jobs/{job_id}{session_param}",
+                    "cancel_url": f"/api/core/molecules/conformer_jobs/{job_id}/cancel{session_param}",
+                    "session_jobs_url": f"/api/db/sessions/{session_id}/conformer_jobs" if session_id else None,
                 },
                 "meta": {"timestamp": datetime.now().isoformat() + "Z"},
             }
@@ -503,7 +549,18 @@ def generate_conformer():
 
 @bp.route("/molecules/conformer_jobs", methods=["GET"])
 def list_conformer_jobs():
+    """List conformer jobs, optionally filtered by session_id, owner_id, or scope.
+
+    Query params:
+      - session_id: str (recommended) - filter by session
+      - owner_id: str - filter by owner
+      - scope: str - filter by scope ("anonymous"|"owner")
+      - db_name: str (default: pepedit)
+      - limit: int (default: 50, max: 200)
+      - before: ISO datetime for pagination
+    """
     db_name = request.args.get("db_name") or "pepedit"
+    session_id = _get_session_id_from_request()
     owner_id = request.args.get("owner_id")
     scope = request.args.get("scope")
     limit = request.args.get("limit", default=50, type=int)
@@ -520,6 +577,7 @@ def list_conformer_jobs():
     try:
         docs = list_jobs(
             db_name=db_name,
+            session_id=session_id,
             owner_id=owner_id,
             scope=scope,
             limit=limit,
@@ -546,7 +604,17 @@ def list_conformer_jobs():
 
 @bp.route("/molecules/conformer_jobs/<job_id>", methods=["GET"])
 def get_conformer_job(job_id: str):
+    """Get a conformer job by ID.
+
+    Requires session_id if the job was created with one.
+
+    Query params:
+      - session_id: str (via query, header X-Session-Id)
+      - db_name: str (default: pepedit)
+    """
     db_name = request.args.get("db_name") or "pepedit"
+    session_id = _get_session_id_from_request()
+
     try:
         doc = get_job(job_id=job_id, db_name=db_name)
     except Exception as exc:
@@ -554,6 +622,12 @@ def get_conformer_job(job_id: str):
         return _error_response(f"Failed to fetch job: {exc}", 500)
 
     if not doc:
+        return _error_response("Job not found", 404)
+
+    # Enforce session ownership if job has a session_id
+    job_session_id = doc.get("session_id")
+    if job_session_id and job_session_id != session_id:
+        # Don't leak that the job exists
         return _error_response("Job not found", 404)
 
     return (
@@ -570,9 +644,24 @@ def get_conformer_job(job_id: str):
 
 @bp.route("/molecules/conformer_jobs/<job_id>/cancel", methods=["POST"])
 def cancel_conformer_job(job_id: str):
+    """Cancel a conformer job.
+
+    Requires session_id if the job was created with one.
+
+    Query params:
+      - session_id: str (via query, header X-Session-Id)
+      - db_name: str (default: pepedit)
+    """
     db_name = request.args.get("db_name") or "pepedit"
+    session_id = _get_session_id_from_request()
+
     doc = get_job(job_id=job_id, db_name=db_name)
     if not doc:
+        return _error_response("Job not found", 404)
+
+    # Enforce session ownership if job has a session_id
+    job_session_id = doc.get("session_id")
+    if job_session_id and job_session_id != session_id:
         return _error_response("Job not found", 404)
 
     state = doc.get("state")
@@ -626,6 +715,26 @@ def generate_conformer_from_template():
     db_name = payload.get("db_name") or request.args.get("db_name") or "pepedit"
     owner_id = payload.get("owner_id") or request.args.get("owner_id")
 
+    # Session handling: use provided session_id or create a new one
+    session_id = _get_session_id_from_request(payload)
+    if not session_id:
+        session_id = owners_service.generate_owner_id()
+        try:
+            owners_service.create_owner_id(owner_id=session_id, db_name=db_name, user_id=None)
+        except Exception:
+            logger.warning(f"Failed to create session {session_id}, job will be sessionless")
+            session_id = None
+    else:
+        try:
+            owners_service.get_owner_id(owner_id=session_id, db_name=db_name, touch=True)
+        except Exception:
+            pass
+
+    # Convenience: if a session_id is present but owner_id isn't, default owner_id
+    # to the session_id so monomer lookup uses the personal/session scope.
+    if not owner_id and session_id:
+        owner_id = session_id
+
     query_params = request.args
     no_hydrogens = query_params.get("no_hydrogens", "true").lower() == "true"
     is_protonated = query_params.get("is_protonated", default="false").lower() == "true"
@@ -637,6 +746,7 @@ def generate_conformer_from_template():
         {
             "db_name": db_name,
             "owner_id": owner_id,
+            "session_id": session_id,
             "no_hydrogens": no_hydrogens,
             "is_protonated": is_protonated,
             "ph_value": ph_value,
@@ -656,6 +766,7 @@ def generate_conformer_from_template():
             job_id=job_id,
             db_name=db_name,
             owner_id=owner_id,
+            session_id=session_id,
             ttl_days=ttl_days,
             inputs={"payload": task_payload, "query_params": query_params.to_dict()},
         )
@@ -685,14 +796,17 @@ def generate_conformer_from_template():
         )
         return _error_response(f"Failed to enqueue job: {exc}", 503)
 
+    session_param = f"?session_id={session_id}" if session_id else ""
     return (
         jsonify(
             {
                 "status": "success",
                 "data": {
+                    "session_id": session_id,
                     "job_id": job_id,
-                    "status_url": f"/api/core/molecules/conformer_jobs/{job_id}",
-                    "cancel_url": f"/api/core/molecules/conformer_jobs/{job_id}/cancel",
+                    "status_url": f"/api/core/molecules/conformer_jobs/{job_id}{session_param}",
+                    "cancel_url": f"/api/core/molecules/conformer_jobs/{job_id}/cancel{session_param}",
+                    "session_jobs_url": f"/api/db/sessions/{session_id}/conformer_jobs" if session_id else None,
                 },
                 "meta": {"timestamp": datetime.now().isoformat() + "Z"},
             }

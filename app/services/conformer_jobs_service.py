@@ -52,13 +52,20 @@ def ensure_conformer_jobs_indexes(*, db_name: str = "pepedit") -> None:
     except Exception:
         pass
 
+    # Session-based job listing
+    try:
+        coll.create_index([("session_id", 1), ("created_at", -1)])
+    except Exception:
+        pass
+
 
 def create_job(
     *,
     job_id: str,
     db_name: str = "pepedit",
     owner_id: str | None = None,
-    ttl_days: int = 7,
+    session_id: str | None = None,
+    ttl_days: int = 15,
     inputs: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if not job_id or not isinstance(job_id, str) or not job_id.strip():
@@ -73,6 +80,7 @@ def create_job(
         "db_name": db_name,
         "scope": _scope_for_owner(owner_id),
         "owner_id": owner_id,
+        "session_id": session_id,
         "state": "queued",
         "created_at": now,
         "updated_at": now,
@@ -140,13 +148,15 @@ def list_jobs(
     *,
     db_name: str = "pepedit",
     owner_id: str | None = None,
+    session_id: str | None = None,
     scope: str | None = None,
     limit: int = 50,
     before: datetime | None = None,
 ) -> list[dict[str, Any]]:
-    """List jobs for owner or anonymous scope.
+    """List jobs for owner, session, or anonymous scope.
 
-    - If owner_id is provided: filters by owner_id.
+    - If session_id is provided: filters by session_id.
+    - Else if owner_id is provided: filters by owner_id.
     - Else if scope is provided: filters by scope ("anonymous"|"owner").
     - Else: returns all jobs (admin-style).
 
@@ -156,7 +166,9 @@ def list_jobs(
     limit = max(1, min(int(limit), 200))
 
     query: dict[str, Any] = {}
-    if owner_id:
+    if session_id:
+        query["session_id"] = session_id
+    elif owner_id:
         query["owner_id"] = owner_id
     elif scope:
         query["scope"] = scope
@@ -183,6 +195,7 @@ def serialize_job(doc: dict[str, Any]) -> dict[str, Any]:
         "db_name": doc.get("db_name"),
         "scope": doc.get("scope"),
         "owner_id": doc.get("owner_id"),
+        "session_id": doc.get("session_id"),
         "state": doc.get("state"),
         "cancel_requested": doc.get("cancel_requested"),
         "celery_task_id": doc.get("celery_task_id"),

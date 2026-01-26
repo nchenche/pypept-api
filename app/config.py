@@ -56,7 +56,7 @@ class Config:
     ALLOWED_EXTENSIONS = [".pdb", "*"]
     MAX_CONTENT_LENGTH = 50 * 1024 * 1024  # maximum size a request body can have
 
-    MAIL_DEFAULT_SENDER = "nicolas.chevrollier@inserm.fr"
+    MAIL_DEFAULT_SENDER = "pep-edit@rpbs.univ-paris-diderot.fr" # "nicolas.chevrollier@inserm.fr"
     MAIL_SERVER = "get-away.rpbs.univ-paris-diderot.fr"
     MAIL_PORT = 25
     MAIL_USE_TLS = False
@@ -105,6 +105,7 @@ class Config:
 
 class DevelopmentConfig(Config):
     DEBUG = True
+    MAIL_DEFAULT_SENDER = "pep-edit-dev@rpbs.univ-paris-diderot.fr"
 
 class TestingConfig(Config):
     DEBUG = True
