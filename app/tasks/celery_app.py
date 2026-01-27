@@ -4,6 +4,7 @@ import os
 from typing import Any
 
 from celery import Celery
+from celery.schedules import crontab
 
 
 celery_app = Celery("pypept_api")
@@ -78,13 +79,25 @@ def init_celery(flask_app: Any | None = None) -> Celery:
     enable_utc=True,
     # Ensure the worker imports modules that define @celery_app.task functions.
     # This is the most reliable way to avoid "Received unregistered task".
-    imports=("app.tasks.conformer_tasks",),
+    imports=(
+      "app.tasks.conformer_tasks",
+      "app.tasks.cleanup_tasks",
+    ),
+    # Celery Beat schedule for periodic cleanup tasks.
+    beat_schedule={
+      "cleanup-expired-templates-hourly": {
+        "task": "cleanup.delete_expired_templates",
+        "schedule": crontab(minute=0),  # Every hour at :00
+        "options": {"expires": 3600},   # Discard if not executed within 1 hour
+      },
+    },
   )
 
   # Only force-import task modules in worker-like contexts.
   # Importing them in the Flask API process can pull in heavy RDKit modules.
   if flask_app is None or _env_bool("CELERY_IMPORT_TASKS", False):
     import app.tasks.conformer_tasks  # noqa: F401
+    import app.tasks.cleanup_tasks    # noqa: F401
   return celery_app
 
 

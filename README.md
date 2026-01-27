@@ -112,6 +112,22 @@ export REDIS_URL=redis://localhost:6379/0
 celery -A app.tasks.celery_app.celery_app worker -l INFO --concurrency=1
 ```
 
+3.1) To Run Celery Beat
+Start the beat scheduler alongside your worker:
+```bash
+# Worker (handles conformer jobs + cleanup tasks)
+celery -A app.tasks.celery_app.celery_app worker -l INFO
+
+# Beat (triggers periodic tasks)
+celery -A app.tasks.celery_app.celery_app beat -l INFO
+```
+
+Or combined:
+```bash
+celery -A app.tasks.celery_app.celery_app worker --beat -l INFO
+```
+
+
 ## How async conformer jobs work (Celery + MongoDB)
 
 The conformer generation endpoint is asynchronous: the HTTP request enqueues work and returns immediately with a `job_id`. Your client (React/Vite) polls Mongo-backed status endpoints until completion.

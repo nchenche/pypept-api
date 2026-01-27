@@ -382,6 +382,7 @@ def handle_template_upload(
         pdb_path.parent.mkdir(parents=True, exist_ok=True)
         pdb_path.write_text(pdb_text)
 
+        ttl_days = Config.SCAFFOLD_TEMPLATES_TTL_DAYS
         doc = {
             "_id": template_id,
             "source": source,
@@ -389,7 +390,7 @@ def handle_template_upload(
             "chains": chains,
             "warnings": list(warnings or []),
             "created_at": datetime.now(),
-            "expires_at": datetime.now() + timedelta(days=2)
+            "expires_at": datetime.now() + timedelta(days=ttl_days)
         }
         templates_col.insert_one(doc)
         return doc
@@ -493,39 +494,88 @@ def get_template_by_id(template_id: str, properties: Optional[dict] = None) -> t
     pdb_text = Path(doc["pdb_path"]).read_text()
     return pdb_text, doc
 
-def delete_expired_templates():
+def delete_expired_templates() -> int:
+    """Permanently delete templates whose expires_at has passed.
+
+    This includes both:
+    - Naturally expired templates (TTL elapsed)
+    - Soft-deleted templates whose grace period has elapsed
+
+    For each expired template, the associated PDB file is also removed.
+
+    Returns the number of deleted templates.
+    """
     db = get_db(silent=True)
     templates_col = db.scaffolds
     now = datetime.now()
-    # find and delete expired templates
-    expired_docs = templates_col.find({"expires_at": {"$lt": now}})
 
-    # delete associated PDB files
+    # Find expired templates (cursor is consumed once, so collect first)
+    expired_docs = list(templates_col.find({"expires_at": {"$lt": now}}))
+
+    if not expired_docs:
+        logger.debug("No expired templates to delete.")
+        return 0
+
+    # Delete associated PDB files
+    files_deleted = 0
     for doc in expired_docs:
-        pdb_path = Path(doc["pdb_path"])
+        pdb_path = Path(doc.get("pdb_path", ""))
         if pdb_path.exists():
-            pdb_path.unlink()
+            try:
+                pdb_path.unlink()
+                files_deleted += 1
+            except OSError as exc:
+                logger.warning(f"Failed to delete PDB file {pdb_path}: {exc}")
 
-    # delete from database
+    # Delete from database
     result = templates_col.delete_many({"expires_at": {"$lt": now}})
-    return result.deleted_count
+    deleted_count = result.deleted_count
+
+    logger.info(
+        f"Cleaned up {deleted_count} expired templates "
+        f"({files_deleted} PDB files removed)."
+    )
+    return deleted_count
 
 def delete_template_by_id(template_id: str) -> bool:
+    """Soft-delete a template by ID.
+
+    Instead of immediately removing the template and its PDB file,
+    we mark it as deleted and extend expires_at by a grace period.
+    This allows jobs referencing this template to still restore it
+    during the grace period.
+
+    The template (and file) will be permanently removed when
+    delete_expired_templates() runs after expires_at passes.
+    """
     db = get_db(silent=True)
     templates_col = db.scaffolds
     doc = templates_col.find_one({"_id": template_id})
     if not doc:
         return False
-    pdb_path = Path(doc["pdb_path"])
-    if pdb_path.exists():
-        pdb_path.unlink()
-        logger.info(f"Successfully deleted PDB file at {pdb_path}")
-    result = templates_col.delete_one({"_id": template_id})
-    if result.deleted_count == 1:
-        logger.info(f"Successfully deleted template from database with ID {template_id}")
 
-    # also delete expired templates
-    count = delete_expired_templates()
-    logger.info(f"Additionally deleted {count} expired templates.")
-    return result.deleted_count == 1
+    # Already soft-deleted? Just return True.
+    if doc.get("deleted_at"):
+        logger.info(f"Template {template_id} already soft-deleted.")
+        return True
+
+    grace_days = Config.SCAFFOLD_DELETED_GRACE_DAYS
+    now = datetime.now()
+    new_expires_at = now + timedelta(days=grace_days)
+
+    result = templates_col.update_one(
+        {"_id": template_id},
+        {
+            "$set": {
+                "deleted_at": now,
+                "expires_at": new_expires_at,
+            }
+        }
+    )
+    if result.modified_count == 1:
+        logger.info(
+            f"Soft-deleted template {template_id}; "
+            f"will expire at {new_expires_at.isoformat()}"
+        )
+    return result.modified_count == 1 or result.matched_count == 1
 

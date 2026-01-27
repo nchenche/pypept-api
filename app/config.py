@@ -102,6 +102,14 @@ class Config:
     # Mongo job retention (days) for conformer job documents.
     CONFORMER_JOBS_TTL_DAYS = int(os.getenv("CONFORMER_JOBS_TTL_DAYS", "7"))
 
+    # Scaffold template retention (days). Should be >= CONFORMER_JOBS_TTL_DAYS
+    # so templates remain available for job restoration.
+    SCAFFOLD_TEMPLATES_TTL_DAYS = int(os.getenv("SCAFFOLD_TEMPLATES_TTL_DAYS", "7"))
+
+    # Grace period (days) after user-initiated template deletion.
+    # Templates are soft-deleted and remain recoverable during this period.
+    SCAFFOLD_DELETED_GRACE_DAYS = int(os.getenv("SCAFFOLD_DELETED_GRACE_DAYS", "7"))
+
 
 class DevelopmentConfig(Config):
     DEBUG = True

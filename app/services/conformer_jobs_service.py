@@ -202,6 +202,7 @@ def serialize_job(doc: dict[str, Any]) -> dict[str, Any]:
         "progress": doc.get("progress"),
         "result_ref": doc.get("result_ref"),
         "error": doc.get("error"),
+        "inputs": doc.get("inputs"),
         "created_at": _iso(doc.get("created_at")),
         "updated_at": _iso(doc.get("updated_at")),
         "started_at": _iso(doc.get("started_at")),
