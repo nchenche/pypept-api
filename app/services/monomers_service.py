@@ -906,6 +906,34 @@ def update_personal_monomers(
             )
             renamed += 1
             results.append(res)
+
+            # Apply remaining tag updates (other than symbol/m_abbr) to the renamed doc.
+            remaining_updates = {
+                k: v for k, v in tag_updates.items()
+                if k not in ("symbol", "m_abbr", "_id")
+            }
+            if remaining_updates:
+                try:
+                    extra_res = pypept_ingest_crud.recreate_monomer_from_sdf(
+                        db,
+                        source_id=str(desired_symbol),
+                        tag_updates=remaining_updates,
+                        collection=user_collection,
+                        id_field=id_field,
+                        scope_filter=scope_filter,
+                        delete_source=False,
+                        allow_target_overwrite=False,
+                        backfill_canonic=True,
+                    )
+                    results.append({"post_rename_update": extra_res})
+                    updated += 1
+                except Exception as e:
+                    # Log but don't fail the entire operation; rename succeeded.
+                    logger.warning(
+                        "Rename succeeded but post-rename update failed for %s: %s",
+                        desired_symbol, e,
+                    )
+                    results.append({"post_rename_update_error": str(e)})
             continue
 
         # Edit-in-place: recreate from stored SDF and upsert back onto the same id.
