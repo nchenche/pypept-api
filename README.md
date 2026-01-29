@@ -335,3 +335,36 @@ HTTPie:
 ```bash
 http POST :5000/api/core/molecules/conformer_jobs/$JOB_ID/cancel db_name==pepedit
 ```
+
+
+## Prod server update: Core Procedure
+
+1. Sync Code: Pull your latest changes (e.g., `git pull`).
+
+2. Reload Systemd: Run `sudo systemctl daemon-reload`. This is only strictly required if you edited the .service file itself, but it’s a safe "habit" to ensure the system is in sync.
+
+3. Restart Services: Run `sudo systemctl restart <service_name>`. This kills the old process and starts a new one with your updated code.
+
+```bash
+# If you modified any files in /etc/systemd/system/ (like pypeptapi.service or pypept-celery.service), notify the system:
+sudo systemctl daemon-reload
+
+# To restart the redis database (Redis):
+sudo systemctl restart pypept-redis
+
+# To restart the background workers (Celery):
+sudo systemctl restart pypept-celery
+
+# To restart the API (Gunicorn):
+sudo systemctl restart pypeptapi
+
+# Check if services are active
+sudo systemctl status pypeptapi pypept-celery
+
+# One-liner
+sudo systemctl daemon-reload && sudo systemctl restart pypept-redis pypept-celery pypeptapi 
+
+
+# Monitor live logs for errors
+journalctl -u pypeptapi -u pypept-celery -u pypept-redis.service -f
+```
