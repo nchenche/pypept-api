@@ -273,6 +273,8 @@ def _serialize_session(doc: dict) -> dict:
 
     return {
         "session_id": doc.get("_id") or doc.get("owner_id"),
+        "name": doc.get("name"),
+        "description": doc.get("description"),
         "user_id": doc.get("user_id"),
         "email": doc.get("email"),
         "email_verified": doc.get("email_verified", False),
@@ -327,8 +329,12 @@ def update_session_route(session_id: str):
       - POST /sessions/<session_id>/email/attach/request (if no email set)
       - POST /sessions/<session_id>/email/change/request (if email already set)
 
-    JSON body:
-      - db_name: str (default: pepedit)
+        Query/body:
+            - db_name: str (default: pepedit)
+
+        JSON body:
+            - name: str | null (optional)
+            - description: str | null (optional)
 
     Returns: updated session object or error if trying to change email
     """
@@ -336,6 +342,8 @@ def update_session_route(session_id: str):
         payload = request.get_json(silent=True) or {}
         db_name = payload.get("db_name") or request.args.get("db_name") or "pepedit"
         email = payload.get("email")
+        has_name = "name" in payload
+        has_description = "description" in payload
 
         # Block direct email changes
         if email is not None and email != "":
@@ -360,11 +368,28 @@ def update_session_route(session_id: str):
                     "code": "EMAIL_VERIFICATION_REQUIRED",
                 }), 202  # 202 to indicate action needed
 
-        # Update without email (just touch)
-        doc = owners_service.update_owner_id(
-            owner_id=session_id,
-            db_name=db_name,
-        )
+        name = payload.get("name", ...)
+        description = payload.get("description", ...)
+
+        if has_name and name is not None and not isinstance(name, str):
+            return jsonify({"status": "error", "message": "'name' must be a string or null"}), 400
+        if has_description and description is not None and not isinstance(description, str):
+            return jsonify({"status": "error", "message": "'description' must be a string or null"}), 400
+
+        # Update metadata (touch + set name/description if provided)
+        if has_name or has_description:
+            doc = owners_service.update_session_metadata(
+                session_id=session_id,
+                db_name=db_name,
+                name=name if has_name else ...,
+                description=description if has_description else ...,
+            )
+        else:
+            # No metadata changes requested: just touch TTL.
+            doc = owners_service.update_owner_id(
+                owner_id=session_id,
+                db_name=db_name,
+            )
         if not doc:
             return jsonify({"status": "error", "message": "Session not found"}), 404
 
@@ -1292,3 +1317,5 @@ def list_session_conformer_jobs(session_id: str):
         "status": "success",
         "data": {"items": items, "next": {"before": next_before}},
     }), 200
+
+

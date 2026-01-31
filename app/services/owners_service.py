@@ -101,6 +101,8 @@ def create_owner_id(
     now = _utcnow()
     payload: dict[str, Any] = {
         "user_id": user_id,
+        "name": None,
+        "description": None,
         "created_at": now,
         "last_seen_at": now,
         "expires_at": _default_expires_at(ttl_days=ttl_days),
@@ -267,6 +269,84 @@ def find_owner_ids_by_email(
         }
         for doc in cursor
     ]
+
+
+MAX_SESSION_NAME_LENGTH = 200
+MAX_SESSION_DESCRIPTION_LENGTH = 2000
+
+
+def update_session_metadata(
+    *,
+    session_id: str,
+    db_name: str = "pepedit",
+    name: str | None = ...,
+    description: str | None = ...,
+    ttl_days: int = DEFAULT_SESSION_TTL_DAYS,
+) -> Optional[dict[str, Any]]:
+    """Update a session's display name and/or description.
+
+    Also touches last_seen_at and extends expires_at.
+
+    Args:
+        session_id: The session (owner) ID.
+        db_name: Database name.
+        name: New name (None or empty string clears). Use ... (Ellipsis) to skip.
+        description: New description (None or empty string clears). Use ... (Ellipsis) to skip.
+        ttl_days: TTL extension in days.
+
+    Returns:
+        Updated session document, or None if session not found.
+    """
+    if not session_id:
+        raise ValueError("session_id is required")
+
+    now = _utcnow()
+    updates: dict[str, Any] = {
+        "last_seen_at": now,
+        "expires_at": _default_expires_at(ttl_days=ttl_days),
+    }
+
+    # Handle name if provided (not Ellipsis)
+    if name is not ...:
+        if name is not None:
+            name = name.strip()
+            if not name:
+                name = None
+            elif len(name) > MAX_SESSION_NAME_LENGTH:
+                name = name[:MAX_SESSION_NAME_LENGTH]
+        updates["name"] = name
+
+    # Handle description if provided (not Ellipsis)
+    if description is not ...:
+        if description is not None:
+            description = description.strip()
+            if not description:
+                description = None
+            elif len(description) > MAX_SESSION_DESCRIPTION_LENGTH:
+                description = description[:MAX_SESSION_DESCRIPTION_LENGTH]
+        updates["description"] = description
+
+    db = get_db(name=db_name)
+    coll = db[OWNER_IDS_COLLECTION]
+
+    result = coll.find_one_and_update(
+        {"_id": session_id},
+        {"$set": updates},
+        return_document=True,
+    )
+    return result
+
+
+# Backwards compatibility alias
+def update_session_name(
+    *,
+    session_id: str,
+    db_name: str = "pepedit",
+    name: str | None,
+    ttl_days: int = DEFAULT_SESSION_TTL_DAYS,
+) -> Optional[dict[str, Any]]:
+    """Update a session's display name. (Alias for update_session_metadata with name only.)"""
+    return update_session_metadata(session_id=session_id, db_name=db_name, name=name, ttl_days=ttl_days)
 
 
 def list_owner_ids(

@@ -10,6 +10,7 @@ from app.services.conformer_jobs_service import (
     list_jobs,
     serialize_job,
     update_job,
+    update_job_metadata,
 )
 from app.services import owners_service
 from app.tasks.celery_app import celery_app
@@ -696,6 +697,76 @@ def cancel_conformer_job(job_id: str):
         ),
         200,
     )
+
+
+@bp.route("/molecules/conformer_jobs/<job_id>", methods=["PATCH"])
+def update_conformer_job(job_id: str):
+    """Update a conformer job's metadata (name and/or description).
+
+    Requires session_id if the job was created with one.
+
+    Query params:
+      - session_id: str (via query, header X-Session-Id)
+      - db_name: str (default: pepedit)
+
+    Body (JSON):
+      - name: str | null (max 200 chars; empty string treated as null)
+      - description: str | null (max 2000 chars; empty string treated as null)
+    """
+    db_name = request.args.get("db_name") or "pepedit"
+    session_id = _get_session_id_from_request()
+    payload = request.get_json(silent=True) or {}
+
+    # Fetch job to check existence and session ownership
+    doc = get_job(job_id=job_id, db_name=db_name)
+    if not doc:
+        return _error_response("Job not found", 404)
+
+    # Enforce session ownership if job has a session_id
+    job_session_id = doc.get("session_id")
+    if job_session_id and job_session_id != session_id:
+        return _error_response("Job not found", 404)
+
+    # Check for updatable fields
+    has_name = "name" in payload
+    has_description = "description" in payload
+    if not has_name and not has_description:
+        return _error_response("No updatable fields provided (expected: 'name' and/or 'description')", 400)
+
+    # Validate types
+    name = payload.get("name", ...)
+    description = payload.get("description", ...)
+
+    if has_name and name is not None and not isinstance(name, str):
+        return _error_response("'name' must be a string or null", 400)
+    if has_description and description is not None and not isinstance(description, str):
+        return _error_response("'description' must be a string or null", 400)
+
+    try:
+        updated_doc = update_job_metadata(
+            job_id=job_id,
+            db_name=db_name,
+            name=name if has_name else ...,
+            description=description if has_description else ...,
+        )
+    except Exception as exc:
+        logger.exception("Failed to update job metadata")
+        return _error_response(f"Failed to update job: {exc}", 500)
+
+    if not updated_doc:
+        return _error_response("Job not found", 404)
+
+    return (
+        jsonify(
+            {
+                "status": "success",
+                "data": serialize_job(updated_doc),
+                "meta": {"timestamp": datetime.now().isoformat() + "Z"},
+            }
+        ),
+        200,
+    )
+
 
 @bp.route("/molecules/generate_3d_from_template", methods=["POST"])
 def generate_conformer_from_template():

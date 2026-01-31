@@ -77,6 +77,8 @@ def create_job(
     doc: dict[str, Any] = {
         "_id": job_id,
         "job_id": job_id,
+        "name": None,
+        "description": None,
         "db_name": db_name,
         "scope": _scope_for_owner(owner_id),
         "owner_id": owner_id,
@@ -192,6 +194,8 @@ def serialize_job(doc: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "job_id": doc.get("job_id") or doc.get("_id"),
+        "name": doc.get("name"),
+        "description": doc.get("description"),
         "db_name": doc.get("db_name"),
         "scope": doc.get("scope"),
         "owner_id": doc.get("owner_id"),
@@ -209,3 +213,76 @@ def serialize_job(doc: dict[str, Any]) -> dict[str, Any]:
         "finished_at": _iso(doc.get("finished_at")),
         "expires_at": _iso(doc.get("expires_at")),
     }
+
+
+MAX_NAME_LENGTH = 200
+MAX_DESCRIPTION_LENGTH = 2000
+
+
+def update_job_metadata(
+    *,
+    job_id: str,
+    db_name: str = "pepedit",
+    name: str | None = ...,
+    description: str | None = ...,
+) -> Optional[dict[str, Any]]:
+    """Update a job's display name and/or description.
+
+    Args:
+        job_id: The job ID.
+        db_name: Database name.
+        name: New name (None or empty string clears). Use ... (Ellipsis) to skip.
+        description: New description (None or empty string clears). Use ... (Ellipsis) to skip.
+
+    Returns:
+        Updated job document, or None if job not found.
+    """
+    if not job_id:
+        raise ValueError("job_id is required")
+
+    updates: dict[str, Any] = {"updated_at": _utcnow()}
+
+    # Handle name if provided (not Ellipsis)
+    if name is not ...:
+        if name is not None:
+            name = name.strip()
+            if not name:
+                name = None
+            elif len(name) > MAX_NAME_LENGTH:
+                name = name[:MAX_NAME_LENGTH]
+        updates["name"] = name
+
+    # Handle description if provided (not Ellipsis)
+    if description is not ...:
+        if description is not None:
+            description = description.strip()
+            if not description:
+                description = None
+            elif len(description) > MAX_DESCRIPTION_LENGTH:
+                description = description[:MAX_DESCRIPTION_LENGTH]
+        updates["description"] = description
+
+    if len(updates) == 1:  # only updated_at
+        # Nothing to update, just return current doc
+        return get_job(job_id=job_id, db_name=db_name)
+
+    db = get_db(name=db_name, silent=True)
+    coll = db[CONFORMER_JOBS_COLLECTION]
+
+    result = coll.find_one_and_update(
+        {"_id": job_id},
+        {"$set": updates},
+        return_document=True,
+    )
+    return result
+
+
+# Backwards compatibility alias
+def update_job_name(
+    *,
+    job_id: str,
+    db_name: str = "pepedit",
+    name: str | None,
+) -> Optional[dict[str, Any]]:
+    """Update a job's display name. (Alias for update_job_metadata with name only.)"""
+    return update_job_metadata(job_id=job_id, db_name=db_name, name=name)
