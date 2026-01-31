@@ -116,6 +116,66 @@ def format_to(
         return None, f"Conversion to {target} failed: {exc}"
 
 
+# ---------------------------------------------------------------------------
+# Open Babel export helper (pybel)
+# ---------------------------------------------------------------------------
+def _export_with_pybel(*, pdb_content: str | None, sdf_content: str) -> Tuple[str, str]:
+    """
+    Convert a structure string to Tripos MOL2 and PDBQT formats using Open Babel (pybel).
+
+    Preference order:
+    1) PDB input (best chance to preserve residue/chain information)
+    2) SDF input (fallback; typically loses residue naming -> UNL)
+
+    This is best-effort: if pybel is unavailable or conversion fails, empty
+    strings are returned and a warning is logged.
+
+    Args:
+        pdb_content: PDB block string (optional). When present and parseable, it is
+            used as the Open Babel input to preserve residue names.
+        sdf_content: SDF/Molblock string (must contain 3D coordinates). Used as a
+            fallback when PDB is missing or fails to parse.
+
+    Returns:
+        (mol2_tripos, pdbqt) – strings; empty on failure.
+    """
+    mol2_tripos = ""
+    pdbqt = ""
+
+    try:
+        from openbabel import pybel  # type: ignore
+    except ImportError:
+        logger.warning("pybel not available; MOL2_TRIPOS and PDBQT will be empty.")
+        return mol2_tripos, pdbqt
+
+    ob_mol = None
+
+    if pdb_content:
+        try:
+            ob_mol = pybel.readstring("pdb", pdb_content)
+        except Exception as exc:
+            logger.warning("Open Babel could not parse PDB input; falling back to SDF (%s)", exc)
+
+    if ob_mol is None:
+        try:
+            ob_mol = pybel.readstring("sdf", sdf_content)
+        except Exception as exc:
+            logger.warning("Open Babel could not parse SDF input (%s)", exc)
+            return mol2_tripos, pdbqt
+
+    try:
+        # Generate MOL2 (Tripos SYBYL format)
+        mol2_tripos = ob_mol.write("mol2")
+
+        # Generate PDBQT for docking (AutoDock format)
+        # Open Babel will assign Gasteiger charges automatically during write.
+        pdbqt = ob_mol.write("pdbqt")
+    except Exception as exc:
+        logger.warning("Open Babel export failed during write: %s", exc)
+
+    return mol2_tripos, pdbqt
+
+
 def setup_molecular_properties(mol: Mol, biln: str) -> Mol:
     """
     Generate and set molecular properties for the given RDKit Mol object.
@@ -129,10 +189,12 @@ def setup_molecular_properties(mol: Mol, biln: str) -> Mol:
     - PDB
     - XYZ
     - SDF
-    - MOL2
+    - SDF3D (MDL molblock with 3D coords)
+    - MOL2_TRIPOS (Tripos MOL2 format via Open Babel, best-effort)
+    - PDBQT (AutoDock PDBQT format via Open Babel, best-effort)
 
     Args:
-        rd_mol (Mol): RDKit Mol object.
+        mol (Mol): RDKit Mol object with 3D coordinates.
     Returns:
         Mol: RDKit Mol object with updated properties.
     """
@@ -153,7 +215,13 @@ def setup_molecular_properties(mol: Mol, biln: str) -> Mol:
     mol.SetProp("PDB", Chem.MolToPDBBlock(mol))
     mol.SetProp("XYZ", Chem.MolToXYZBlock(mol))
     mol.SetProp("SDF", sdf_content)
-    mol.SetProp("MOL2", Chem.MolToMolBlock(mol))
+    mol.SetProp("SDF3D", Chem.MolToMolBlock(mol))
+
+    # --- Open Babel exports (best-effort) ---
+    mol2_tripos, pdbqt = _export_with_pybel(pdb_content=mol.GetProp("PDB"), sdf_content=sdf_content)
+    mol.SetProp("MOL2_TRIPOS", mol2_tripos)
+    mol.SetProp("PDBQT", pdbqt)
+
     return mol
 
 
