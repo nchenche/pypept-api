@@ -119,7 +119,7 @@ def format_to(
 # ---------------------------------------------------------------------------
 # Open Babel export helper (pybel)
 # ---------------------------------------------------------------------------
-def _export_with_pybel(*, pdb_content: str | None, sdf_content: str) -> Tuple[str, str]:
+def _export_with_pybel(*, pdb_content: str | None, sdf_content: str) -> Tuple[str, str, str]:
     """
     Convert a structure string to Tripos MOL2 and PDBQT formats using Open Babel (pybel).
 
@@ -141,12 +141,13 @@ def _export_with_pybel(*, pdb_content: str | None, sdf_content: str) -> Tuple[st
     """
     mol2_tripos = ""
     pdbqt = ""
+    mmcif = ""
 
     try:
         from openbabel import pybel  # type: ignore
     except ImportError:
         logger.warning("pybel not available; MOL2_TRIPOS and PDBQT will be empty.")
-        return mol2_tripos, pdbqt
+        return mol2_tripos, pdbqt, mmcif
 
     ob_mol = None
 
@@ -161,7 +162,7 @@ def _export_with_pybel(*, pdb_content: str | None, sdf_content: str) -> Tuple[st
             ob_mol = pybel.readstring("sdf", sdf_content)
         except Exception as exc:
             logger.warning("Open Babel could not parse SDF input (%s)", exc)
-            return mol2_tripos, pdbqt
+            return mol2_tripos, pdbqt, mmcif
 
     try:
         # Generate MOL2 (Tripos SYBYL format)
@@ -170,10 +171,13 @@ def _export_with_pybel(*, pdb_content: str | None, sdf_content: str) -> Tuple[st
         # Generate PDBQT for docking (AutoDock format)
         # Open Babel will assign Gasteiger charges automatically during write.
         pdbqt = ob_mol.write("pdbqt")
+
+        # Generate mmCIF (macromolecular CIF)
+        mmcif = ob_mol.write("mmcif")
     except Exception as exc:
         logger.warning("Open Babel export failed during write: %s", exc)
 
-    return mol2_tripos, pdbqt
+    return mol2_tripos, pdbqt, mmcif
 
 
 def setup_molecular_properties(mol: Mol, biln: str) -> Mol:
@@ -192,6 +196,7 @@ def setup_molecular_properties(mol: Mol, biln: str) -> Mol:
     - SDF3D (MDL molblock with 3D coords)
     - MOL2_TRIPOS (Tripos MOL2 format via Open Babel, best-effort)
     - PDBQT (AutoDock PDBQT format via Open Babel, best-effort)
+    - MMCIF (mmCIF format via Open Babel, best-effort)
 
     Args:
         mol (Mol): RDKit Mol object with 3D coordinates.
@@ -218,9 +223,10 @@ def setup_molecular_properties(mol: Mol, biln: str) -> Mol:
     mol.SetProp("SDF3D", Chem.MolToMolBlock(mol))
 
     # --- Open Babel exports (best-effort) ---
-    mol2_tripos, pdbqt = _export_with_pybel(pdb_content=mol.GetProp("PDB"), sdf_content=sdf_content)
+    mol2_tripos, pdbqt, mmcif = _export_with_pybel(pdb_content=mol.GetProp("PDB"), sdf_content=sdf_content)
     mol.SetProp("MOL2_TRIPOS", mol2_tripos)
     mol.SetProp("PDBQT", pdbqt)
+    mol.SetProp("MMCIF", mmcif)
 
     return mol
 
