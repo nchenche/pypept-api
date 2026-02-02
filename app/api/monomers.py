@@ -989,7 +989,12 @@ def delete_monomers_route():
         if isinstance(symbols, str):
             symbols_list = [s.strip() for s in symbols.split(",") if s.strip()]
         elif isinstance(symbols, (list, tuple)):
-            symbols_list = [str(s).strip() for s in symbols if str(s).strip()]
+            symbols_list = []
+            for s in symbols:
+                # Each element might itself be comma-separated (e.g., from query param)
+                for part in str(s).split(","):
+                    if part.strip():
+                        symbols_list.append(part.strip())
         else:
             symbols_list = []
 
@@ -1379,7 +1384,12 @@ def delete_personal_monomers_route():
         if isinstance(symbols, str):
             symbols_list = [s.strip() for s in symbols.split(",") if s.strip()]
         elif isinstance(symbols, (list, tuple)):
-            symbols_list = [str(s).strip() for s in symbols if str(s).strip()]
+            symbols_list = []
+            for s in symbols:
+                # Each element might itself be comma-separated (e.g., from query param)
+                for part in str(s).split(","):
+                    if part.strip():
+                        symbols_list.append(part.strip())
         else:
             symbols_list = []
 
