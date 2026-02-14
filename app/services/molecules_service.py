@@ -1,8 +1,12 @@
+from __future__ import annotations
+
 from collections import defaultdict
-from typing import Dict, List, Tuple
+from itertools import product
+from typing import Dict, Iterable, List, Tuple
 import re
 
 from rdkit import Chem
+from rdkit.Chem import rdDepictor
 
 
 def annotate_dummy_atoms(smiles: str):  
@@ -43,6 +47,316 @@ def annotate_dummy_atoms(smiles: str):
     return result
 
 
+_LEAVING_GROUP_CAPS: dict[str, dict] = {
+    # Replace the dummy atom with an atom that represents the leaving group.
+    # Important: we do NOT remove atoms (even for H). Removing shifts indices,
+    # which breaks the frontend "atom idx" contract.
+    "H": {"atomic_num": 1, "formal_charge": 0, "no_implicit": True},
+    "OH": {"atomic_num": 8, "formal_charge": 0, "no_implicit": False},
+    "NH2": {"atomic_num": 7, "formal_charge": 0, "no_implicit": False},
+    "SH": {"atomic_num": 16, "formal_charge": 0, "no_implicit": False},
+}
+
+
+def _iter_rgroup_atoms(group_idx: List, leaving_idx: List) -> Iterable[tuple[int, str]]:
+    """Yield (dummy_atom_idx, leaving_group) pairs for defined R-groups."""
+    for atom_idx, leaving in zip(group_idx, leaving_idx):
+        if atom_idx is None or leaving is None:
+            continue
+        leaving_str = str(leaving)
+        if leaving_str == "None" or leaving_str == "":
+            continue
+        yield int(atom_idx), leaving_str
+
+
+def cap_dummy_mol(mol: Chem.Mol, *, group_idx: List, leaving_idx: List) -> Chem.Mol:
+    """Return a *capped* molecule by replacing R# dummy atoms with leaving groups.
+
+    This preserves atom indices 1:1 with the input mol (critical for UI atom-indexing).
+    """
+    rw = Chem.RWMol(mol)
+    for dummy_atom_idx, leaving in _iter_rgroup_atoms(group_idx, leaving_idx):
+        cap = _LEAVING_GROUP_CAPS.get(leaving)
+        if cap is None:
+            raise ValueError(f"Unsupported leaving group: {leaving}")
+
+        new_atom = Chem.Atom(int(cap["atomic_num"]))
+        new_atom.SetFormalCharge(int(cap.get("formal_charge", 0)))
+        if cap.get("no_implicit"):
+            new_atom.SetNoImplicit(True)
+        rw.ReplaceAtom(dummy_atom_idx, new_atom)
+
+    capped = rw.GetMol()
+    Chem.SanitizeMol(capped)
+    return capped
+
+
+def _prepare_2d_and_wedges(mol: Chem.Mol) -> None:
+    """Compute 2D coords and set wedge bond directions from chiral tags."""
+    try:
+        rdDepictor.SetPreferCoordGen(True)
+    except Exception:
+        pass
+
+    # Ensure fresh 2D coords for deterministic wedge assignment.
+    rdDepictor.Compute2DCoords(mol, clearConfs=True)
+    try:
+        rdDepictor.NormalizeDepiction(mol)
+    except Exception:
+        pass
+
+    # IMPORTANT: cleanIt=True can clear atom chiral tags; we want to preserve
+    # any chiral tags we intentionally set (e.g. from user-selected CIP).
+    Chem.AssignStereochemistry(mol, cleanIt=False, force=True)
+    try:
+        Chem.WedgeMolBonds(mol, mol.GetConformer())
+    except Exception:
+        # Wedge generation is a depiction detail; don't fail the pipeline for it.
+        pass
+
+
+def analyze_stereocenters(smiles: str, data: Dict) -> dict:
+    """Build dummy + capped mols, return chiral centers on the capped mol.
+
+    Atom indices returned are those of the dummy/capped mol (identical indices).
+    """
+    leaving_groups = extract_groups(data=data)
+    mol = Chem.MolFromSmiles(smiles)
+    if mol is None:
+        raise ValueError("Invalid SMILES string")
+    mol = reorder_atoms(mol=mol)
+    atom_idx_mapping = map_group_indices(mol=mol)
+    r_group_idx, attachment_idx, leaving_group_idx = generate_group_matrices(
+        mol=mol,
+        groups=leaving_groups,
+        mapping=atom_idx_mapping,
+    )
+
+    capped = cap_dummy_mol(mol, group_idx=r_group_idx, leaving_idx=leaving_group_idx)
+    Chem.AssignStereochemistry(capped, cleanIt=True, force=True)
+    centers = Chem.FindMolChiralCenters(capped, includeUnassigned=True)
+    centers_sorted = sorted(
+        [{"atom_idx": int(idx), "cip": str(cip)} for idx, cip in centers],
+        key=lambda d: d["atom_idx"],
+    )
+
+    return {
+        "dummy_mol": mol,
+        "capped_mol": capped,
+        "centers": centers_sorted,
+        "group_idx": r_group_idx,
+        "attachment_idx": attachment_idx,
+        "leaving_idx": leaving_group_idx,
+    }
+
+
+def _apply_target_cip_to_dummy_mol(
+    mol: Chem.Mol,
+    *,
+    group_idx: List,
+    leaving_idx: List,
+    target_cip: dict[int, str],
+) -> Chem.Mol:
+    """Return a copy of mol with chiral tags chosen to satisfy target CIP on the capped mol."""
+    # Filter/normalize targets.
+    norm_targets: dict[int, str] = {}
+    for k, v in target_cip.items():
+        idx = int(k)
+        val = str(v).upper().strip()
+        if val not in {"R", "S"}:
+            continue
+        if idx < 0 or idx >= mol.GetNumAtoms():
+            continue
+        norm_targets[idx] = val
+
+    if not norm_targets:
+        return Chem.Mol(mol)
+
+    target_indices = sorted(norm_targets)
+    tags = [Chem.CHI_TETRAHEDRAL_CW, Chem.CHI_TETRAHEDRAL_CCW]
+
+    found = None
+    for combo in product(tags, repeat=len(target_indices)):
+        trial = Chem.Mol(mol)
+        for atom_idx, tag in zip(target_indices, combo):
+            trial.GetAtomWithIdx(atom_idx).SetChiralTag(tag)
+
+        capped = cap_dummy_mol(trial, group_idx=group_idx, leaving_idx=leaving_idx)
+        Chem.AssignStereochemistry(capped, cleanIt=True, force=True)
+        cip_now = dict(Chem.FindMolChiralCenters(capped, includeUnassigned=True))
+
+        if all(cip_now.get(i) == norm_targets[i] for i in target_indices):
+            found = trial
+            break
+
+    if found is None:
+        raise ValueError("Could not satisfy requested stereochemistry")
+    return found
+
+
+def preview_stereocenters(smiles: str, data: Dict, *, target_cip: dict[int, str] | None = None) -> dict:
+    """Like analyze_stereocenters, but applies target CIP first and returns updated SVG-ready mols."""
+    analysis = analyze_stereocenters(smiles=smiles, data=data)
+    mol: Chem.Mol = analysis["dummy_mol"]
+    group_idx = analysis["group_idx"]
+    leaving_idx = analysis["leaving_idx"]
+
+    if target_cip:
+        mol = _apply_target_cip_to_dummy_mol(
+            mol,
+            group_idx=group_idx,
+            leaving_idx=leaving_idx,
+            target_cip=target_cip,
+        )
+
+    capped = cap_dummy_mol(mol, group_idx=group_idx, leaving_idx=leaving_idx)
+    Chem.AssignStereochemistry(capped, cleanIt=True, force=True)
+    centers = Chem.FindMolChiralCenters(capped, includeUnassigned=True)
+    centers_sorted = sorted(
+        [{"atom_idx": int(idx), "cip": str(cip)} for idx, cip in centers],
+        key=lambda d: d["atom_idx"],
+    )
+
+    return {"dummy_mol": mol, "capped_mol": capped, "centers": centers_sorted}
+
+
+def apply_stereocenters(smiles: str, data: Dict, *, target_cip: dict[int, str]) -> str:
+    """Apply user-selected CIP labels (R/S) and return the final dummy molblock.
+
+    Strategy: choose chiral tags on the *dummy* mol such that, after capping,
+    the capped mol's CIP labels match target_cip.
+    """
+    analysis = analyze_stereocenters(smiles=smiles, data=data)
+    mol: Chem.Mol = analysis["dummy_mol"]
+    group_idx = analysis["group_idx"]
+    leaving_idx = analysis["leaving_idx"]
+
+    mol = _apply_target_cip_to_dummy_mol(
+        mol,
+        group_idx=group_idx,
+        leaving_idx=leaving_idx,
+        target_cip=target_cip,
+    )
+
+    # Ensure wedge bond stereo column is set.
+    _prepare_2d_and_wedges(mol)
+
+    # Recompute mapping/matrices for molblock tags (must match current atom order).
+    leaving_groups = extract_groups(data=data)
+    atom_idx_mapping = map_group_indices(mol=mol)
+    r_group_idx, attachment_idx, leaving_group_idx = generate_group_matrices(
+        mol=mol,
+        groups=leaving_groups,
+        mapping=atom_idx_mapping,
+    )
+
+    molblock = set_molblock(
+        mol=mol,
+        leaving_groups=leaving_groups,
+        mapping=atom_idx_mapping,
+        data=data,
+        leaving_idx=leaving_group_idx,
+        group_idx=r_group_idx,
+        attachment_idx=attachment_idx,
+    )
+
+    # NOTE: Intentional compatibility hack.
+    # Some downstream tooling (a tier program used in the app) appears to interpret
+    # MDL V2000 wedge stereo flags inverted. To compensate, we forcibly flip every
+    # bond's V2000 "stereo" column value 1 <-> 6 within the CTAB bond block.
+    #
+    # This does *not* change the internal RDKit stereochemistry we computed on the
+    # capped structure (our source of truth); it only changes the serialized
+    # molblock bond stereo column.
+    molblock = _force_invert_v2000_wedge_stereo(molblock)
+
+    return molblock
+
+
+def _force_invert_v2000_wedge_stereo(molblock: str) -> str:
+    """Force-invert V2000 wedge stereo flags (1 <-> 6) for *all* CTAB bonds.
+
+    This intentionally edits only the V2000 CTAB bond block (the fixed-count
+    region after the atom block). It does not touch SD tags.
+
+    This is a serialization-layer compatibility hack for downstream tooling.
+    """
+
+    lines = molblock.splitlines()
+    if len(lines) < 4:
+        return molblock
+
+    # Locate the V2000 counts line and compute bond block range.
+    # Don't assume it is always the 4th line; molblocks can have variable header
+    # lines depending on source.
+    counts_idx: int | None = None
+    n_atoms: int | None = None
+    n_bonds: int | None = None
+    for idx in range(min(len(lines), 50)):
+        if "V2000" not in lines[idx]:
+            continue
+        parts = lines[idx].split()
+        if len(parts) < 2:
+            continue
+        if not (parts[0].lstrip("+-").isdigit() and parts[1].lstrip("+-").isdigit()):
+            continue
+        counts_idx = idx
+        n_atoms = int(parts[0])
+        n_bonds = int(parts[1])
+        break
+
+    if counts_idx is None or n_atoms is None or n_bonds is None:
+        return molblock
+
+    bond_start = counts_idx + 1 + n_atoms
+    bond_end = bond_start + n_bonds  # exclusive
+    if bond_start < 0 or bond_end > len(lines):
+        return molblock
+
+    def _is_int_token(tok: str) -> bool:
+        return tok.lstrip("+-").isdigit()
+
+    changed = False
+    for i in range(bond_start, bond_end):
+        parts = lines[i].split()
+        if len(parts) < 4:
+            continue
+        if not (_is_int_token(parts[0]) and _is_int_token(parts[1]) and _is_int_token(parts[2]) and _is_int_token(parts[3])):
+            continue
+
+        stereo = int(parts[3])
+        if stereo not in {1, 6}:
+            continue
+
+        new_stereo = 6 if stereo == 1 else 1
+        parts[3] = str(new_stereo)
+        changed = True
+
+        # Reformat as fixed-width V2000 bond line fields (width 3 each).
+        # Preserve any additional integer fields if present.
+        out = f"{int(parts[0]):>3}{int(parts[1]):>3}{int(parts[2]):>3}{int(parts[3]):>3}"
+        for extra in parts[4:]:
+            if _is_int_token(extra):
+                out += f"{int(extra):>3}"
+            else:
+                out += f"{extra:>3}"
+        lines[i] = out
+
+    if not changed:
+        return molblock
+    return "\n".join(lines) + ("\n" if molblock.endswith("\n") else "")
+
+
+def _force_invert_v2000_bond_stereo_for_bond(molblock: str, *, a1: int, a2: int, bond_type: int = 1) -> str:
+    """Backwards-compatible wrapper (kept for older tests/callers).
+
+    Historically we inverted a single bond line; we now invert all wedge stereo
+    flags in the bond block.
+    """
+
+    return _force_invert_v2000_wedge_stereo(molblock)
+
+
 def get_molblock(smiles: str, data: Dict):
     """
     
@@ -69,6 +383,9 @@ def get_molblock(smiles: str, data: Dict):
     # Generate the molecule from the SMILES string
     mol = Chem.MolFromSmiles(smiles)
     mol = reorder_atoms(mol=mol)
+
+    # Populate wedge bond stereo in the molblock when stereo is defined.
+    _prepare_2d_and_wedges(mol)
 
     # Get mapping of group indices
     ## indices refer to the imput smiles which is hydrogenated; mol in not hydrogenated, so a group atom mapping is required 

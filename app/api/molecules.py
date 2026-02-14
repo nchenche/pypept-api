@@ -8,9 +8,49 @@ from rdkit.Chem import Draw, rdDepictor
 from rdkit.Chem.Draw import rdMolDraw2D
 
 from app.lib.molecules import format_svg
-from app.services.molecules_service import annotate_dummy_atoms, get_molblock
+from app.services.molecules_service import (
+    annotate_dummy_atoms,
+    analyze_stereocenters,
+    apply_stereocenters,
+    preview_stereocenters,
+    get_molblock,
+)
 
 bp = Blueprint('molecules', __name__)
+
+
+def _stereo_svg_for_mol(mol: Chem.Mol, *, centers: list[dict], width: int = 520, height: int = 420) -> str:
+    """Return SVG with chiral atoms highlighted and atom indices shown."""
+    chiral_atom_idxs = [int(c["atom_idx"]) for c in centers if "atom_idx" in c]
+
+    # Label only chiral atoms with their atom index.
+    for idx in chiral_atom_idxs:
+        try:
+            mol.GetAtomWithIdx(idx).SetProp("atomNote", str(idx))
+        except Exception:
+            pass
+
+    rdDepictor.SetPreferCoordGen(True)
+    rdDepictor.Compute2DCoords(mol, clearConfs=True)
+    try:
+        rdDepictor.NormalizeDepiction(mol)
+    except Exception:
+        pass
+
+    drawer = rdMolDraw2D.MolDraw2DSVG(width, height)
+    opts = drawer.drawOptions()
+    opts.addAtomIndices = False
+    opts.minFontSize = 10
+    opts.maxFontSize = 18
+
+    highlight_colors = {idx: (0.95, 0.8, 0.15) for idx in chiral_atom_idxs}
+    drawer.DrawMolecule(
+        mol,
+        highlightAtoms=chiral_atom_idxs,
+        highlightAtomColors=highlight_colors,
+    )
+    drawer.FinishDrawing()
+    return drawer.GetDrawingText()
 
 
 @bp.route('/svg-rendering', methods=['POST'])
@@ -67,7 +107,6 @@ def generate_svg():
 
 
     if optimize_2d:
-        print("Optimizing 2D coordinates...")
         # Prefer CoordGen (cleaner depictions for big/branched molecules)
         try:
             rdDepictor.SetPreferCoordGen(True)
@@ -165,4 +204,79 @@ def generate_molblock():
     response = {'data': molblock}
 
     return jsonify(response), 200
+
+
+@bp.route('/stereo/analyze', methods=['POST'])
+def stereo_analyze():
+    """Build capped molecule, assign stereo, return chiral centers + SVG preview."""
+    payload = request.json or {}
+    smiles = payload.get('smiles')
+    form_data = payload.get('form') or {}
+
+    if not smiles:
+        return jsonify({'error': 'SMILES string is required'}), 400
+
+    try:
+        res = analyze_stereocenters(smiles=smiles, data=form_data)
+        capped_mol = res['capped_mol']
+        centers = res['centers']
+        svg = _stereo_svg_for_mol(capped_mol, centers=centers)
+    except Exception as e:
+        return jsonify({'error': str(e)}), 400
+
+    return jsonify({'data': {'centers': centers, 'svg': svg}}), 200
+
+
+@bp.route('/stereo/apply', methods=['POST'])
+def stereo_apply():
+    """Apply user-selected stereochemistry and return final molblock/SDF."""
+    payload = request.json or {}
+    smiles = payload.get('smiles')
+    form_data = payload.get('form') or {}
+    stereo = payload.get('stereo') or {}
+
+    if not smiles:
+        return jsonify({'error': 'SMILES string is required'}), 400
+
+    try:
+        target = {int(k): str(v) for k, v in stereo.items()}
+    except Exception:
+        return jsonify({'error': 'Invalid stereo mapping (expected {atom_idx: "R"|"S"})'}), 400
+
+    try:
+        molblock = apply_stereocenters(smiles=smiles, data=form_data, target_cip=target)
+    except Exception as e:
+        return jsonify({'error': str(e)}), 400
+
+    return jsonify({'data': {'molblock': molblock}}), 200
+
+
+@bp.route('/stereo/preview', methods=['POST'])
+def stereo_preview():
+    """Preview updated stereochemistry by returning an updated capped SVG + centers.
+
+    Intended for "live" UI updates when the user toggles R/S (debounce on client).
+    """
+    payload = request.json or {}
+    smiles = payload.get('smiles')
+    form_data = payload.get('form') or {}
+    stereo = payload.get('stereo') or {}
+
+    if not smiles:
+        return jsonify({'error': 'SMILES string is required'}), 400
+
+    try:
+        target = {int(k): str(v) for k, v in stereo.items()}
+    except Exception:
+        return jsonify({'error': 'Invalid stereo mapping (expected {atom_idx: "R"|"S"})'}), 400
+
+    try:
+        res = preview_stereocenters(smiles=smiles, data=form_data, target_cip=target)
+        capped_mol = res['capped_mol']
+        centers = res['centers']
+        svg = _stereo_svg_for_mol(capped_mol, centers=centers)
+    except Exception as e:
+        return jsonify({'error': str(e)}), 400
+
+    return jsonify({'data': {'centers': centers, 'svg': svg}}), 200
 
