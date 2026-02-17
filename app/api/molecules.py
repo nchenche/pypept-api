@@ -16,6 +16,10 @@ from app.services.molecules_service import (
     preview_stereocenters,
     get_molblock,
 )
+from app.services.sdf_validation import (
+    validate_sdf,
+    functional_check_monomer_sdf,
+)
 
 bp = Blueprint('molecules', __name__)
 
@@ -227,6 +231,71 @@ def classify():
         return jsonify({'error': str(e)}), 400
     except Exception as e:
         return jsonify({'error': 'Ensure your SMILES is valid.'}), 400
+
+    return jsonify({'data': result}), 200
+
+
+@bp.route('/validate-sdf', methods=['POST'])
+def validate_sdf_endpoint():
+    """Validate a single-record monomer SDF (static checks + optional functional check).
+
+    Request JSON:
+        {
+            "sdf": "<SDF string>",           # required
+            "strict": true,                   # optional (default true)
+            "functional_check": false,        # optional (default false)
+            "owner_id": null                  # optional (for functional check scope)
+        }
+
+    Response 200:
+        {
+            "data": {
+                "valid": bool,
+                "errors": [...],
+                "warnings": [...],
+                "parsed_tags": {...} | null,
+                "functional_check": { "ok": bool, "stage": str|null, "error": str|null } | null
+            }
+        }
+    """
+    payload = request.json or {}
+    sdf_text = payload.get('sdf') or payload.get('sdf_content') or ''
+
+    if not sdf_text or not isinstance(sdf_text, str) or not sdf_text.strip():
+        return jsonify({'error': 'SDF content is required.'}), 400
+
+    strict = payload.get('strict', True)
+    if isinstance(strict, str):
+        strict = strict.lower() not in ('false', '0', 'no')
+
+    run_functional = payload.get('functional_check', False)
+    if isinstance(run_functional, str):
+        run_functional = run_functional.lower() in ('true', '1', 'yes')
+
+    owner_id = payload.get('owner_id')
+
+    # --- Static validation ---
+    result = validate_sdf(sdf_text, strict=bool(strict))
+
+    # --- Optional functional check ---
+    fc_result = None
+    if run_functional:
+        if result['valid']:
+            fc_result = functional_check_monomer_sdf(sdf_text, owner_id=owner_id)
+            if not fc_result['ok']:
+                result['valid'] = False
+                result['errors'].append({
+                    'code': f"functional_check_{fc_result['stage']}",
+                    'message': f"Functional check failed at stage '{fc_result['stage']}': {fc_result['error']}",
+                })
+        else:
+            fc_result = {
+                'ok': False,
+                'stage': 'skipped',
+                'error': 'Functional check skipped because static validation failed.',
+            }
+
+    result['functional_check'] = fc_result
 
     return jsonify({'data': result}), 200
 
