@@ -12,6 +12,7 @@ from app.services.molecules_service import (
     annotate_dummy_atoms,
     analyze_stereocenters,
     apply_stereocenters,
+    classify_molecule,
     preview_stereocenters,
     get_molblock,
 )
@@ -51,6 +52,11 @@ def _stereo_svg_for_mol(mol: Chem.Mol, *, centers: list[dict], width: int = 520,
     )
     drawer.FinishDrawing()
     return drawer.GetDrawingText()
+
+
+@bp.route('/status', methods=['GET'])
+def status():
+    return jsonify({'status': 200, 'message': 'Molecules endpoint is working...'}), 200
 
 
 @bp.route('/svg-rendering', methods=['POST'])
@@ -204,6 +210,25 @@ def generate_molblock():
     response = {'data': molblock}
 
     return jsonify(response), 200
+
+
+@bp.route('/classify', methods=['POST'])
+def classify():
+    """Classify a molecule from SMILES (amino-acid, cap, or other)."""
+    payload = request.json or {}
+    smiles = payload.get('smiles') or request.args.get('smiles')
+
+    if not smiles:
+        return jsonify({'error': 'SMILES string is required'}), 400
+
+    try:
+        result = classify_molecule(smiles)
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    except Exception as e:
+        return jsonify({'error': 'Ensure your SMILES is valid.'}), 400
+
+    return jsonify({'data': result}), 200
 
 
 @bp.route('/stereo/analyze', methods=['POST'])

@@ -596,6 +596,129 @@ def set_molblock(
     return mol_block
 
 
+# ---------------------------------------------------------------------------
+# Molecule classification (used by the monomer-creation wizard "Fill fields")
+# ---------------------------------------------------------------------------
+
+# SMARTS for a generic amino-acid backbone:
+#   nitrogen – sp3 carbon – carbonyl carbon – oxygen (OH / O⁻ / dummy)
+_AA_SMARTS = "[#7]-[C;X4]-C(=O)[O,#0]"
+_AA_PATTERN = Chem.MolFromSmarts(_AA_SMARTS)
+
+# Sub-patterns to locate N-ter and C-ter dummy atoms:
+#   N-ter: dummy–N–Cα–C(=O)   → match[0] is the dummy
+#   C-ter: Cα–C(=O)–dummy     → match[-1] is the dummy
+_NTER_SMARTS = "[#0]-[#7]-[C;X4]-C(=O)"
+_CTER_SMARTS = "[C;X4]-C(=O)-[#0]"
+_NTER_PATTERN = Chem.MolFromSmarts(_NTER_SMARTS)
+_CTER_PATTERN = Chem.MolFromSmarts(_CTER_SMARTS)
+
+
+def _detect_rgroup_hints(mol: Chem.Mol) -> list[dict] | None:
+    """For amino-acid-like molecules with numbered dummy atoms, return
+    pre-assignment hints for R-groups (N-ter → H, C-ter → OH).
+
+    Returns a list of dicts like:
+        [
+            {"isotope": 11, "label": 1, "leaving": "H",  "terminus": "nter"},
+            {"isotope": 5,  "label": 2, "leaving": "OH", "terminus": "cter"},
+        ]
+    or ``None`` when the heuristic cannot determine both ends.
+    """
+    nter_match = mol.GetSubstructMatch(_NTER_PATTERN) if _NTER_PATTERN else ()
+    cter_match = mol.GetSubstructMatch(_CTER_PATTERN) if _CTER_PATTERN else ()
+
+    hints: list[dict] = []
+
+    if nter_match:
+        nter_dummy_idx = nter_match[0]
+        nter_atom = mol.GetAtomWithIdx(nter_dummy_idx)
+        iso = nter_atom.GetIsotope()
+        if iso:  # isotope > 0 means a numbered dummy
+            hints.append({
+                "isotope": iso,
+                "label": 1,
+                "leaving": "H",
+                "terminus": "nter",
+            })
+
+    if cter_match:
+        cter_dummy_idx = cter_match[-1]
+        cter_atom = mol.GetAtomWithIdx(cter_dummy_idx)
+        iso = cter_atom.GetIsotope()
+        if iso:
+            hints.append({
+                "isotope": iso,
+                "label": 2,
+                "leaving": "OH",
+                "terminus": "cter",
+            })
+
+    return hints if hints else None
+
+
+def classify_molecule(smiles: str) -> dict:
+    """Classify a molecule from its SMILES string.
+
+    Returns a dict with keys:
+        is_amino_acid   – bool
+        dummy_atom_count – int
+        is_cap           – bool
+        type             – "aa" | "cap" | "other"
+        details          – dict with extra info (e.g. matched SMARTS)
+    """
+    if not smiles:
+        raise ValueError("SMILES string is required.")
+
+    mol = Chem.MolFromSmiles(smiles, sanitize=True)
+    if mol is None:
+        raise ValueError("Ensure your SMILES is valid.")
+
+    # --- dummy atom count (atomic number 0) ---
+    dummy_atom_count = sum(1 for a in mol.GetAtoms() if a.GetAtomicNum() == 0)
+
+    # --- amino-acid detection ---
+    is_amino_acid = mol.HasSubstructMatch(_AA_PATTERN) if _AA_PATTERN else False
+
+    # --- cap detection ---
+    is_cap = dummy_atom_count == 1
+
+    # --- type derivation (cap takes precedence over aa) ---
+    if is_cap:
+        mol_type = "cap"
+    elif is_amino_acid:
+        mol_type = "aa"
+    else:
+        mol_type = "other"
+
+    # --- R-group pre-assignment for amino acids ---
+    rgroup_hints = None
+    form_prefill = None
+    if is_amino_acid:
+        rgroup_hints = _detect_rgroup_hints(mol)
+        if rgroup_hints:
+            # Build form_prefill dict matching the frontend keys:
+            #   groupLabel_<isotope>: "<label>"
+            #   groupLeaving_<isotope>: "<leaving>"
+            form_prefill = {}
+            for h in rgroup_hints:
+                iso = h["isotope"]
+                form_prefill[f"groupLabel_{iso}"] = str(h["label"])
+                form_prefill[f"groupLeaving_{iso}"] = h["leaving"]
+
+    return {
+        "is_amino_acid": is_amino_acid,
+        "dummy_atom_count": dummy_atom_count,
+        "is_cap": is_cap,
+        "type": mol_type,
+        "details": {
+            "matched_smarts": _AA_SMARTS if is_amino_acid else None,
+        },
+        "rgroup_hints": rgroup_hints,
+        "form_prefill": form_prefill,
+    }
+
+
 if __name__ == "__main__":
     # do nothing
     pass
