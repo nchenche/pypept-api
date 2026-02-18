@@ -19,6 +19,7 @@ from app.services.molecules_service import (
 from app.services.sdf_validation import (
     validate_sdf,
     functional_check_monomer_sdf,
+    functional_check_monomer_sdf_batch,
 )
 
 bp = Blueprint('molecules', __name__)
@@ -237,11 +238,11 @@ def classify():
 
 @bp.route('/validate-sdf', methods=['POST'])
 def validate_sdf_endpoint():
-    """Validate a single-record monomer SDF (static checks + optional functional check).
+    """Validate one-or-more monomer SDF records (static checks + optional functional check).
 
     Request JSON:
         {
-            "sdf": "<SDF string>",           # required
+            "sdf": "<SDF string>",           # required – may contain 1..N $$$$-delimited records
             "strict": true,                   # optional (default true)
             "functional_check": false,        # optional (default false)
             "owner_id": null                  # optional (for functional check scope)
@@ -250,19 +251,39 @@ def validate_sdf_endpoint():
     Response 200:
         {
             "data": {
-                "valid": bool,
-                "errors": [...],
-                "warnings": [...],
-                "parsed_tags": {...} | null,
-                "functional_check": { "ok": bool, "stage": str|null, "error": str|null } | null
+                "valid":        bool,
+                "record_count": int,
+                "records": [
+                    {
+                        "index": int,
+                        "valid": bool,
+                        "errors": [...],
+                        "warnings": [...],
+                        "parsed_tags": {...} | null,
+                        "functional_check": {...} | null
+                    }
+                ],
+                "summary": { "valid_records": int, "invalid_records": int, "warning_records": int },
+                "errors":      [...],         # global / payload-level errors
+                "warnings":    [...],         # global / payload-level warnings
+                "parsed_tags": {...} | null   # backward-compat: records[0].parsed_tags when record_count==1
             }
         }
     """
+    from flask import current_app
+
     payload = request.json or {}
     sdf_text = payload.get('sdf') or payload.get('sdf_content') or ''
 
     if not sdf_text or not isinstance(sdf_text, str) or not sdf_text.strip():
         return jsonify({'error': 'SDF content is required.'}), 400
+
+    # --- Payload size guard ---
+    max_bytes = current_app.config.get('MAX_VALIDATE_SDF_BYTES', 10 * 1024 * 1024)
+    if len(sdf_text.encode('utf-8', errors='replace')) > max_bytes:
+        return jsonify({
+            'error': f'SDF payload exceeds maximum allowed size ({max_bytes / (1024 * 1024):.0f} MB).'
+        }), 413
 
     strict = payload.get('strict', True)
     if isinstance(strict, str):
@@ -274,28 +295,40 @@ def validate_sdf_endpoint():
 
     owner_id = payload.get('owner_id')
 
-    # --- Static validation ---
+    # --- Static validation (supports 1..N records) ---
     result = validate_sdf(sdf_text, strict=bool(strict))
 
-    # --- Optional functional check ---
-    fc_result = None
+    # --- Optional functional check (batch-optimised) ---
     if run_functional:
-        if result['valid']:
-            fc_result = functional_check_monomer_sdf(sdf_text, owner_id=owner_id)
-            if not fc_result['ok']:
-                result['valid'] = False
-                result['errors'].append({
-                    'code': f"functional_check_{fc_result['stage']}",
-                    'message': f"Functional check failed at stage '{fc_result['stage']}': {fc_result['error']}",
-                })
+        records = result.get('records', [])
+        if result['valid'] and records:
+            fc_results = functional_check_monomer_sdf_batch(
+                sdf_text, records, owner_id=owner_id,
+            )
+            # Attach per-record and update overall validity
+            for rec, fc in zip(records, fc_results):
+                rec['functional_check'] = fc
+                if not fc['ok']:
+                    rec['valid'] = False
+                    rec['errors'].append({
+                        'code': f"functional_check_{fc['stage']}",
+                        'message': f"Functional check failed at stage '{fc['stage']}': {fc['error']}",
+                    })
+            # Recompute overall validity + summary
+            valid_count = sum(1 for r in records if r['valid'])
+            result['valid'] = (valid_count == len(records)) and len(result.get('errors', [])) == 0
+            result['summary']['valid_records'] = valid_count
+            result['summary']['invalid_records'] = len(records) - valid_count
         else:
-            fc_result = {
-                'ok': False,
-                'stage': 'skipped',
-                'error': 'Functional check skipped because static validation failed.',
-            }
-
-    result['functional_check'] = fc_result
+            for rec in records:
+                rec['functional_check'] = {
+                    'ok': False,
+                    'stage': 'skipped',
+                    'error': 'Functional check skipped because static validation failed.',
+                }
+    else:
+        for rec in result.get('records', []):
+            rec['functional_check'] = None
 
     return jsonify({'data': result}), 200
 

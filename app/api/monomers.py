@@ -1,4 +1,5 @@
 import datetime
+import json as _json
 from flask import Blueprint, request, jsonify, current_app
 from pymongo.errors import PyMongoError
 
@@ -49,6 +50,47 @@ def _coerce_bool(value, default: bool | None = None) -> bool | None:
         if v in {"0", "false", "f", "no", "n", "off"}:
             return False
     return default
+
+
+def _parse_symbols_param(symbols) -> list[str]:
+    """Normalise the *symbols* parameter however it was received.
+
+    Handles:
+    - A Python list (from JSON body or ``args.getlist``).
+    - A JSON-encoded array string, e.g. ``'["A","B"]'`` (common when the
+      frontend URL-encodes a JSON array into a query parameter).
+    - A plain comma-separated string, e.g. ``'A,B,C'``.
+    - A list whose single element is itself a JSON array string or CSV.
+    """
+    if symbols is None:
+        return []
+
+    # If it's already a list/tuple, normalise each element
+    if isinstance(symbols, (list, tuple)):
+        out: list[str] = []
+        for item in symbols:
+            out.extend(_parse_symbols_param(item))
+        return out
+
+    if not isinstance(symbols, str):
+        return []
+
+    s = symbols.strip()
+    if not s:
+        return []
+
+    # Try JSON array first (handles '["A","B"]')
+    if s.startswith("["):
+        try:
+            parsed = _json.loads(s)
+            if isinstance(parsed, list):
+                return [str(x).strip() for x in parsed if str(x).strip()]
+        except (ValueError, TypeError):
+            pass
+
+    # Fallback: plain comma-separated
+    return [part.strip() for part in s.split(",") if part.strip()]
+
 
 @bp.route('/status', methods=['GET'])
 def get_monomers_status():
@@ -986,17 +1028,7 @@ def delete_monomers_route():
             if not symbols:
                 symbols = args.get("symbols")
 
-        if isinstance(symbols, str):
-            symbols_list = [s.strip() for s in symbols.split(",") if s.strip()]
-        elif isinstance(symbols, (list, tuple)):
-            symbols_list = []
-            for s in symbols:
-                # Each element might itself be comma-separated (e.g., from query param)
-                for part in str(s).split(","):
-                    if part.strip():
-                        symbols_list.append(part.strip())
-        else:
-            symbols_list = []
+        symbols_list = _parse_symbols_param(symbols)
 
         if not symbols_list:
             raise ValueError("symbols is required")
@@ -1381,17 +1413,7 @@ def delete_personal_monomers_route():
             if not symbols:
                 symbols = args.get("symbols")
 
-        if isinstance(symbols, str):
-            symbols_list = [s.strip() for s in symbols.split(",") if s.strip()]
-        elif isinstance(symbols, (list, tuple)):
-            symbols_list = []
-            for s in symbols:
-                # Each element might itself be comma-separated (e.g., from query param)
-                for part in str(s).split(","):
-                    if part.strip():
-                        symbols_list.append(part.strip())
-        else:
-            symbols_list = []
+        symbols_list = _parse_symbols_param(symbols)
 
         if not symbols_list:
             raise ValueError("symbols is required")

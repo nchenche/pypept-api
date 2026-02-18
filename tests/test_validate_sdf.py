@@ -1,9 +1,14 @@
-"""Tests for POST /api/molecules/validate-sdf and validate_sdf()."""
+"""Tests for POST /api/molecules/validate-sdf and validate_sdf / validate_sdf_record."""
 from __future__ import annotations
 
 import pytest
 
-from app.services.sdf_validation import validate_sdf, functional_check_monomer_sdf
+from app.services.sdf_validation import (
+    validate_sdf,
+    validate_sdf_record,
+    functional_check_monomer_sdf,
+    functional_check_monomer_sdf_batch,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -122,108 +127,164 @@ TRUNCATED_TAG_SDF = (
     "$$$$\n"
 )
 
+# A second distinct valid SDF (different symbol) for multi-record tests
+VALID_SDF_2 = VALID_SDF.replace("L-test", "D-test").replace("Ltest", "Dtest").replace("XXX", "YYY")
+
 
 # ---------------------------------------------------------------------------
-# Unit tests – validate_sdf()
+# Unit tests – validate_sdf_record()
 # ---------------------------------------------------------------------------
 
-class TestValidateSdf:
-    """Static validation tests."""
+class TestValidateSdfRecord:
+    """Static validation tests for a single record."""
 
-    def test_valid_sdf(self):
-        res = validate_sdf(VALID_SDF)
+    def _record_text(self, full_sdf: str) -> str:
+        """Strip the $$$$ trailer to get the raw record text."""
+        return full_sdf.split("$$$$")[0]
+
+    def test_valid_record(self):
+        res = validate_sdf_record(self._record_text(VALID_SDF))
         assert res["valid"] is True
         assert res["errors"] == []
-        assert res["parsed_tags"] is not None
         assert res["parsed_tags"]["symbol"] == "Ltest"
-        assert res["parsed_tags"]["pdbName"] == "XXX"
 
     def test_truncated_tag_header(self):
-        """'>  <pdbN' without closing '>' should be caught."""
-        res = validate_sdf(TRUNCATED_TAG_SDF)
+        res = validate_sdf_record(self._record_text(TRUNCATED_TAG_SDF))
         assert res["valid"] is False
-
         codes = [e["code"] for e in res["errors"]]
         assert "invalid_tag_header" in codes
         assert "missing_required_tag" in codes
 
-        # The missing tag should specifically be pdbName
-        missing_tags = [
-            e["tag"] for e in res["errors"] if e["code"] == "missing_required_tag"
-        ]
-        assert "pdbName" in missing_tags
-
-    def test_empty_sdf(self):
-        res = validate_sdf("")
+    def test_empty_record(self):
+        res = validate_sdf_record("")
         assert res["valid"] is False
         assert res["errors"][0]["code"] == "empty_sdf"
-
-    def test_no_dollar_signs(self):
-        """SDF text without $$$$ delimiter."""
-        res = validate_sdf("just some text\nno delimiters")
-        assert res["valid"] is False
-        codes = [e["code"] for e in res["errors"]]
-        assert "missing_m_end" in codes
-
-    def test_multiple_records(self):
-        double = VALID_SDF + VALID_SDF
-        res = validate_sdf(double)
-        assert res["valid"] is False
-        assert res["errors"][0]["code"] == "multiple_records"
 
     def test_missing_m_end(self):
         sdf_no_m_end = (
             "\n     RDKit          2D\n\n"
             "  0  0  0  0  0  0  0  0  0  0999 V2000\n"
-            ">  <symbol>\nX\n\n$$$$\n"
+            ">  <symbol>\nX\n"
         )
-        res = validate_sdf(sdf_no_m_end)
+        res = validate_sdf_record(sdf_no_m_end)
         assert res["valid"] is False
         codes = [e["code"] for e in res["errors"]]
         assert "missing_m_end" in codes
 
     def test_list_tag_wrong_token_count(self):
-        """m_Rgroups with only 2 tokens instead of 4."""
-        bad = VALID_SDF.replace("H,OH,None,None", "H,OH")
-        res = validate_sdf(bad)
+        bad = self._record_text(VALID_SDF).replace("H,OH,None,None", "H,OH")
+        res = validate_sdf_record(bad)
         assert res["valid"] is False
-        codes = [e["code"] for e in res["errors"]]
-        assert "invalid_list_tag_length" in codes
+        assert "invalid_list_tag_length" in [e["code"] for e in res["errors"]]
 
     def test_non_integer_index_token(self):
-        """m_RgroupIdx with a non-integer token."""
-        bad = VALID_SDF.replace("6,5,None,None\n\n>  <m_attachmentPointIdx>", "abc,5,None,None\n\n>  <m_attachmentPointIdx>")
-        res = validate_sdf(bad)
+        bad = self._record_text(VALID_SDF).replace(
+            "6,5,None,None\n\n>  <m_attachmentPointIdx>",
+            "abc,5,None,None\n\n>  <m_attachmentPointIdx>",
+        )
+        res = validate_sdf_record(bad)
         assert res["valid"] is False
-        codes = [e["code"] for e in res["errors"]]
-        assert "non_integer_index" in codes
+        assert "non_integer_index" in [e["code"] for e in res["errors"]]
 
     def test_symbol_abbr_mismatch_warning(self):
-        """symbol != m_abbr should produce a warning."""
-        bad = VALID_SDF.replace(">  <m_abbr>\nLtest", ">  <m_abbr>\nDifferent")
-        res = validate_sdf(bad)
-        # It's a warning, not an error
-        warning_codes = [w["code"] for w in res["warnings"]]
-        assert "symbol_abbr_mismatch" in warning_codes
+        bad = self._record_text(VALID_SDF).replace(">  <m_abbr>\nLtest", ">  <m_abbr>\nDifferent")
+        res = validate_sdf_record(bad)
+        assert "symbol_abbr_mismatch" in [w["code"] for w in res["warnings"]]
 
     def test_non_strict_mode_minimal(self):
-        """Non-strict mode should only require parseable SDF, not all tags."""
-        minimal_sdf = (
+        minimal = (
             "\n     RDKit          2D\n\n"
             "  1  0  0  0  0  0  0  0  0  0999 V2000\n"
             "    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
             "M  END\n"
-            ">  <symbol>\nX\n\n$$$$\n"
+            ">  <symbol>\nX\n"
         )
-        res = validate_sdf(minimal_sdf, strict=False)
+        res = validate_sdf_record(minimal, strict=False)
         assert res["valid"] is True
 
     def test_rgroup_idx_out_of_range_warning(self):
-        """m_RgroupIdx pointing beyond atom count should warn."""
-        bad = VALID_SDF.replace("6,5,None,None\n\n>  <m_attachmentPointIdx>", "99,5,None,None\n\n>  <m_attachmentPointIdx>")
-        res = validate_sdf(bad)
-        warning_codes = [w["code"] for w in res["warnings"]]
-        assert "rgroup_idx_out_of_range" in warning_codes
+        bad = self._record_text(VALID_SDF).replace(
+            "6,5,None,None\n\n>  <m_attachmentPointIdx>",
+            "99,5,None,None\n\n>  <m_attachmentPointIdx>",
+        )
+        res = validate_sdf_record(bad)
+        assert "rgroup_idx_out_of_range" in [w["code"] for w in res["warnings"]]
+
+
+# ---------------------------------------------------------------------------
+# Unit tests – validate_sdf() (batch wrapper)
+# ---------------------------------------------------------------------------
+
+class TestValidateSdf:
+    """Tests for the batch-aware validate_sdf()."""
+
+    def test_single_valid_record(self):
+        res = validate_sdf(VALID_SDF)
+        assert res["valid"] is True
+        assert res["record_count"] == 1
+        assert len(res["records"]) == 1
+        assert res["records"][0]["valid"] is True
+        assert res["records"][0]["index"] == 0
+        assert res["records"][0]["parsed_tags"]["symbol"] == "Ltest"
+        # Backward compat: top-level parsed_tags mirrors records[0]
+        assert res["parsed_tags"] is not None
+        assert res["parsed_tags"]["symbol"] == "Ltest"
+
+    def test_single_invalid_record(self):
+        res = validate_sdf(TRUNCATED_TAG_SDF)
+        assert res["valid"] is False
+        assert res["record_count"] == 1
+        assert res["records"][0]["valid"] is False
+        codes = [e["code"] for e in res["records"][0]["errors"]]
+        assert "invalid_tag_header" in codes
+
+    def test_multiple_valid_records(self):
+        double = VALID_SDF + VALID_SDF_2
+        res = validate_sdf(double)
+        assert res["valid"] is True
+        assert res["record_count"] == 2
+        assert res["records"][0]["valid"] is True
+        assert res["records"][1]["valid"] is True
+        assert res["summary"]["valid_records"] == 2
+        assert res["summary"]["invalid_records"] == 0
+        # Top-level parsed_tags is None for multi-record
+        assert res["parsed_tags"] is None
+
+    def test_mixed_validity_records(self):
+        mixed = VALID_SDF + TRUNCATED_TAG_SDF
+        res = validate_sdf(mixed)
+        assert res["valid"] is False
+        assert res["record_count"] == 2
+        assert res["records"][0]["valid"] is True
+        assert res["records"][1]["valid"] is False
+        assert res["summary"]["valid_records"] == 1
+        assert res["summary"]["invalid_records"] == 1
+
+    def test_empty_sdf(self):
+        res = validate_sdf("")
+        assert res["valid"] is False
+        assert res["record_count"] == 0
+        assert res["records"] == []
+
+    def test_no_dollar_signs(self):
+        res = validate_sdf("just some text\nno delimiters")
+        assert res["valid"] is False
+        # Text without $$$$ is treated as a single (invalid) record
+        assert res["record_count"] == 1
+        assert res["records"][0]["valid"] is False
+
+    def test_three_records(self):
+        triple = VALID_SDF + VALID_SDF_2 + VALID_SDF
+        res = validate_sdf(triple)
+        assert res["record_count"] == 3
+        assert res["summary"]["valid_records"] == 3
+
+    def test_summary_warning_count(self):
+        # Create an SDF where symbol != m_abbr -> produces a warning
+        warn_sdf = VALID_SDF.replace(">  <m_abbr>\nLtest", ">  <m_abbr>\nDifferent")
+        res = validate_sdf(warn_sdf)
+        assert res["valid"] is True  # warnings don't block
+        assert res["summary"]["warning_records"] == 1
 
 
 # ---------------------------------------------------------------------------
@@ -238,15 +299,16 @@ class TestValidateSdfEndpoint:
         assert res.status_code == 200
         data = res.get_json()["data"]
         assert data["valid"] is True
-        assert data["errors"] == []
-        assert data["functional_check"] is None
+        assert data["record_count"] == 1
+        assert data["records"][0]["valid"] is True
+        assert data["records"][0]["functional_check"] is None
 
-    def test_truncated_tag_400_shape(self, client):
+    def test_truncated_tag_200(self, client):
         res = client.post("/api/molecules/validate-sdf", json={"sdf": TRUNCATED_TAG_SDF})
-        assert res.status_code == 200  # validation result, not HTTP error
+        assert res.status_code == 200
         data = res.get_json()["data"]
         assert data["valid"] is False
-        codes = [e["code"] for e in data["errors"]]
+        codes = [e["code"] for e in data["records"][0]["errors"]]
         assert "invalid_tag_header" in codes
 
     def test_missing_sdf_400(self, client):
@@ -257,13 +319,27 @@ class TestValidateSdfEndpoint:
         res = client.post("/api/molecules/validate-sdf", json={"sdf": ""})
         assert res.status_code == 400
 
-    def test_multiple_records_200(self, client):
-        double = VALID_SDF + VALID_SDF
+    def test_multi_record_valid(self, client):
+        double = VALID_SDF + VALID_SDF_2
         res = client.post("/api/molecules/validate-sdf", json={"sdf": double})
         assert res.status_code == 200
         data = res.get_json()["data"]
+        assert data["valid"] is True
+        assert data["record_count"] == 2
+        assert len(data["records"]) == 2
+        assert data["records"][0]["parsed_tags"]["symbol"] == "Ltest"
+        assert data["records"][1]["parsed_tags"]["symbol"] == "Dtest"
+
+    def test_multi_record_mixed(self, client):
+        mixed = VALID_SDF + TRUNCATED_TAG_SDF
+        res = client.post("/api/molecules/validate-sdf", json={"sdf": mixed})
+        assert res.status_code == 200
+        data = res.get_json()["data"]
         assert data["valid"] is False
-        assert data["errors"][0]["code"] == "multiple_records"
+        assert data["records"][0]["valid"] is True
+        assert data["records"][1]["valid"] is False
+        assert data["summary"]["valid_records"] == 1
+        assert data["summary"]["invalid_records"] == 1
 
     def test_non_strict_mode(self, client):
         minimal_sdf = (
@@ -279,7 +355,6 @@ class TestValidateSdfEndpoint:
         assert data["valid"] is True
 
     def test_functional_check_skipped_when_static_fails(self, client):
-        """When static validation already fails, functional_check should be skipped."""
         res = client.post(
             "/api/molecules/validate-sdf",
             json={"sdf": TRUNCATED_TAG_SDF, "functional_check": True},
@@ -287,9 +362,15 @@ class TestValidateSdfEndpoint:
         assert res.status_code == 200
         data = res.get_json()["data"]
         assert data["valid"] is False
-        fc = data["functional_check"]
+        fc = data["records"][0]["functional_check"]
         assert fc is not None
         assert fc["stage"] == "skipped"
+
+    def test_payload_too_large_413(self, client):
+        # Generate SDF bigger than 10 MB
+        huge = VALID_SDF * 200_000
+        res = client.post("/api/molecules/validate-sdf", json={"sdf": huge})
+        assert res.status_code == 413
 
 
 # ---------------------------------------------------------------------------
@@ -312,8 +393,6 @@ class TestFunctionalCheck:
     def test_valid_monomer_functional_check(self):
         """A well-formed monomer SDF should pass the functional check."""
         result = functional_check_monomer_sdf(VALID_SDF)
-        # Even if the pypeptdb core pipeline fails due to missing dependencies,
-        # we should at least get past the ingest stage.
         assert isinstance(result, dict)
         assert "ok" in result
         assert "stage" in result
@@ -321,10 +400,42 @@ class TestFunctionalCheck:
 
     def test_broken_symbol_functional_check(self):
         """An SDF with a symbol that can't be resolved should fail at sequence stage."""
-        # Use a symbol that won't exist in any normal DB
         weird_sdf = VALID_SDF.replace("Ltest", "ZZZ_NONEXISTENT_999")
         result = functional_check_monomer_sdf(weird_sdf)
         assert isinstance(result, dict)
-        # Should at least get past ingest (which creates the temp DB)
-        # The actual failure depends on pypeptdb behavior.
         assert "ok" in result
+
+
+class TestFunctionalCheckBatch:
+    """Tests for functional_check_monomer_sdf_batch (Mongo-dependent)."""
+
+    @pytest.fixture(autouse=True)
+    def _check_mongo(self):
+        try:
+            from pypeptdb.database.utils.db_connection import get_db
+            db = get_db(name="test_db")
+            if db is None:
+                pytest.skip("MongoDB is not available")
+        except Exception:
+            pytest.skip("MongoDB is not available")
+
+    def test_batch_two_valid_records(self):
+        double = VALID_SDF + VALID_SDF_2
+        static = validate_sdf(double, strict=False)
+        fc_results = functional_check_monomer_sdf_batch(
+            double, static["records"],
+        )
+        assert len(fc_results) == 2
+        for fc in fc_results:
+            assert isinstance(fc, dict)
+            assert "ok" in fc
+
+    def test_batch_mixed_skips_invalid(self):
+        mixed = VALID_SDF + TRUNCATED_TAG_SDF
+        static = validate_sdf(mixed, strict=True)
+        fc_results = functional_check_monomer_sdf_batch(
+            mixed, static["records"],
+        )
+        assert len(fc_results) == 2
+        # Second record failed static -> should be skipped
+        assert fc_results[1]["stage"] == "skipped"

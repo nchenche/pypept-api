@@ -68,6 +68,11 @@ class Config:
     MAIL_MONOMER_SUBMISSION_RECIPIENTS = MAIL_CONTACT_RECIPIENTS
     MAIL_MAX_SDF_BYTES = 2 * 1024 * 1024  # set to 2 MB
 
+    # SDF validation endpoint: max payload size (bytes).
+    MAX_VALIDATE_SDF_BYTES = int(
+        os.getenv("MAX_VALIDATE_SDF_BYTES", 10 * 1024 * 1024)  # 10 MB default
+    )
+
     CORS_KWARGS = {
         "resources": {r"/api/*": {"origins": ["http://localhost:5174"]}},
         "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],

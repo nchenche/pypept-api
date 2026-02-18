@@ -1,7 +1,10 @@
 """Monomer SDF validation utilities.
 
-Provides ``validate_sdf`` (static format + tag checks) and
-``functional_check_monomer_sdf`` (temporary DB ingest + pypeptdb build).
+Provides:
+- ``validate_sdf_record`` – static format + tag checks for a **single** SDF record.
+- ``validate_sdf``        – auto-detect 1..N records, return per-record results + summary.
+- ``functional_check_monomer_sdf``       – single-record functional check (temp DB).
+- ``functional_check_monomer_sdf_batch`` – optimised batch: ingest once, check each symbol.
 """
 from __future__ import annotations
 
@@ -41,7 +44,9 @@ LIST_TAGS_4: list[str] = [
 ]
 
 #: Regex for a well-formed SD tag header line (permissive on internal whitespace).
-_TAG_HEADER_RE = re.compile(r"^>\s+<([^>]+)>\s*$")
+#  Allows optional trailing content after the closing ``>`` such as the
+#  record-number annotation ``(N)`` that RDKit / some editors insert.
+_TAG_HEADER_RE = re.compile(r"^>\s+<([^>]+)>\s*(?:\(.*\))?\s*$")
 
 #: Regex that matches lines that *look* like they want to be tag headers but are
 #  malformed (e.g. missing closing ``>``).
@@ -211,51 +216,35 @@ def _cross_check_rgroup_indices(
 # Public API – static validation
 # ---------------------------------------------------------------------------
 
-def validate_sdf(sdf_text: str, *, strict: bool = True) -> dict[str, Any]:
-    """Validate a single-record monomer SDF string.
+def validate_sdf_record(record_text: str, *, strict: bool = True) -> dict[str, Any]:
+    """Validate a **single** SDF record (the text between two ``$$$$`` delimiters).
+
+    This is the core per-record validation logic.  Callers should split the
+    payload into records themselves (see ``validate_sdf``).
 
     Parameters
     ----------
-    sdf_text : str
-        Raw SDF text (should contain exactly one ``$$$$`` record).
+    record_text : str
+        Raw text of one SDF record (**without** the trailing ``$$$$``).
     strict : bool
-        When *True* (default), enforce the full set of required monomer tags
-        and perform R-group consistency checks.
+        When *True* (default), enforce required monomer tags + R-group checks.
 
     Returns
     -------
-    dict with keys:
-        valid      – bool
-        errors     – list[dict]   (blocking problems)
-        warnings   – list[dict]   (non-blocking concerns)
-        parsed_tags – dict[str, str] | None  (extracted SD tags if parsing succeeded)
+    dict with keys ``valid``, ``errors``, ``warnings``, ``parsed_tags``.
     """
     errors: list[dict] = []
     warnings_list: list[dict] = []
     parsed_tags: dict[str, str] | None = None
     mol: Chem.Mol | None = None
 
-    if not sdf_text or not isinstance(sdf_text, str) or not sdf_text.strip():
-        errors.append({"code": "empty_sdf", "message": "SDF content is empty."})
+    if not record_text or not isinstance(record_text, str) or not record_text.strip():
+        errors.append({"code": "empty_sdf", "message": "SDF record is empty."})
         return {"valid": False, "errors": errors, "warnings": warnings_list, "parsed_tags": None}
 
-    # ---- 1. Record count (single-record enforcement) ----
-    # Split on $$$$ delimiters; ignore trailing empties
-    raw_records = [r for r in sdf_text.split("$$$$") if r.strip()]
-    if len(raw_records) == 0:
-        errors.append({"code": "no_records", "message": "No SDF records found (missing $$$$?)."})
-        return {"valid": False, "errors": errors, "warnings": warnings_list, "parsed_tags": None}
-    if len(raw_records) > 1:
-        errors.append({
-            "code": "multiple_records",
-            "message": f"Expected 1 SDF record but found {len(raw_records)}. Only single-monomer validation is supported.",
-        })
-        return {"valid": False, "errors": errors, "warnings": warnings_list, "parsed_tags": None}
+    all_lines = record_text.splitlines()
 
-    record = raw_records[0]
-    all_lines = record.splitlines()
-
-    # ---- 2. M  END presence ----
+    # ---- 1. M  END presence ----
     m_end_idx: int | None = None
     for i, line in enumerate(all_lines):
         if line.strip() == "M  END":
@@ -264,9 +253,8 @@ def validate_sdf(sdf_text: str, *, strict: bool = True) -> dict[str, Any]:
 
     if m_end_idx is None:
         errors.append({"code": "missing_m_end", "message": "Molblock is missing 'M  END' line."})
-        # Can still attempt tag parsing from whatever follows
     else:
-        # ---- 3. Parse molblock with RDKit ----
+        # ---- 2. Parse molblock with RDKit ----
         molblock_lines = all_lines[: m_end_idx + 1]
         molblock_text = "\n".join(molblock_lines)
         try:
@@ -274,7 +262,6 @@ def validate_sdf(sdf_text: str, *, strict: bool = True) -> dict[str, Any]:
             if mol is None:
                 errors.append({"code": "rdkit_parse_failed", "message": "RDKit could not parse the molblock."})
             else:
-                # Try sanitization
                 try:
                     Chem.SanitizeMol(mol)
                 except Exception as e:
@@ -285,13 +272,13 @@ def validate_sdf(sdf_text: str, *, strict: bool = True) -> dict[str, Any]:
         except Exception as e:
             errors.append({"code": "rdkit_parse_failed", "message": f"RDKit molblock parse error: {e}"})
 
-    # ---- 4. SD tag extraction + header validation ----
+    # ---- 3. SD tag extraction + header validation ----
     tag_start = (m_end_idx + 1) if m_end_idx is not None else 0
     tag_lines = all_lines[tag_start:]
     parsed_tags, tag_errors = _parse_sd_tags(tag_lines)
     errors.extend(tag_errors)
 
-    # ---- 5. Required tags (strict mode) ----
+    # ---- 4. Required tags (strict mode) ----
     if strict:
         for tag in REQUIRED_MONOMER_TAGS:
             if tag not in parsed_tags:
@@ -307,7 +294,7 @@ def validate_sdf(sdf_text: str, *, strict: bool = True) -> dict[str, Any]:
                     "tag": tag,
                 })
 
-    # ---- 6. List tag format ----
+    # ---- 5. List tag format ----
     if strict:
         for tag in LIST_TAGS_4:
             if tag in parsed_tags:
@@ -315,14 +302,14 @@ def validate_sdf(sdf_text: str, *, strict: bool = True) -> dict[str, Any]:
                 if tag in ("m_RgroupIdx", "m_attachmentPointIdx"):
                     errors.extend(_check_index_tokens(tag, parsed_tags[tag]))
 
-    # ---- 7. Cross-check R-group indices against molecule ----
+    # ---- 6. Cross-check R-group indices against molecule ----
     if strict and mol is not None:
         rg_val = parsed_tags.get("m_RgroupIdx", "")
         at_val = parsed_tags.get("m_attachmentPointIdx", "")
         if rg_val and at_val:
             warnings_list.extend(_cross_check_rgroup_indices(mol, rg_val, at_val))
 
-    # ---- 8. symbol == m_abbr consistency ----
+    # ---- 7. symbol == m_abbr consistency ----
     if strict:
         sym = parsed_tags.get("symbol", "").strip()
         abbr = parsed_tags.get("m_abbr", "").strip()
@@ -342,6 +329,104 @@ def validate_sdf(sdf_text: str, *, strict: bool = True) -> dict[str, Any]:
     }
 
 
+def validate_sdf(sdf_text: str, *, strict: bool = True) -> dict[str, Any]:
+    """Validate an SDF payload containing **one or more** monomer records.
+
+    The payload is split on ``$$$$`` delimiters.  Each record is validated
+    independently via :func:`validate_sdf_record`.
+
+    Parameters
+    ----------
+    sdf_text : str
+        Raw SDF text (1..N records separated by ``$$$$``).
+    strict : bool
+        Forwarded to :func:`validate_sdf_record`.
+
+    Returns
+    -------
+    dict with keys:
+        valid        – bool  (True iff *all* records are valid)
+        record_count – int
+        records      – list[dict]  (per-record results, each with ``index``,
+                       ``valid``, ``errors``, ``warnings``, ``parsed_tags``)
+        summary      – dict  (``valid_records``, ``invalid_records``,
+                       ``warning_records``)
+        errors       – list[dict]  (global / payload-level errors)
+        warnings     – list[dict]  (global / payload-level warnings)
+        parsed_tags  – dict | None  (backward compat: equals ``records[0].parsed_tags``
+                       when there is exactly one record, else ``None``)
+    """
+    global_errors: list[dict] = []
+    global_warnings: list[dict] = []
+
+    if not sdf_text or not isinstance(sdf_text, str) or not sdf_text.strip():
+        global_errors.append({"code": "empty_sdf", "message": "SDF content is empty."})
+        return {
+            "valid": False,
+            "record_count": 0,
+            "records": [],
+            "summary": {"valid_records": 0, "invalid_records": 0, "warning_records": 0},
+            "errors": global_errors,
+            "warnings": global_warnings,
+            "parsed_tags": None,
+        }
+
+    # Split on $$$$ delimiters; ignore trailing empties
+    raw_records = [r for r in sdf_text.split("$$$$") if r.strip()]
+
+    if len(raw_records) == 0:
+        global_errors.append({"code": "no_records", "message": "No SDF records found (missing $$$$?)."})
+        return {
+            "valid": False,
+            "record_count": 0,
+            "records": [],
+            "summary": {"valid_records": 0, "invalid_records": 0, "warning_records": 0},
+            "errors": global_errors,
+            "warnings": global_warnings,
+            "parsed_tags": None,
+        }
+
+    # Validate each record independently
+    per_record: list[dict] = []
+    for idx, record_text in enumerate(raw_records):
+        # After splitting on $$$$, subsequent records inherit an extra
+        # leading newline from the $$$$ line terminator.  Strip at most
+        # one leading '\n' for records after the first to normalise.
+        if idx > 0 and record_text.startswith("\n"):
+            record_text = record_text[1:]
+        rec_result = validate_sdf_record(record_text, strict=strict)
+        per_record.append({
+            "index": idx,
+            "valid": rec_result["valid"],
+            "errors": rec_result["errors"],
+            "warnings": rec_result["warnings"],
+            "parsed_tags": rec_result["parsed_tags"],
+        })
+
+    valid_count = sum(1 for r in per_record if r["valid"])
+    invalid_count = len(per_record) - valid_count
+    warning_count = sum(1 for r in per_record if r["warnings"])
+
+    overall_valid = (invalid_count == 0) and (len(global_errors) == 0)
+
+    # Backward compatibility: when a single record, expose its tags at top level
+    top_parsed_tags = per_record[0]["parsed_tags"] if len(per_record) == 1 else None
+
+    return {
+        "valid": overall_valid,
+        "record_count": len(per_record),
+        "records": per_record,
+        "summary": {
+            "valid_records": valid_count,
+            "invalid_records": invalid_count,
+            "warning_records": warning_count,
+        },
+        "errors": global_errors,
+        "warnings": global_warnings,
+        "parsed_tags": top_parsed_tags,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Public API – functional check (opt-in, requires Mongo)
 # ---------------------------------------------------------------------------
@@ -351,40 +436,35 @@ def functional_check_monomer_sdf(
     *,
     owner_id: str | None = None,
 ) -> dict[str, Any]:
-    """Temporarily ingest a monomer SDF and try to build a pypeptdb Sequence/Molecule.
+    """Functional check for a **single-record** SDF.
 
-    This is an expensive, opt-in check that verifies the monomer is actually
-    usable by the pypeptdb core pipeline.
+    Temporarily ingests the monomer into Mongo and tries building
+    Sequence → correct_pdb_atoms → Molecule.
 
-    Parameters
-    ----------
-    sdf_text : str
-        Full SDF text for a **single** monomer (including ``$$$$``).
-    owner_id : str | None
-        If provided, the monomer is ingested into user scope.
-
-    Returns
-    -------
-    dict with keys:
-        ok      – bool   (True if the full pipeline succeeded)
-        stage   – str | None  (which step failed, if any)
-        error   – str | None  (human-readable error message)
+    See :func:`functional_check_monomer_sdf_batch` for multi-record payloads.
     """
     # Lazy imports so the module loads even when Mongo/pypeptdb aren't available
     from pypeptdb.database.utils.db_connection import get_db
 
     from app.services.monomers_service import add_monomers_from_sdf
 
-    # First, extract symbol from SD tags so we know the BILN token
+    # Extract symbol
     result = validate_sdf(sdf_text, strict=False)
     if not result["valid"]:
+        flat_errors = []
+        for rec in result.get("records", []):
+            flat_errors.extend(rec.get("errors", []))
+        flat_errors.extend(result.get("errors", []))
         return {
             "ok": False,
             "stage": "static_validation",
-            "error": "; ".join(e["message"] for e in result["errors"]),
+            "error": "; ".join(e["message"] for e in flat_errors),
         }
 
-    symbol = (result.get("parsed_tags") or {}).get("symbol", "").strip()
+    # For single-record, grab symbol from records[0]
+    records = result.get("records", [])
+    tags = (records[0].get("parsed_tags") or {}) if records else {}
+    symbol = tags.get("symbol", "").strip()
     if not symbol:
         return {
             "ok": False,
@@ -392,7 +472,6 @@ def functional_check_monomer_sdf(
             "error": "Cannot run functional check: <symbol> tag is missing or empty.",
         }
 
-    # Generate a unique temporary DB name
     tmp_db_name = f"tmp_sdf_validate_{uuid.uuid4().hex[:12]}"
     db = None
 
@@ -446,7 +525,154 @@ def functional_check_monomer_sdf(
         return {"ok": True, "stage": None, "error": None}
 
     finally:
-        # Always clean up the temporary database
+        if db is not None:
+            try:
+                db.client.drop_database(tmp_db_name)
+                logger.debug("Dropped temporary database %s", tmp_db_name)
+            except Exception as exc:
+                logger.warning("Failed to drop temporary database %s: %s", tmp_db_name, exc)
+
+
+def functional_check_monomer_sdf_batch(
+    sdf_text: str,
+    per_record_results: list[dict],
+    *,
+    owner_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Optimised batch functional check: ingest **once**, check each symbol.
+
+    Parameters
+    ----------
+    sdf_text : str
+        The full multi-record SDF payload (will be ingested as-is).
+    per_record_results : list[dict]
+        The ``records`` list from :func:`validate_sdf`.  Used to extract each
+        record's ``symbol`` and skip records that already failed static checks.
+    owner_id : str | None
+        Scope for ingestion.
+
+    Returns
+    -------
+    list[dict]
+        Same length as *per_record_results*.  Each element is
+        ``{ok, stage, error}`` (same shape as :func:`functional_check_monomer_sdf`).
+    """
+    from pypeptdb.database.utils.db_connection import get_db
+    from app.services.monomers_service import add_monomers_from_sdf
+
+    n = len(per_record_results)
+    fc_results: list[dict[str, Any]] = [
+        {"ok": False, "stage": "skipped", "error": "Not yet evaluated."}
+    ] * n  # replaced below
+
+    # Pre-fill skipped entries for statically-invalid records
+    fc_results = []
+    for rec in per_record_results:
+        if not rec["valid"]:
+            fc_results.append({
+                "ok": False,
+                "stage": "skipped",
+                "error": "Functional check skipped because static validation failed.",
+            })
+        else:
+            fc_results.append(None)  # placeholder – will be filled below
+
+    # If no records passed static validation, nothing to do
+    if all(r is not None for r in fc_results):
+        return fc_results
+
+    # Build an SDF payload containing only valid records so that
+    # invalid records don't pollute the temp DB and cause downstream
+    # crashes (e.g. pypeptdb SystemExit on missing keys).
+    raw_parts = [r for r in sdf_text.split("$$$$") if r.strip()]
+    valid_parts = []
+    for i, rec in enumerate(per_record_results):
+        if rec["valid"] and i < len(raw_parts):
+            part = raw_parts[i]
+            # Normalise leading newline for subsequent records (same
+            # logic as validate_sdf).
+            if i > 0 and part.startswith("\n"):
+                part = part[1:]
+            valid_parts.append(part)
+    ingest_sdf = "$$$$\n".join(valid_parts) + "$$$$\n" if valid_parts else ""
+
+    tmp_db_name = f"tmp_sdf_validate_{uuid.uuid4().hex[:12]}"
+    db = None
+
+    try:
+        db = get_db(name=tmp_db_name)
+        if db is None:
+            for i, r in enumerate(fc_results):
+                if r is None:
+                    fc_results[i] = {
+                        "ok": False,
+                        "stage": "db_connection",
+                        "error": "MongoDB is not available; cannot run functional check.",
+                    }
+            return fc_results
+
+        # Ingest only valid records into the temp DB
+        try:
+            scope = "user" if owner_id else "public"
+            add_monomers_from_sdf(
+                db_name=tmp_db_name,
+                sdf_content=ingest_sdf,
+                scope=scope,
+                owner_id=owner_id,
+                write_mode="upsert",
+                backfill_canonic=True,
+            )
+        except Exception as e:
+            for i, r in enumerate(fc_results):
+                if r is None:
+                    fc_results[i] = {"ok": False, "stage": "ingest", "error": str(e)}
+            return fc_results
+
+        # Now check each valid record's symbol against the temp DB
+        from pypeptdb.core.sequence import Sequence, correct_pdb_atoms
+        from pypeptdb.core.molecule import Molecule
+
+        for i, rec in enumerate(per_record_results):
+            if fc_results[i] is not None:
+                continue  # already skipped
+
+            tags = rec.get("parsed_tags") or {}
+            symbol = tags.get("symbol", "").strip()
+            if not symbol:
+                fc_results[i] = {
+                    "ok": False,
+                    "stage": "static_validation",
+                    "error": "Cannot run functional check: <symbol> tag is missing or empty.",
+                }
+                continue
+
+            # Sequence
+            try:
+                seq = Sequence(symbol, db_name=tmp_db_name, owner_id=owner_id)
+            except (Exception, SystemExit) as e:
+                fc_results[i] = {"ok": False, "stage": "sequence", "error": str(e)}
+                continue
+
+            # correct_pdb_atoms
+            try:
+                seq = correct_pdb_atoms(seq, db_name=tmp_db_name, owner_id=owner_id)
+            except (Exception, SystemExit) as e:
+                fc_results[i] = {"ok": False, "stage": "correct_pdb_atoms", "error": str(e)}
+                continue
+
+            # Molecule
+            try:
+                molecule = Molecule(seq, depiction="local")
+                molecule.get_molecule(fmt="ROMol")
+            except (Exception, SystemExit) as e:
+                fc_results[i] = {"ok": False, "stage": "molecule", "error": str(e)}
+                continue
+
+            fc_results[i] = {"ok": True, "stage": None, "error": None}
+
+        return fc_results
+
+    finally:
         if db is not None:
             try:
                 db.client.drop_database(tmp_db_name)
