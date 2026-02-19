@@ -131,6 +131,79 @@ TRUNCATED_TAG_SDF = (
 VALID_SDF_2 = VALID_SDF.replace("L-test", "D-test").replace("Ltest", "Dtest").replace("XXX", "YYY")
 
 
+# Provided failing example (Record #176) – NMe23Abz
+NME23ABZ_SDF_AA = (
+    "\n"
+    "     RDKit          2D\n"
+    "\n"
+    " 12 12  0  0  0  0  0  0  0  0999 V2000\n"
+    "    1.4289    2.4750    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+    "    0.7145    2.0625    0.0000 N   0  0  0  0  0  0  0  0  0  0  0  0\n"
+    "    0.0000    2.4750    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+    "    0.7145    1.2375    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+    "    1.4289    0.8250    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+    "    1.4289    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+    "    0.7145   -0.4125    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+    "    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+    "    0.0000    0.8250    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+    "   -0.7145   -0.4125    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+    "   -1.4289    0.0000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0\n"
+    "   -0.7145   -1.2375    0.0000 R#  0  0  0  0  0  0  0  0  0  0  0  0\n"
+    "  1  2  1  0\n"
+    "  2  3  1  0\n"
+    "  2  4  1  0\n"
+    "  4  5  2  0\n"
+    "  5  6  1  0\n"
+    "  6  7  2  0\n"
+    "  7  8  1  0\n"
+    "  8  9  2  0\n"
+    "  4  9  1  0\n"
+    "  8 10  1  0\n"
+    " 10 12  1  0\n"
+    " 10 11  2  0\n"
+    "M  RGP  1  12   2\n"
+    "V   12 *\n"
+    "M  END\n"
+    "\n"
+    ">  <m_name>  (176)\n"
+    "3-(dimethylamino)benzoic acid\n"
+    "\n"
+    ">  <symbol>  (176)\n"
+    "NMe23Abz\n"
+    "\n"
+    ">  <m_abbr>  (176)\n"
+    "NMe23Abz\n"
+    "\n"
+    ">  <m_type>  (176)\n"
+    "aa\n"
+    "\n"
+    ">  <m_subtype>  (176)\n"
+    "non-natural\n"
+    "\n"
+    ">  <m_Rgroups>  (176)\n"
+    "None,OH,None,None\n"
+    "\n"
+    ">  <m_RgroupIdx>  (176)\n"
+    "None,11,None,None\n"
+    "\n"
+    ">  <m_attachmentPointIdx>  (176)\n"
+    "None,9,None,None\n"
+    "\n"
+    ">  <natAnalog>  (176)\n"
+    "X\n"
+    "\n"
+    ">  <pdbName>  (176)\n"
+    "NMV\n"
+    "\n"
+    "$$$$\n"
+)
+
+NME23ABZ_SDF_OTHER = NME23ABZ_SDF_AA.replace(
+    ">  <m_type>  (176)\naa",
+    ">  <m_type>  (176)\nother",
+)
+
+
 # ---------------------------------------------------------------------------
 # Unit tests – validate_sdf_record()
 # ---------------------------------------------------------------------------
@@ -404,6 +477,17 @@ class TestFunctionalCheck:
         result = functional_check_monomer_sdf(weird_sdf)
         assert isinstance(result, dict)
         assert "ok" in result
+
+    def test_nme23abz_fails_correct_pdb_atoms_when_typed_aa(self):
+        """NMe23Abz is tagged as aa but lacks an AA backbone; correct_pdb_atoms should fail."""
+        result = functional_check_monomer_sdf(NME23ABZ_SDF_AA)
+        assert result["ok"] is False
+        assert result["stage"] == "correct_pdb_atoms"
+
+    def test_nme23abz_passes_after_switching_type_to_other(self):
+        """Switching only <m_type> to other avoids greekify/CA assumptions."""
+        result = functional_check_monomer_sdf(NME23ABZ_SDF_OTHER)
+        assert result["ok"] is True
 
 
 class TestFunctionalCheckBatch:

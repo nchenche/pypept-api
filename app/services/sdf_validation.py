@@ -212,6 +212,19 @@ def _cross_check_rgroup_indices(
     return warnings
 
 
+def _has_amino_acid_backbone(mol: Chem.Mol | None) -> bool:
+    """Return True iff the molecule looks like an amino-acid backbone.
+
+    Mirrors the SMARTS used by pypeptdb's ``_find_backbone_indices``.
+    """
+    if mol is None:
+        return False
+    patt = Chem.MolFromSmarts("[N]-[C]-[C](=[O])")
+    if patt is None:
+        return False
+    return bool(mol.GetSubstructMatch(patt))
+
+
 # ---------------------------------------------------------------------------
 # Public API – static validation
 # ---------------------------------------------------------------------------
@@ -318,6 +331,20 @@ def validate_sdf_record(record_text: str, *, strict: bool = True) -> dict[str, A
                 "code": "symbol_abbr_mismatch",
                 "message": f"<symbol> ('{sym}') and <m_abbr> ('{abbr}') should match.",
                 "tag": "symbol",
+            })
+
+    # ---- 8. aa-type but no AA backbone (will break correct_pdb_atoms) ----
+    if strict:
+        m_type = (parsed_tags.get("m_type") or "").strip()
+        if m_type == "aa" and not _has_amino_acid_backbone(mol):
+            warnings_list.append({
+                "code": "aa_backbone_not_found",
+                "message": (
+                    "Record is tagged <m_type>=aa, but the molecule does not match an amino-acid "
+                    "backbone pattern (N-CA-C(=O)). pypeptdb correct_pdb_atoms() may fail; "
+                    "consider changing <m_type> to 'other' or supplying a true amino-acid backbone."
+                ),
+                "tag": "m_type",
             })
 
     valid = len(errors) == 0
