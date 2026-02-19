@@ -12,7 +12,18 @@ from pypeptdb.database.utils.db_connection import get_db
 
 
 OWNER_IDS_COLLECTION = "owner_ids"
-DEFAULT_SESSION_TTL_DAYS = 15
+
+
+def _get_default_session_ttl_days() -> int:
+    """Read session TTL from Config if available, else fall back to 15 days."""
+    try:
+        from app.config import Config
+        return int(getattr(Config, "SESSION_TTL_DAYS", 15))
+    except Exception:
+        return 15
+
+
+DEFAULT_SESSION_TTL_DAYS = _get_default_session_ttl_days()
 
 
 @dataclass(frozen=True)

@@ -115,6 +115,15 @@ class Config:
     # Templates are soft-deleted and remain recoverable during this period.
     SCAFFOLD_DELETED_GRACE_DAYS = int(os.getenv("SCAFFOLD_DELETED_GRACE_DAYS", "7"))
 
+    # Session (owner_id) retention (days). Extended on each "touch".
+    SESSION_TTL_DAYS = int(os.getenv("SESSION_TTL_DAYS", "15"))
+
+    # Celery result backend TTL (seconds). Aligned with CONFORMER_JOBS_TTL_DAYS
+    # so Redis results don't outlive the Mongo job docs they relate to.
+    CELERY_RESULT_EXPIRES = int(
+        os.getenv("CELERY_RESULT_EXPIRES", str(CONFORMER_JOBS_TTL_DAYS * 86400))
+    )
+
 
 class DevelopmentConfig(Config):
     DEBUG = True

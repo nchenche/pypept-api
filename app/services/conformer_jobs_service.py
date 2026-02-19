@@ -65,7 +65,7 @@ def create_job(
     db_name: str = "pepedit",
     owner_id: str | None = None,
     session_id: str | None = None,
-    ttl_days: int = 15,
+    ttl_days: int = 7,
     inputs: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if not job_id or not isinstance(job_id, str) or not job_id.strip():
@@ -95,6 +95,7 @@ def create_job(
         "result_ref": None,
         "error": None,
         "inputs": inputs or {},
+        "file_paths": [],
     }
 
     db = get_db(name=db_name, silent=True)
@@ -119,6 +120,7 @@ def update_job(
     progress: dict[str, Any] | None = None,
     result_ref: dict[str, Any] | None = None,
     error: dict[str, Any] | None = None,
+    file_paths: list[str] | None = None,
     started_at: datetime | None = None,
     finished_at: datetime | None = None,
 ) -> None:
@@ -138,6 +140,8 @@ def update_job(
         updates["result_ref"] = result_ref
     if error is not None:
         updates["error"] = error
+    if file_paths is not None:
+        updates["file_paths"] = list(file_paths)
     if started_at is not None:
         updates["started_at"] = started_at
     if finished_at is not None:
@@ -206,6 +210,7 @@ def serialize_job(doc: dict[str, Any]) -> dict[str, Any]:
         "progress": doc.get("progress"),
         "result_ref": doc.get("result_ref"),
         "error": doc.get("error"),
+        "file_paths": doc.get("file_paths", []),
         "inputs": doc.get("inputs"),
         "created_at": _iso(doc.get("created_at")),
         "updated_at": _iso(doc.get("updated_at")),

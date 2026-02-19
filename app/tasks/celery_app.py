@@ -49,6 +49,7 @@ def init_celery(flask_app: Any | None = None) -> Celery:
     prefetch = int(conf.get("CELERY_WORKER_PREFETCH_MULTIPLIER", 1))
     soft_limit = int(conf.get("CELERY_TASK_SOFT_TIME_LIMIT", 1800))
     hard_limit = int(conf.get("CELERY_TASK_TIME_LIMIT", 2100))
+    result_expires = int(conf.get("CELERY_RESULT_EXPIRES", 7 * 86400))
   else:
     redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
     broker_url = os.getenv("CELERY_BROKER_URL", redis_url)
@@ -60,10 +61,12 @@ def init_celery(flask_app: Any | None = None) -> Celery:
     prefetch = int(os.getenv("CELERY_WORKER_PREFETCH_MULTIPLIER", "1"))
     soft_limit = int(os.getenv("CELERY_TASK_SOFT_TIME_LIMIT", "1800"))
     hard_limit = int(os.getenv("CELERY_TASK_TIME_LIMIT", "2100"))
+    result_expires = int(os.getenv("CELERY_RESULT_EXPIRES", str(7 * 86400)))
 
   celery_app.conf.update(
     broker_url=broker_url,
     result_backend=result_backend,
+    result_expires=result_expires,
     task_track_started=track_started,
     task_acks_late=acks_late,
     worker_prefetch_multiplier=prefetch,
