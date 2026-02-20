@@ -81,6 +81,10 @@ def assign_chirality_geometric(mol, backbone_indices: dict, volume_ref: float=2.
     """
     Determines L vs D based on vector geometry around CA.
 
+    .. deprecated::
+        Prefer :func:`assign_chirality_cip` which uses RDKit's CIP R/S
+        assignment and the standard CIP→L/D mapping rules.
+
     Args:
         mol: The RDKit molecule (with 3D conformer).
         backbone_indices: Dict with keys 'N', 'CA', 'C'.
@@ -126,6 +130,70 @@ def assign_chirality_geometric(mol, backbone_indices: dict, volume_ref: float=2.
     same_hand = np.sign(volume) == np.sign(volume_ref)
     label = "L" if same_hand else "D"
     return label, volume
+
+
+# Cysteine is the only standard amino acid where the CIP→L/D mapping is
+# inverted (S→D, R→L) because the sulfur side-chain has higher priority
+# than the carbonyl carbon, swapping the CIP assignment relative to all
+# other amino acids.
+_CIP_INVERTED_ANALOGS = frozenset({"C", "Cys"})
+
+
+def assign_chirality_cip(
+    monomer_mol: Chem.Mol,
+    backbone_indices: dict,
+    natural_analog: str | None = None,
+) -> str:
+    """Assign L or D chirality to an amino acid using CIP R/S on the CA atom.
+
+    Rules (standard biochemistry convention):
+        * **S at CA → L-amino acid** (except Cys → D)
+        * **R at CA → D-amino acid** (except Cys → L)
+
+    The exception exists because Cysteine's sulfur side-chain outranks the
+    carbonyl carbon in CIP priority, inverting the R/S label relative to
+    the L/D convention.
+
+    This function works on the **monomer's own ROMol** (``monomer['m_romol']``)
+    so it does not require a 3-D conformer of the full peptide — RDKit
+    determines CIP from the stored stereochemistry (wedge bonds / ``@``/``@@``
+    in SMILES).
+
+    Args:
+        monomer_mol: RDKit Mol of the individual monomer (from ``m_romol``).
+        backbone_indices: Dict with at least ``'CA'`` key (0-based index
+            **within the monomer mol**, not the combined peptide).
+        natural_analog: One-letter code or three-letter abbreviation of the
+            natural amino acid analog (e.g. ``"C"``, ``"Cys"``).  Used to
+            decide whether the CIP→L/D mapping is inverted.
+
+    Returns:
+        ``"L"``, ``"D"``, or ``"achiral"`` (glycine / no stereo detected).
+    """
+    idx_ca = backbone_indices.get("CA")
+    if idx_ca is None:
+        return "achiral"
+
+    # Assign CIP codes to the molecule (non-destructive).
+    try:
+        Chem.AssignStereochemistry(monomer_mol, cleanIt=True, force=True)
+    except Exception:
+        return "achiral"
+
+    atom = monomer_mol.GetAtomWithIdx(idx_ca)
+    cip = atom.GetPropsAsDict().get("_CIPCode")  # "R", "S", or absent
+
+    if cip is None:
+        return "achiral"
+
+    inverted = natural_analog in _CIP_INVERTED_ANALOGS
+
+    if cip == "S":
+        return "D" if inverted else "L"
+    elif cip == "R":
+        return "L" if inverted else "D"
+    else:
+        return "achiral"
 
 def embed_with_iterative_coordmap(
     rd_mol: Chem.Mol,
@@ -589,26 +657,42 @@ def get_backbones(molecule: Molecule, rd_mol: Chem.Mol=None, add_chirality: bool
         if monomer['m_type'] == "aa":
             bb_atoms = _find_backbone_indices(monomer['m_romol'], offset=monomer['offset'])
             if add_chirality:
-                monomer_symbol = monomer['m_abbr']
-                if len(monomer_symbol) == 2 and monomer_symbol[0] == "d":
-                    bb_atoms['chirality'] = "D"
-                else:
-                    bb_atoms['chirality'] = "L"
-                if rd_mol:
-                    chirality, volume = assign_chirality_geometric(rd_mol, bb_atoms)
-                    bb_atoms['chirality'] = chirality
-                    bb_atoms['volume'] = volume
-                    bb_atoms['residx'] = monomer['res-idx']
+                # CIP-based chirality: use R/S on backbone CA of the
+                # monomer's own ROMol (no 3-D conformer needed).
+                bb_local = _find_backbone_indices(monomer['m_romol'], offset=0)
+                natural_analog = monomer.get('natural_analog')
+                chirality = assign_chirality_cip(
+                    monomer['m_romol'], bb_local, natural_analog,
+                )
+                # Fall back to abbreviation heuristic only if CIP is
+                # indeterminate (missing stereo on CA, etc.).  For
+                # truly achiral residues such as glycine, the "d"
+                # prefix test will be False and chirality stays
+                # "achiral"; get_phi_psi() treats that as L-like.
+                if chirality == "achiral":
+                    monomer_symbol = monomer['m_abbr']
+                    if len(monomer_symbol) == 2 and monomer_symbol[0] == "d":
+                        chirality = "D"
+                bb_atoms['chirality'] = chirality
+                bb_atoms['residx'] = monomer['res-idx']
         backbone_by_chain[chain_id].append(bb_atoms)
-
     return backbone_by_chain
 
 def get_phi_psi(label: str, chirality: str):
+    """Return target (phi, psi) angles for a residue.
+
+    ``PHI_PSI_DICT`` stores reference angles for **L**-amino acids.
+    D-amino acids are mirrored through the Ramachandran-plot origin
+    (``-phi, -psi``).  Achiral residues (e.g. glycine) are given
+    L-like angles — this is safe because glycine has no chiral centre
+    so L/D is meaningless, and L-like angles are a reasonable coarse
+    initialiser for the subsequent energy minimisation.
+    """
     base = PHI_PSI_DICT.get(label, (None, None))
     if base[0] is None:
         return base
     phi_L, psi_L = base
-    if chirality == "L":
+    if chirality in ("L", "achiral"):
         return phi_L, psi_L
     elif chirality == "D":
         # mirror through origin in the Ramachandran plot
@@ -661,7 +745,10 @@ def preset_backbone_dihedrals(mol: Chem.Mol, backbone: Dict, dssp: List[str]):
             chirality = curr.get("chirality", "L")
             phi_tgt, _ = get_phi_psi(code, chirality)
             
-            # Skip if coil or if Proline-like ring constraint exists on N-CA
+            # Skip if coil or if a ring constrains the N-CA bond.
+            # Proline's pyrrolidine ring includes N-CA, fixing φ near
+            # -60°; the energy minimiser handles that constraint, so we
+            # leave φ untouched here.
             if phi_tgt is not None and not bond_in_ring(curr["N"], curr["CA"]):
                 try:
                     rdMolTransforms.SetDihedralDeg(
@@ -682,7 +769,10 @@ def preset_backbone_dihedrals(mol: Chem.Mol, backbone: Dict, dssp: List[str]):
             chirality = curr.get("chirality", "L")
             _, psi_tgt = get_phi_psi(code, chirality)
 
-            # Skip if coil or if ring constraint exists on CA-C
+            # Skip if coil or if a ring constrains the CA-C bond.
+            # (Proline's ring does NOT include CA-C, so ψ is freely
+            # set here for proline.  This guard catches unusual ring
+            # systems in non-natural amino acids.)
             if psi_tgt is not None and not bond_in_ring(curr["CA"], curr["C"]):
                 try:
                     rdMolTransforms.SetDihedralDeg(
@@ -695,8 +785,10 @@ def preset_backbone_dihedrals(mol: Chem.Mol, backbone: Dict, dssp: List[str]):
             
             # 3. Set OMEGA (ω) between i and i+1
             # Definition: CA(i) - C(i) - N(i+1) - CA(i+1)
-            # Typically 180 degrees (trans)
-            # This rotates around the C(i)-N(i+1) peptide bond
+            # Default: 180° (trans peptide bond).  ~5 % of Xaa-Pro
+            # peptide bonds are cis (ω ≈ 0°), but we use trans as a
+            # coarse initialiser; the energy minimiser can flip if
+            # the force field favours cis.
             try:
                 rdMolTransforms.SetDihedralDeg(
                     conf,
