@@ -66,8 +66,8 @@ class TemplateSpec:
 
 # reference angles for L-amino acids
 PHI_PSI_DICT = {
-    "H": (-60,  -45),       # Alpha Helix
-    "E": (-135.0, 135.0),   # Beta Sheet (Antiparallel/Pleated)
+    "H": (-57,  -47),       # Alpha Helix
+    "E": (-120.0, 120.0),   # Beta Sheet (Antiparallel/Pleated)
     "-": (None,   None),    # Coil
 }
 
