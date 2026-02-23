@@ -54,6 +54,8 @@ def modify_svg(
             for idx in atom_indices:
                 if idx in all_attachment_atom_indices:
                     parent_residue = residue_from_atom.get(idx, "unknown")
+                    if parent_residue == "unknown":
+                        continue
                     rgroup_idx = all_attachment_atom_indices[idx]
                     # Avoid duplicating class names
                     extra_class = f"r-group {parent_residue}_{rgroup_idx}"
@@ -63,6 +65,9 @@ def modify_svg(
 
         # Check if all atoms in the path belong to the same residue
         residues = {residue_from_atom.get(idx, "unknown") for idx in atom_indices}
+        # Discard atoms with no known residue
+        residues.discard("unknown")
+
         if len(residues) == 1:
             residue = residues.pop()
             if residue not in residue_groups:
