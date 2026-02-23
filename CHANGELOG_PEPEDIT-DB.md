@@ -32,7 +32,7 @@
 - Gly_al: change type from 'aa' to 'cap' and subtype to 'cap'
 - Leu_al: change type from 'aa' to 'cap' and subtype to 'cap'
 - Phe_al: change type from 'aa' to 'cap' and subtype to 'cap'
-- Gly_allyl: change type from 'aa' to 'other'
+
 
 ### pepedit_monomers_2025-12-20_v1
 - change all "_ol" suffixed monomers as cap (previously 'aa' -> source of bug)

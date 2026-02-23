@@ -1,7 +1,8 @@
 
 import json
 import math
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, Response, request, jsonify
+import cairosvg
 
 from rdkit import Chem
 from rdkit.Chem import Draw, rdDepictor
@@ -406,4 +407,49 @@ def stereo_preview():
         return jsonify({'error': str(e)}), 400
 
     return jsonify({'data': {'centers': centers, 'svg': svg}}), 200
+
+
+@bp.route('/svg-to-png', methods=['POST'])
+def svg_to_png():
+    """Convert an SVG string to a PNG image.
+
+    Accepts the SVG as the raw request body (Content-Type: image/svg+xml or
+    text/plain) or as a JSON payload with an "svg" key.
+
+    Query parameters:
+      - width  (int, optional): Output PNG width in pixels (default: 800, max: 4096).
+      - height (int, optional): Output PNG height in pixels (default: 800, max: 4096).
+
+    Returns:
+      - 200 with Content-Type: image/png on success.
+      - 400 if no SVG content is provided or conversion fails.
+    """
+    # Extract SVG content from body
+    content_type = request.content_type or ''
+    if 'json' in content_type:
+        payload = request.get_json(silent=True) or {}
+        svg_content = payload.get('svg', '')
+    else:
+        svg_content = request.get_data(as_text=True)
+
+    if not svg_content or not svg_content.strip():
+        return jsonify({'error': 'No SVG content provided'}), 400
+
+    # Parse optional dimensions
+    try:
+        width = min(int(request.args.get('width', 800)), 4096)
+        height = min(int(request.args.get('height', 800)), 4096)
+    except (ValueError, TypeError):
+        return jsonify({'error': 'Invalid width or height'}), 400
+
+    try:
+        png_bytes = cairosvg.svg2png(
+            bytestring=svg_content.encode('utf-8'),
+            output_width=width,
+            output_height=height,
+        )
+    except Exception as e:
+        return jsonify({'error': f'SVG to PNG conversion failed: {e}'}), 400
+
+    return Response(png_bytes, mimetype='image/png')
 
