@@ -12,7 +12,7 @@ from pypeptdb.core.conformer import SecStructPredictor
 
 # RDKit modules
 from rdkit import Chem
-from rdkit.Chem import AllChem, MolToPDBBlock, rdDepictor
+from rdkit.Chem import AllChem, MolToPDBBlock, rdDepictor, RWMol, rdAbbreviations
 from rdkit.Chem.rdchem import Mol
 from rdkit.Chem.Draw import rdMolDraw2D, MolsToGridImage
 from rdkit.Geometry import Point3D
@@ -46,6 +46,93 @@ from app.lib.conformer import (
 from pypeptdb.log import get_logger
 
 logger = get_logger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Amino-acid sidechain abbreviation definitions for condensed depiction.
+# Sorted longest-first so larger sidechains match before sub-patterns.
+# Format per line: label  SMARTS  displayLabel  displayLabelW
+# ---------------------------------------------------------------------------
+_SIDECHAIN_ABBREV_TEXT = """
+Trp	[*]Cc1c[nH]c2ccccc12	Trp	Trp
+Tyr	[*]Cc1ccc(O)cc1	Tyr	Tyr
+Phe	[*]Cc1ccccc1	Phe	Phe
+His	[*]Cc1c[nH]cn1	His	His
+Arg	[*]CCCNC(=N)N	Arg	Arg
+Met	[*]CCSC	Met	Met
+Gln	[*]CCC(=O)N	Gln	Gln
+Glu	[*]CCC(=O)O	Glu	Glu
+Lys	[*]CCCCN	Lys	Lys
+Asn	[*]CC(=O)N	Asn	Asn
+Asp	[*]CC(=O)O	Asp	Asp
+Leu	[*]CC(C)C	Leu	Leu
+Ile	[*]C(CC)C	Ile	Ile
+Pro	[*]C1CCNC1	Pro	Pro
+Thr	[*]C(O)C	Thr	Thr
+Val	[*]C(C)C	Val	Val
+Cys	[*]CS	Cys	Cys
+Ser	[*]CO	Ser	Ser
+"""
+
+_SIDECHAIN_ABBREVS = rdAbbreviations.ParseAbbreviations(
+    _SIDECHAIN_ABBREV_TEXT,
+    removeExtraDummies=False,
+    allowConnectionToDummies=False,
+)
+
+
+def condense_sidechains(romol: Mol, max_coverage: float = 0.4) -> Mol:
+    """Collapse amino-acid sidechains into labelled superatoms.
+
+    Each matched sidechain is replaced by a single carbon atom annotated
+    with an ``atomNote`` property carrying the three-letter residue code.
+    The peptide backbone (N-CA-C=O) remains fully drawn.
+
+    Args:
+        romol: RDKit molecule with 2-D coordinates already computed.
+        max_coverage: Maximum fraction of molecule atoms an abbreviation
+            may cover (default 0.4, passed to RDKit).
+
+    Returns:
+        A new ``Mol`` ready for SVG rendering with condensed labels.
+    """
+    condensed = rdAbbreviations.CondenseMolAbbreviations(
+        romol, _SIDECHAIN_ABBREVS, maxCoverage=max_coverage,
+    )
+
+    # Collect labels deposited by CondenseMolAbbreviations on dummy atoms
+    label_map: dict[int, str] = {}
+    for atom in condensed.GetAtoms():
+        if atom.HasProp("atomLabel"):
+            label_map[atom.GetIdx()] = atom.GetProp("atomLabel")
+
+    if not label_map:
+        return condensed
+
+    # Turn dummy atoms (atomicNum 0) into carbon so the drawer renders
+    # a clean skeletal line instead of "*"
+    rwmol = RWMol(condensed)
+    for idx in label_map:
+        atom = rwmol.GetAtomWithIdx(idx)
+        atom.SetAtomicNum(6)
+        atom.SetNoImplicit(True)
+        atom.SetNumExplicitHs(0)
+
+    final_mol = rwmol.GetMol()
+
+    # Recompute 2-D layout for the smaller graph
+    rdDepictor.SetPreferCoordGen(True)
+    rdDepictor.Compute2DCoords(final_mol, clearConfs=True)
+    try:
+        rdDepictor.NormalizeDepiction(final_mol)
+    except Exception:
+        pass
+
+    # Attach labels *after* coord computation (which can clear props)
+    for idx, label in label_map.items():
+        final_mol.GetAtomWithIdx(idx).SetProp("atomNote", label)
+
+    return final_mol
 
 
 def _make_sequence(
@@ -347,6 +434,7 @@ def generate_2d_depiction(
     ph_value: float = 7.4,
     db_name: str = "pepedit",
     owner_id: str | None = None,
+    condensed: bool = False,
 ) -> Tuple[str, Molecule, str, str]:
     """
     Generate a 2D depiction of the molecule from the given sequence.
@@ -416,6 +504,11 @@ def generate_2d_depiction(
             owner_id=owner_id,
         )
 
+        # Optionally condense amino-acid sidechains into labelled superatoms
+        _draw_mol = protonated_romol if is_protonated else romol
+        if condensed:
+            _draw_mol = condense_sidechains(_draw_mol)
+
         # Draw molecule in svg format using rdkit.rdMolDraw2D
         drawer = rdMolDraw2D.MolDraw2DSVG(width, height)
         drawer_options = drawer.drawOptions()
@@ -428,7 +521,7 @@ def generate_2d_depiction(
 
         # Generate the SVG image
         svg = MolsToGridImage(
-            [protonated_romol if is_protonated else romol],
+            [_draw_mol],
             useSVG=True,
             molsPerRow=1,
             subImgSize=(width, height),

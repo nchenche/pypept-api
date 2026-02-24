@@ -238,6 +238,7 @@ def generate_peptide_2d_depiction():
         is_atom_indices = is_atom_indices.lower() == "true"
         is_protonated = request.args.get("is_protonated", "false")
         is_protonated = is_protonated.lower() == "true"
+        condensed = request.args.get("condensed", "false").lower() == "true"
         ph_value = float(request.args.get("ph_value", 7.4))
         db_name = request.args.get("db_name") or "pepedit"
         owner_id = request.args.get("owner_id")
@@ -259,6 +260,7 @@ def generate_peptide_2d_depiction():
             ph_value=ph_value,
             db_name=db_name,
             owner_id=owner_id,
+            condensed=condensed,
         )
 
         # Build response
