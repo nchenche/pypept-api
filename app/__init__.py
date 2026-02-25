@@ -39,13 +39,14 @@ def create_app(config_name):
     mail.init_app(app)  # init mail
 
     # Register Blueprints
-    from app.api import molecules, pypept, monomers, structures, owners, mailer
+    from app.api import molecules, pypept, monomers, structures, owners, mailer, contact
     app.register_blueprint(pypept.bp, url_prefix="/api/core")
     app.register_blueprint(molecules.bp, url_prefix="/api/molecules")
     app.register_blueprint(monomers.bp, url_prefix="/api/db")
     app.register_blueprint(owners.bp, url_prefix="/api/db")
     app.register_blueprint(structures.bp, url_prefix="/api/structures")
     app.register_blueprint(mailer.bp, url_prefix="/api/mail")
+    app.register_blueprint(contact.bp, url_prefix="/api")
 
     @app.route("/status", methods=(["GET"]))
     def status():

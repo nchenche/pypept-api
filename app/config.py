@@ -68,6 +68,14 @@ class Config:
     MAIL_MONOMER_SUBMISSION_RECIPIENTS = MAIL_CONTACT_RECIPIENTS
     MAIL_MAX_SDF_BYTES = 2 * 1024 * 1024  # set to 2 MB
 
+    # Contact form: optional override for recipient(s).  Accepts a
+    # comma-separated string or list.  Falls back to MAIL_CONTACT_RECIPIENTS.
+    CONTACT_RECIPIENT_EMAIL = os.getenv("CONTACT_RECIPIENT_EMAIL") or None
+
+    # Contact form rate limits (per hour).
+    CONTACT_RATE_SESSION_PER_HOUR = int(os.getenv("CONTACT_RATE_SESSION_PER_HOUR", "3"))
+    CONTACT_RATE_IP_PER_HOUR = int(os.getenv("CONTACT_RATE_IP_PER_HOUR", "5"))
+
     # SDF validation endpoint: max payload size (bytes).
     MAX_VALIDATE_SDF_BYTES = int(
         os.getenv("MAX_VALIDATE_SDF_BYTES", 10 * 1024 * 1024)  # 10 MB default
