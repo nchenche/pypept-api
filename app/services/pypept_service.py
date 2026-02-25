@@ -518,6 +518,7 @@ def generate_2d_depiction(
         # drawer_options.explicitMethyl = True
         drawer_options.scaleBondWidth = True
         # drawer_options.useMolBlockWedging = True
+        drawer_options.bondLineWidth = 3.0
 
         # Generate the SVG image
         svg = MolsToGridImage(
