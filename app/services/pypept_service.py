@@ -696,9 +696,9 @@ def generate_conformer(
     num_confs: int = 1,
     progress_callback=None,
     mapping_ratios: List[Tuple[float, float]] = [
-        (1.0, 5),
+        (1.0, 10),
         (0.9, 10),
-        (0.8, 10),
+        (0.8, 20),
         (0.5, 50),
     ],
 ):
@@ -837,10 +837,10 @@ def generate_conformer_from_template(
     embed_params: dict = {},
     num_confs: int = 1,
     mapping_ratios: List[Tuple[float, float]] = [
-        (1.0, 5),
-        (0.9, 5),
-        (0.8, 10),
-        (0.5, 30),
+        (1.0, 10),
+        (0.9, 10),
+        (0.8, 20),
+        (0.5, 50),
     ],
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
 ):

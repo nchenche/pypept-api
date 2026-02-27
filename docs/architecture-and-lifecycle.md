@@ -134,6 +134,7 @@ Key collections:
             │ owner_ids    │              │              │  files/      │
             │ scaffolds    │              │              └──────────────┘
             │ email_verif. │              │
+            │ monomers     │              │
             └──────────────┘              │
                     ▲                     ▼
                     │             ┌──────────────┐
