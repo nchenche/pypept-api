@@ -3,6 +3,8 @@ from flask import Blueprint, request, jsonify
 from pymongo.errors import PyMongoError
 
 from app.services.structures import parse_pdb_file, get_template_by_id, delete_template_by_id
+from app.services import analytics_service
+from app.services.utils import get_client_ip
 
 from pypeptdb.log import get_logger
 logger = get_logger(__name__)
@@ -72,6 +74,23 @@ def parse_pdb():
             client_messages.append(standardization_message)
 
         logger.info(f"PDB parsing successful for pdb_id={pdb_id or 'uploaded_file'}")
+
+        # Track PDB upload
+        try:
+            source_type = "pdb_id" if pdb_id else "file_upload"
+            chain_count = len(template_doc.get("chains", [])) if isinstance(template_doc, dict) else None
+            analytics_service.record_event(
+                event_type="pdb_upload",
+                ip=get_client_ip(),
+                metadata={
+                    "source": source_type,
+                    "pdb_id": pdb_id if pdb_id else None,
+                    "chains": chain_count,
+                    "standardized": standardization["applied"],
+                },
+            )
+        except Exception:
+            pass  # analytics must never break the app
 
         # Flatten response: return template fields at top level (no embedded `data: {...}`)
         # while keeping warnings/messages/standardization alongside.

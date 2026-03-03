@@ -8,6 +8,7 @@ from typing import Any
 from pypeptdb.log import get_logger
 
 from app.services import pypept_service
+from app.services import analytics_service
 from app.services.conformer_jobs_service import update_job
 from app.tasks.celery_app import celery_app
 
@@ -28,6 +29,8 @@ def generate_conformer_task(self, job_id: str, payload: dict[str, Any]) -> None:
     no_hydrogens = bool(payload.get("no_hydrogens", True))
     ph_value = float(payload.get("ph_value", 7.4))
     is_protonated = bool(payload.get("is_protonated", True))
+
+    _t_start = time.monotonic()
 
     # record task id early
     update_job(
@@ -95,6 +98,8 @@ def generate_conformer_task(self, job_id: str, payload: dict[str, Any]) -> None:
                 error={"type": "ConformerGenerationError", "message": "Embedding failed"},
                 progress={"stage": "failed", "message": "Embedding failed"},
             )
+            _record_conformer_completed(db_name, owner_id, biln, _t_start, "failed",
+                                        constraint_type="ss_constraints" if constraints else "none")
             return
 
         props = rd_mol.GetPropsAsDict() if rd_mol is not None else {}
@@ -106,6 +111,8 @@ def generate_conformer_task(self, job_id: str, payload: dict[str, Any]) -> None:
             result_ref={"properties": props},
             progress={"stage": "success", "message": "Done"},
         )
+        _record_conformer_completed(db_name, owner_id, biln, _t_start, "success",
+                                    constraint_type="ss_constraints" if constraints else "none")
     except BaseException as exc:
         # BaseException so SIGTERM kills still get captured if possible, but note
         # that terminate=True may hard-kill the process before this runs.
@@ -123,6 +130,8 @@ def generate_conformer_task(self, job_id: str, payload: dict[str, Any]) -> None:
             },
             progress={"stage": "failed", "message": "Unhandled exception"},
         )
+        _record_conformer_completed(db_name, owner_id, biln, _t_start, "failed",
+                                    constraint_type="ss_constraints" if constraints else "none")
         raise
 
 
@@ -142,13 +151,13 @@ def generate_conformer_from_template_task(self, job_id: str, payload: dict[str, 
     ph_value = float(payload.get("ph_value", 7.4))
     is_protonated = bool(payload.get("is_protonated", True))
 
+    _t_start = time.monotonic()
+
     update_job(
         job_id=job_id,
         db_name=db_name,
-        celery_task_id=self.request.id,
         state="running",
-        started_at=datetime.now(timezone.utc),
-        progress={"stage": "start", "message": "Starting"},
+        progress={"stage": "starting", "message": "Starting conformer-from-template generation"},
     )
 
     last_update_at = 0.0
@@ -207,6 +216,8 @@ def generate_conformer_from_template_task(self, job_id: str, payload: dict[str, 
                 },
                 progress={"stage": "failed", "message": "Failed"},
             )
+            _record_conformer_completed(db_name, owner_id, biln, _t_start, "failed",
+                                        constraint_type="template")
             return
 
         props = rd_mol.GetPropsAsDict() if rd_mol is not None else {}
@@ -219,6 +230,8 @@ def generate_conformer_from_template_task(self, job_id: str, payload: dict[str, 
             result_ref={"properties": props},
             progress={"stage": "success", "message": "Done"},
         )
+        _record_conformer_completed(db_name, owner_id, biln, _t_start, "success",
+                                    constraint_type="template")
     except BaseException as exc:
         logger.exception("Conformer-from-template job %s failed", job_id)
         tb = traceback.format_exc()
@@ -234,4 +247,45 @@ def generate_conformer_from_template_task(self, job_id: str, payload: dict[str, 
             },
             progress={"stage": "failed", "message": "Unhandled exception"},
         )
+        _record_conformer_completed(db_name, owner_id, biln, _t_start, "failed",
+                                    constraint_type="template")
         raise
+
+
+# ---------------------------------------------------------------------------
+# Analytics helper (shared by both conformer task variants)
+# ---------------------------------------------------------------------------
+
+
+def _record_conformer_completed(
+    db_name: str,
+    owner_id: str | None,
+    biln: str | None,
+    t_start: float,
+    status: str,
+    constraint_type: str = "none",
+) -> None:
+    """Fire a ``conformer_completed`` analytics event (best-effort).
+
+    *constraint_type* is one of:
+    - ``"ss_constraints"`` — secondary-structure-based constraints
+    - ``"template"`` — 3D template / scaffold guided
+    - ``"none"`` — unconstrained generation
+    """
+    try:
+        duration_s = round(time.monotonic() - t_start, 2)
+        biln_length = len(biln.split("-")) if biln else None
+        analytics_service.record_event(
+            event_type="conformer_completed",
+            session_id=owner_id,
+            metadata={
+                "status": status,
+                "duration_s": duration_s,
+                "biln_length": biln_length,
+                "constraint_type": constraint_type,
+            },
+            db_name=db_name,
+        )
+    except Exception:
+        # Analytics must never break a conformer job
+        logger.debug("Failed to record conformer_completed event", exc_info=True)

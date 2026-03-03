@@ -39,7 +39,7 @@ def create_app(config_name):
     mail.init_app(app)  # init mail
 
     # Register Blueprints
-    from app.api import molecules, pypept, monomers, structures, owners, mailer, contact
+    from app.api import molecules, pypept, monomers, structures, owners, mailer, contact, analytics
     app.register_blueprint(pypept.bp, url_prefix="/api/core")
     app.register_blueprint(molecules.bp, url_prefix="/api/molecules")
     app.register_blueprint(monomers.bp, url_prefix="/api/db")
@@ -47,6 +47,17 @@ def create_app(config_name):
     app.register_blueprint(structures.bp, url_prefix="/api/structures")
     app.register_blueprint(mailer.bp, url_prefix="/api/mail")
     app.register_blueprint(contact.bp, url_prefix="/api")
+    app.register_blueprint(analytics.bp, url_prefix="/api/analytics")
+
+    # Install request-timing middleware (measures duration, auto-records 5xx errors)
+    analytics.register_timing_middleware(app)
+
+    # Ensure analytics indexes exist (idempotent, runs once at startup)
+    try:
+        from app.services import analytics_service
+        analytics_service.ensure_indexes()
+    except Exception:
+        logger.warning("Failed to ensure analytics indexes at startup", exc_info=True)
 
     @app.route("/status", methods=(["GET"]))
     def status():

@@ -17,22 +17,15 @@ from app.services import owners_service
 from app.tasks.celery_app import celery_app
 
 from app.config import Config
-from app.services import pypept_service, utils
+from app.services import pypept_service, utils, analytics_service
+from app.services.utils import get_session_id_from_request as _get_session_id_from_request
+from app.services.utils import get_client_ip
 
 from pypeptdb.log import get_logger
 
 logger = get_logger(__name__)
 
 bp = Blueprint("pypept", __name__)
-
-
-def _get_session_id_from_request(payload: dict | None = None) -> str | None:
-    """Extract session_id from payload, query param, or header."""
-    if payload:
-        sid = payload.get("session_id")
-        if sid:
-            return sid
-    return request.args.get("session_id") or request.headers.get("X-Session-Id")
 
 
 def _error_response(message, status_code):
@@ -172,11 +165,31 @@ def predict_secondary_structure():
         return jsonify({"error": "No sequence provided"}), 400
 
     # predict secondary structure
-    secondary_structure, error = pypept_service.predict_secondary_structure(
-        sequence=sequence
-    )
+    secondary_structure = None
+    error = None
+    try:
+        secondary_structure, error = pypept_service.predict_secondary_structure(
+            sequence=sequence
+        )
+    except Exception as exc:
+        logger.exception("predict_secondary_structure failed")
+        error = str(exc)
 
     result = {"data": secondary_structure, "error": error}
+
+    # Track secondary structure prediction (always, regardless of error)
+    try:
+        analytics_service.record_event(
+            event_type="secondary_structure",
+            ip=get_client_ip(),
+            metadata={
+                "action": "predict",
+                "seq_length": len(sequence) if sequence else 0,
+                "status": "error" if error else "success",
+            },
+        )
+    except Exception:
+        pass
 
     return jsonify(result)
 
@@ -213,6 +226,28 @@ def generate_secondary_structure():
     )
 
     result = {"data": pdb_string, "error": error}
+
+    # Track secondary structure generation (always, regardless of error)
+    try:
+        ss_comp = {}
+        if seq_structure:
+            ss_comp = {
+                "helix": seq_structure.count("H"),
+                "sheet": seq_structure.count("E"),
+                "coil": seq_structure.count("-") + seq_structure.count("C"),
+            }
+        analytics_service.record_event(
+            event_type="secondary_structure",
+            ip=get_client_ip(),
+            metadata={
+                "action": "generate",
+                "seq_length": len(sequence) if sequence else 0,
+                "ss_composition": ss_comp,
+                "status": "error" if error else "success",
+            },
+        )
+    except Exception:
+        pass
 
     return jsonify(result)
 

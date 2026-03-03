@@ -84,8 +84,8 @@ class Config:
     CORS_KWARGS = {
         "resources": {r"/api/*": {"origins": ["http://localhost:5174"]}},
         "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-        "allow_headers": ["Content-Type", "Authorization", "X-Admin-Token"],
-        "expose_headers": ["Content-Length"],
+        "allow_headers": ["Content-Type", "Authorization", "X-Admin-Token", "X-Session-Id"],
+        "expose_headers": ["Content-Length", "X-Response-Time"],
         "supports_credentials": False,
         "max_age": 600,
     }
@@ -126,6 +126,18 @@ class Config:
     # Session (owner_id) retention (days). Extended on each "touch".
     SESSION_TTL_DAYS = int(os.getenv("SESSION_TTL_DAYS", "15"))
 
+    # --- Analytics ---
+    ANALYTICS_TTL_DAYS = int(os.getenv("ANALYTICS_TTL_DAYS", "90"))
+    ANALYTICS_COLLECTION = "analytics_events"
+    ANALYTICS_ROLLUPS_COLLECTION = "analytics_rollups"
+    GEOIP_DB_PATH = os.getenv(
+        "GEOIP_DB_PATH", str(DATA_ROOT / "GeoLite2-City.mmdb")
+    )
+    # MaxMind credentials for automatic GeoLite2 database updates.
+    # Obtain free credentials at https://www.maxmind.com/en/geolite2/signup
+    MAXMIND_ACCOUNT_ID = os.getenv("MAXMIND_ACCOUNT_ID", "")
+    MAXMIND_LICENSE_KEY = os.getenv("MAXMIND_LICENSE_KEY", "")
+
     # Celery result backend TTL (seconds). Aligned with CONFORMER_JOBS_TTL_DAYS
     # so Redis results don't outlive the Mongo job docs they relate to.
     CELERY_RESULT_EXPIRES = int(
@@ -148,8 +160,8 @@ class ProductionConfig(Config):
         "resources": {r"/api/*": {"origins": ["http://172.27.7.106:4173"]}},
         "origins": ["*"],
         "methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-        "allow_headers": ["Content-Type", "Authorization", "X-Admin-Token"],
-        "expose_headers": ["Content-Length"],
+        "allow_headers": ["Content-Type", "Authorization", "X-Admin-Token", "X-Session-Id"],
+        "expose_headers": ["Content-Length", "X-Response-Time"],
         "supports_credentials": False,
         "max_age": 600,
     }

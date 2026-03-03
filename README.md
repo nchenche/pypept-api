@@ -128,6 +128,64 @@ celery -A app.tasks.celery_app.celery_app worker --beat -l INFO
 ```
 
 
+## GeoLite2 — IP geolocation for analytics
+
+The analytics system uses [MaxMind GeoLite2](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data) to resolve client IPs to country/city. The database is a local `.mmdb` file — lookups are sub-millisecond with no external API calls at runtime.
+
+### 1. Get credentials
+
+1. Create a free account at https://www.maxmind.com/en/geolite2/signup
+2. Log in → **My Account** → **Manage License Keys** → **Generate New License Key**
+3. Note your **Account ID** (visible on the account page) and **License Key**
+
+### 2. Configure
+
+Add to your `.env`:
+
+```bash
+MAXMIND_ACCOUNT_ID=123456
+MAXMIND_LICENSE_KEY=your_license_key
+```
+
+Optional — override the default database path (`data/GeoLite2-City.mmdb`):
+
+```bash
+GEOIP_DB_PATH=/path/to/GeoLite2-City.mmdb
+```
+
+### 3. Initial download
+
+**Option A** — trigger the Celery task (requires a running worker):
+
+```bash
+celery -A app.tasks.celery_app.celery_app call analytics.geoip_update
+```
+
+**Option B** — download manually:
+
+```bash
+cd data/
+curl -u "YOUR_ACCOUNT_ID:YOUR_LICENSE_KEY" \
+  -o GeoLite2-City.tar.gz \
+  "https://download.maxmind.com/geoip/databases/GeoLite2-City/download?suffix=tar.gz"
+tar xzf GeoLite2-City.tar.gz
+mv GeoLite2-City_*/GeoLite2-City.mmdb .
+rm -rf GeoLite2-City_* GeoLite2-City.tar.gz
+```
+
+### 4. Automatic updates
+
+When Celery beat is running and credentials are set, the database is **automatically refreshed every two weeks** (1st and 15th of each month at 03:00 UTC) via the `analytics.geoip_update` task.
+
+The update is atomic (write to temp file → `os.replace`) and the in-memory reader is hot-reloaded — no process restart needed.
+
+### 5. Without GeoLite2
+
+If the `.mmdb` file is absent or credentials are not set, the analytics system still works — events are stored without geographic data and a warning is logged once. You can add the database at any time; new events will include geo data immediately.
+
+> **Note**: `*.mmdb` is gitignored. The database file is not committed to the repository.
+
+
 ## How async conformer jobs work (Celery + MongoDB)
 
 The conformer generation endpoint is asynchronous: the HTTP request enqueues work and returns immediately with a `job_id`. Your client (React/Vite) polls Mongo-backed status endpoints until completion.

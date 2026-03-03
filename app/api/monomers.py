@@ -7,6 +7,8 @@ from app.lib.monomers import extract_query_parameters
 from app.services import monomers_service
 
 from app.services.monomers_crud import ingest_sdf_to_collection, update_monomers, delete_monomers
+from app.services import analytics_service
+from app.services.utils import get_client_ip
 from pypeptdb.database.utils.db_connection import get_db
 
 
@@ -1228,6 +1230,18 @@ def create_personal_monomers_route():
             write_mode="upsert",
             backfill_canonic=bool(backfill_canonic),
         )
+
+        # Track personal monomer creation
+        try:
+            analytics_service.record_event(
+                event_type="monomer_create",
+                ip=get_client_ip(),
+                session_id=owner_id,
+                metadata={"count": affected, "scope": "personal"},
+                db_name=db_name,
+            )
+        except Exception:
+            pass  # analytics must never break the app
 
         return jsonify({
             "status": "success",

@@ -85,6 +85,7 @@ def init_celery(flask_app: Any | None = None) -> Celery:
     imports=(
       "app.tasks.conformer_tasks",
       "app.tasks.cleanup_tasks",
+      "app.tasks.analytics_tasks",
     ),
     # Celery Beat schedule for periodic cleanup tasks.
     beat_schedule={
@@ -92,6 +93,16 @@ def init_celery(flask_app: Any | None = None) -> Celery:
         "task": "cleanup.delete_expired_templates",
         "schedule": crontab(minute=0),  # Every hour at :00
         "options": {"expires": 3600},   # Discard if not executed within 1 hour
+      },
+      "analytics-monthly-rollup": {
+        "task": "analytics.monthly_rollup",
+        "schedule": crontab(minute=0, hour=2, day_of_month=1),  # 1st of each month at 02:00 UTC
+        "options": {"expires": 86400},
+      },
+      "analytics-geoip-update": {
+        "task": "analytics.geoip_update",
+        "schedule": crontab(minute=0, hour=3, day_of_month="1,15"),  # 1st and 15th at 03:00 UTC
+        "options": {"expires": 86400},
       },
     },
   )
@@ -101,6 +112,7 @@ def init_celery(flask_app: Any | None = None) -> Celery:
   if flask_app is None or _env_bool("CELERY_IMPORT_TASKS", False):
     import app.tasks.conformer_tasks  # noqa: F401
     import app.tasks.cleanup_tasks    # noqa: F401
+    import app.tasks.analytics_tasks  # noqa: F401
   return celery_app
 
 

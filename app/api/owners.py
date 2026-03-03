@@ -9,7 +9,9 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 from app import mail
 from app.services import owners_service
 from app.services import email_verification_service
+from app.services import analytics_service
 from app.services.email_verification_service import VerificationKind
+from app.services.utils import get_client_ip
 
 
 bp = Blueprint("owners", __name__)
@@ -155,6 +157,17 @@ def create_owner_id_route():
             owner_id = owners_service.generate_owner_id()
 
         record = owners_service.create_owner_id(owner_id=owner_id, db_name=db_name, user_id=user_id, metadata=metadata)
+
+        # Track session creation
+        try:
+            analytics_service.record_event(
+                event_type="session_created",
+                ip=get_client_ip(),
+                session_id=record.owner_id,
+                db_name=db_name,
+            )
+        except Exception:
+            pass  # analytics must never break the app
 
         return (
             jsonify(
@@ -1215,6 +1228,17 @@ The RPBS platform Team, from PEP-EDIT application
             db_name=db_name,
             limit=10,
         )
+
+        # Track session recovery attempt
+        try:
+            analytics_service.record_event(
+                event_type="session_recovered",
+                ip=get_client_ip(),
+                metadata={"mode": "recovery", "found": bool(sessions)},
+                db_name=db_name,
+            )
+        except Exception:
+            pass  # analytics must never break the app
 
         # Always return success to not leak whether email exists
         if not sessions:

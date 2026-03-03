@@ -4,9 +4,31 @@ from pathlib import Path
 import re
 import zipfile
 
+from flask import request
 
 from pypeptdb.log import get_logger
 logger = get_logger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Reusable request-context helpers
+# ---------------------------------------------------------------------------
+
+def get_session_id_from_request(payload: dict | None = None) -> str | None:
+    """Extract session_id from payload, query param, or header."""
+    if payload:
+        sid = payload.get("session_id")
+        if sid:
+            return sid
+    return request.args.get("session_id") or request.headers.get("X-Session-Id")
+
+
+def get_client_ip() -> str:
+    """Extract client IP from X-Forwarded-For or request.remote_addr."""
+    ip = request.headers.get("X-Forwarded-For", request.remote_addr)
+    if ip and "," in ip:
+        ip = ip.split(",")[0].strip()
+    return ip or ""
 
 
 def modify_svg(
