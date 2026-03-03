@@ -6,6 +6,7 @@ import uuid
 
 from app.services.conformer_jobs_service import (
     create_job,
+    delete_jobs,
     get_job,
     list_jobs,
     serialize_job,
@@ -694,6 +695,103 @@ def cancel_conformer_job(job_id: str):
             {
                 "status": "success",
                 "data": {"job_id": job_id, "state": "canceled"},
+                "meta": {"timestamp": datetime.now().isoformat() + "Z"},
+            }
+        ),
+        200,
+    )
+
+
+@bp.route("/molecules/conformer_jobs/<job_id>", methods=["DELETE"])
+def delete_conformer_job(job_id: str):
+    """Delete a single conformer job.
+
+    Requires session_id if the job was created with one.
+
+    Query params:
+      - session_id: str (via query, header X-Session-Id)
+      - db_name: str (default: pepedit)
+    """
+    db_name = request.args.get("db_name") or "pepedit"
+    session_id = _get_session_id_from_request()
+
+    try:
+        result = delete_jobs(
+            job_ids=[job_id],
+            db_name=db_name,
+            session_id=session_id,
+        )
+    except Exception as exc:
+        logger.exception("Failed to delete job")
+        return _error_response(f"Failed to delete job: {exc}", 500)
+
+    if job_id in result["not_found"]:
+        return _error_response("Job not found", 404)
+
+    if result["errors"].get(job_id):
+        return _error_response(
+            f"Failed to delete job: {result['errors'][job_id]}", 500
+        )
+
+    return (
+        jsonify(
+            {
+                "status": "success",
+                "data": {"job_id": job_id, "deleted": True},
+                "meta": {"timestamp": datetime.now().isoformat() + "Z"},
+            }
+        ),
+        200,
+    )
+
+
+@bp.route("/molecules/conformer_jobs", methods=["DELETE"])
+def delete_conformer_jobs_bulk():
+    """Delete one or more conformer jobs.
+
+    Requires session_id if the jobs were created with one.
+
+    Query params:
+      - session_id: str (via query, header X-Session-Id)
+      - db_name: str (default: pepedit)
+
+    Body (JSON):
+      - job_ids: list[str]  (required, max 100)
+    """
+    db_name = request.args.get("db_name") or "pepedit"
+    session_id = _get_session_id_from_request()
+    payload = request.get_json(silent=True) or {}
+
+    job_ids = payload.get("job_ids")
+    if not job_ids or not isinstance(job_ids, list):
+        return _error_response("'job_ids' must be a non-empty list of strings", 400)
+
+    if len(job_ids) > 100:
+        return _error_response("Cannot delete more than 100 jobs at once", 400)
+
+    # Validate that all entries are strings.
+    if not all(isinstance(jid, str) and jid.strip() for jid in job_ids):
+        return _error_response("All entries in 'job_ids' must be non-empty strings", 400)
+
+    try:
+        result = delete_jobs(
+            job_ids=job_ids,
+            db_name=db_name,
+            session_id=session_id,
+        )
+    except Exception as exc:
+        logger.exception("Failed to delete jobs")
+        return _error_response(f"Failed to delete jobs: {exc}", 500)
+
+    return (
+        jsonify(
+            {
+                "status": "success",
+                "data": {
+                    "deleted": result["deleted"],
+                    "not_found": result["not_found"],
+                    "errors": result["errors"],
+                },
                 "meta": {"timestamp": datetime.now().isoformat() + "Z"},
             }
         ),

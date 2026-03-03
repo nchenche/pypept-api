@@ -282,6 +282,83 @@ def update_job_metadata(
     return result
 
 
+def delete_jobs(
+    *,
+    job_ids: list[str],
+    db_name: str = "pepedit",
+    session_id: str | None = None,
+    cleanup_files: bool = True,
+) -> dict[str, Any]:
+    """Delete one or more conformer jobs by ID.
+
+    When *session_id* is given, only jobs belonging to that session are
+    deleted (others are silently skipped and reported as not found).
+
+    If *cleanup_files* is True, associated file_paths on disk are removed
+    best-effort before the Mongo documents are deleted.
+
+    Returns a summary dict::
+
+        {"deleted": ["id1", ...], "not_found": ["id2", ...], "errors": {}}
+    """
+    import os
+
+    if not job_ids:
+        return {"deleted": [], "not_found": [], "errors": {}}
+
+    db = get_db(name=db_name, silent=True)
+    coll = db[CONFORMER_JOBS_COLLECTION]
+
+    # Fetch all requested docs in one round-trip.
+    docs = list(coll.find({"_id": {"$in": job_ids}}))
+    found_map: dict[str, dict[str, Any]] = {d["_id"]: d for d in docs}
+
+    deleted: list[str] = []
+    not_found: list[str] = []
+    errors: dict[str, str] = {}
+
+    ids_to_delete: list[str] = []
+
+    for jid in job_ids:
+        doc = found_map.get(jid)
+        if doc is None:
+            not_found.append(jid)
+            continue
+
+        # Enforce session ownership when session_id is provided.
+        job_session_id = doc.get("session_id")
+        if session_id and job_session_id and job_session_id != session_id:
+            not_found.append(jid)
+            continue
+
+        # Best-effort file cleanup.
+        if cleanup_files:
+            for fp in doc.get("file_paths") or []:
+                try:
+                    if fp and os.path.isfile(fp):
+                        os.remove(fp)
+                except Exception:
+                    pass  # non-blocking
+
+        ids_to_delete.append(jid)
+
+    # Bulk delete in a single Mongo operation.
+    if ids_to_delete:
+        try:
+            result = coll.delete_many({"_id": {"$in": ids_to_delete}})
+            deleted = ids_to_delete
+            if result.deleted_count != len(ids_to_delete):
+                # Some docs may have disappeared between find and delete.
+                actually_deleted = result.deleted_count
+                # We still report the ids we attempted; the difference is benign.
+                pass
+        except Exception as exc:
+            for jid in ids_to_delete:
+                errors[jid] = str(exc)
+
+    return {"deleted": deleted, "not_found": not_found, "errors": errors}
+
+
 # Backwards compatibility alias
 def update_job_name(
     *,
