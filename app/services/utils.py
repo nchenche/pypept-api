@@ -24,11 +24,24 @@ def get_session_id_from_request(payload: dict | None = None) -> str | None:
 
 
 def get_client_ip() -> str:
-    """Extract client IP from X-Forwarded-For or request.remote_addr."""
-    ip = request.headers.get("X-Forwarded-For", request.remote_addr)
-    if ip and "," in ip:
-        ip = ip.split(",")[0].strip()
-    return ip or ""
+    """Extract the real client IP behind a reverse proxy.
+
+    Priority: X-Forwarded-For (leftmost) > X-Real-IP > remote_addr.
+    With ProxyFix enabled, ``request.remote_addr`` already reflects
+    X-Forwarded-For, but we keep explicit header checks as a safety net.
+    """
+    xff = request.headers.get("X-Forwarded-For")
+    if xff:
+        # Leftmost IP is the original client
+        ip = xff.split(",")[0].strip()
+        if ip:
+            return ip
+
+    real_ip = request.headers.get("X-Real-IP")
+    if real_ip:
+        return real_ip.strip()
+
+    return request.remote_addr or ""
 
 
 def modify_svg(

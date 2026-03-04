@@ -18,6 +18,11 @@ def create_app(config_name):
     app = Flask(__name__, instance_relative_config=True, static_folder=STATIC_PATH)
     app.config.from_object(config_by_name[config_name])
 
+    # Trust reverse-proxy headers (X-Forwarded-For, X-Forwarded-Proto, etc.)
+    # x_for=1 means one proxy between client and app (nginx).
+    from werkzeug.middleware.proxy_fix import ProxyFix
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
     # Configure logging early so all subsequent imports/handlers respect the level.
     configure_logging(app.config.get("LOG_LEVEL"))
 
