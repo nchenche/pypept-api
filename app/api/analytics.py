@@ -133,7 +133,7 @@ def summary_route():
 # ---------------------------------------------------------------------------
 
 # Endpoints to exclude from automatic error tracking
-_EXCLUDED_PREFIXES = ("/api/analytics", "/status")
+_EXCLUDED_PREFIXES = ("/api/usage", "/status")
 
 # Client error codes worth tracking (input validation issues)
 _TRACKED_CLIENT_ERRORS = {400, 422}

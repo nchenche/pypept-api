@@ -52,7 +52,7 @@ def create_app(config_name):
     app.register_blueprint(structures.bp, url_prefix="/api/structures")
     app.register_blueprint(mailer.bp, url_prefix="/api/mail")
     app.register_blueprint(contact.bp, url_prefix="/api")
-    app.register_blueprint(analytics.bp, url_prefix="/api/analytics")
+    app.register_blueprint(analytics.bp, url_prefix="/api/usage")
 
     # Install request-timing middleware (measures duration, auto-records 5xx errors)
     analytics.register_timing_middleware(app)
