@@ -412,15 +412,26 @@ def _summary_raw(
                     {"$sort": {"_id.date": 1}},
                 ],
                 "top_countries": [
-                    {"$match": {"geo.country_code": {"$ne": None}}},
+                    {"$match": {
+                        "geo.country_code": {"$ne": None},
+                        "session_id": {"$ne": None},
+                    }},
                     {
                         "$group": {
                             "_id": "$geo.country_code",
                             "country": {"$first": "$geo.country"},
-                            "count": {"$sum": 1},
+                            "_sessions": {"$addToSet": "$session_id"},
+                            "_ips": {"$addToSet": "$ip"},
                         }
                     },
-                    {"$sort": {"count": -1}},
+                    {
+                        "$project": {
+                            "country": 1,
+                            "visitors": {"$size": "$_sessions"},
+                            "unique_ips": {"$size": "$_ips"},
+                        }
+                    },
+                    {"$sort": {"visitors": -1}},
                     {"$limit": 10},
                 ],
                 "top_paths": [
@@ -550,9 +561,14 @@ def _summary_raw(
         t = row["_id"]["type"]
         by_day.setdefault(d, {})[t] = row["count"]
 
-    # Top countries
+    # Top countries (unique visitors per country, not event count)
     top_countries = [
-        {"country_code": r["_id"], "country": r.get("country"), "count": r["count"]}
+        {
+            "country_code": r["_id"],
+            "country": r.get("country"),
+            "visitors": r["visitors"],
+            "unique_ips": r["unique_ips"],
+        }
         for r in facets.get("top_countries", [])
     ]
 
@@ -685,8 +701,8 @@ def _summary_all_time(
 
     # Sort top items
     top_countries = sorted(
-        [{"country_code": k, "count": v} for k, v in all_countries.items()],
-        key=lambda x: x["count"],
+        [{"country_code": k, "visitors": v} for k, v in all_countries.items()],
+        key=lambda x: x["visitors"],
         reverse=True,
     )[:10]
 
@@ -912,11 +928,19 @@ def compute_monthly_rollup(
                     }
                 ],
                 "countries": [
-                    {"$match": {"geo.country_code": {"$ne": None}}},
+                    {"$match": {
+                        "geo.country_code": {"$ne": None},
+                        "session_id": {"$ne": None},
+                    }},
                     {
                         "$group": {
                             "_id": "$geo.country_code",
-                            "count": {"$sum": 1},
+                            "_sessions": {"$addToSet": "$session_id"},
+                        }
+                    },
+                    {
+                        "$project": {
+                            "visitors": {"$size": "$_sessions"},
                         }
                     },
                 ],
@@ -1041,10 +1065,10 @@ def compute_monthly_rollup(
     unique_sessions = len([s for s in uniques_row.get("unique_sessions", []) if s])
     unique_ips = len([i for i in uniques_row.get("unique_ips", []) if i])
 
-    # --- Countries ---
+    # --- Countries (unique visitors, not event counts) ---
     countries: dict[str, int] = {}
     for row in facets.get("countries", []):
-        countries[row["_id"]] = row["count"]
+        countries[row["_id"]] = row["visitors"]
 
     # --- Paths ---
     top_paths: dict[str, int] = {}
