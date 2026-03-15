@@ -1,3 +1,16 @@
+
+## Install openbabel 
+```bash
+# install openbabel dependencies
+sudo apt install libopenbabel-dev swig python3-dev build-essential
+
+#Create the directory the installer is looking for:
+#The installer wants /usr/local/include/openbabel3. Let's create that path and link your system files into it:
+sudo mkdir -p /usr/local/include/openbabel3
+sudo ln -s /usr/include/openbabel3/openbabel /usr/local/include/openbabel3/openbabel
+```
+
+
 ```bash
 # Development installation
 pip install -e .
