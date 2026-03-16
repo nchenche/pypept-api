@@ -52,6 +52,7 @@ class Config:
     UPLOAD_FOLDER = DATA_ROOT / 'uploads'
     SCAFFOLD_FOLDER = DATA_ROOT / 'scaffold_files'
     EXPORT_FOLDER = DATA_ROOT / 'export' / "archives"
+    TEMPLATES_FOLDER = STATIC_PATH / 'templates'
 
     ALLOWED_EXTENSIONS = [".pdb", "*"]
     MAX_CONTENT_LENGTH = 50 * 1024 * 1024  # maximum size a request body can have

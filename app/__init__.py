@@ -39,6 +39,7 @@ def create_app(config_name):
     Path(app.config["UPLOAD_FOLDER"]).mkdir(parents=True, exist_ok=True)
     Path(app.config["EXPORT_FOLDER"]).mkdir(parents=True, exist_ok=True)
     Path(app.config["SCAFFOLD_FOLDER"]).mkdir(parents=True, exist_ok=True)
+    Path(app.config["TEMPLATES_FOLDER"]).mkdir(parents=True, exist_ok=True)
 
     CORS(app, **app.config.get("CORS_KWARGS", {}))
     mail.init_app(app)  # init mail
@@ -76,6 +77,11 @@ def create_app(config_name):
     @app.route("/download/exports/<path:filename>", methods=["GET"])
     def download_export(filename):
         return _safe_download(filename, current_app.config["EXPORT_FOLDER"])
+
+    @app.route("/download/templates/<path:filename>", methods=["GET"])
+    def download_template(filename):
+        """Serve static doc templates (PDB, etc.) from app/static/templates/."""
+        return _safe_download(filename, current_app.config["TEMPLATES_FOLDER"])
 
     def _safe_download(filename, base_folder):
         # optional: check user / token / job ownership here
