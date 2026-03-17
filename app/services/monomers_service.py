@@ -445,6 +445,29 @@ def list_monomers(
         raise e
 
 
+def get_public_monomer(
+    identifier: str,
+    *,
+    projection: dict | None = None,
+    db_name: str | None = None,
+    collection: str = MONOMERS_COLLECTION_NAME,
+) -> dict | None:
+    """Fetch a single monomer from the public collection by _id or symbol.
+
+    Returns the document dict, or None if not found.
+    """
+    db = _get_db(db_name)
+    projection = _normalize_projection(projection, default_exclude_image_binary=True)
+
+    query: dict[str, Any] = {"$or": [{"_id": identifier}, {"symbol": identifier}]}
+    doc = db[collection].find_one(query, projection)
+    if doc is None:
+        return None
+
+    _encode_image_binary_in_docs([doc])
+    return doc
+
+
 def list_personal_monomers(
     filters: dict | None = None,
     projection: dict | None = None,

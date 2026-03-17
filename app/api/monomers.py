@@ -1458,3 +1458,122 @@ def delete_personal_monomers_route():
             "message": str(e),
             "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 500},
         }), 500
+
+
+# ---------------------------------------------------------------------------
+# Public-only endpoints (session-free, no owner_id required)
+# ---------------------------------------------------------------------------
+
+@bp.route('/monomers/public', methods=['GET'])
+def get_public_monomers():
+    """List monomers from the public collection only (no session/owner required).
+
+    Supports the same query parameters as the main /monomers endpoint:
+        ifields, efields, filter, sort_by, order, limit, offset, include_images.
+
+    HTTPIE Examples:
+        http GET :5000/api/db/monomers/public
+        http GET :5000/api/db/monomers/public?ifields=symbol,m_name,smiles
+        http GET :5000/api/db/monomers/public?filter=m_subtype:cap&limit=20
+    """
+    try:
+        filters, projection, limit, offset, sort_by, sort_order, text_search = extract_query_parameters(request.args)
+
+        db_name = request.args.get("db_name")
+        include_images = _coerce_bool(request.args.get("include_images"), default=False) or False
+
+        monomers = monomers_service.list_monomers(
+            filters,
+            projection,
+            sort_by,
+            sort_order,
+            limit,
+            offset,
+            owner_id=None,
+            include_images=include_images,
+            db_name=db_name,
+        )
+
+        return jsonify({
+            "status": "success",
+            "data": monomers,
+            "meta": {
+                "count": len(monomers),
+                "limit": limit,
+                "offset": offset,
+                "timestamp": datetime.datetime.now().isoformat() + "Z",
+            },
+        }), 200
+
+    except ValueError:
+        return jsonify({
+            "status": "error",
+            "message": "Invalid query parameter values.",
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
+        }), 400
+    except PyMongoError as e:
+        return jsonify({
+            "status": "error",
+            "message": f"Database error: {str(e)}",
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 500},
+        }), 500
+    except Exception as e:
+        return jsonify({
+            "status": "error",
+            "message": f"An unexpected error occurred: {str(e)}",
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 500},
+        }), 500
+
+
+@bp.route('/monomers/public/<identifier>', methods=['GET'])
+def get_public_monomer(identifier):
+    """Fetch a single monomer from the public collection by _id or symbol.
+
+    Supports field projection via ifields/efields query parameters.
+
+    HTTPIE Examples:
+        http GET :5000/api/db/monomers/public/Ala
+        http GET :5000/api/db/monomers/public/Ala?ifields=symbol,m_name,smiles,m_type
+    """
+    try:
+        _, projection, *__ = extract_query_parameters(request.args)
+
+        db_name = request.args.get("db_name")
+
+        monomer = monomers_service.get_public_monomer(
+            identifier,
+            projection=projection,
+            db_name=db_name,
+        )
+
+        if monomer is None:
+            return jsonify({
+                "status": "error",
+                "message": f"Monomer '{identifier}' not found in public collection.",
+                "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 404},
+            }), 404
+
+        return jsonify({
+            "status": "success",
+            "data": monomer,
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z"},
+        }), 200
+
+    except ValueError:
+        return jsonify({
+            "status": "error",
+            "message": "Invalid query parameter values.",
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 400},
+        }), 400
+    except PyMongoError as e:
+        return jsonify({
+            "status": "error",
+            "message": f"Database error: {str(e)}",
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 500},
+        }), 500
+    except Exception as e:
+        return jsonify({
+            "status": "error",
+            "message": f"An unexpected error occurred: {str(e)}",
+            "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z", "error_code": 500},
+        }), 500
