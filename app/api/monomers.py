@@ -599,6 +599,10 @@ def add_monomers_route():
             backfill_canonic = _coerce_bool(args.get("backfill_canonic"), default=None)
         if backfill_canonic is None:
             backfill_canonic = _coerce_bool(form.get("backfill_canonic"), default=True)
+        skip_invalid = _coerce_bool(
+            payload.get("skip_invalid") or args.get("skip_invalid") or form.get("skip_invalid"),
+            default=False,
+        )
 
         # Optional collection name overrides (maps to monomers_service.MonomerCollections)
         collections_payload = payload.get("collections")
@@ -662,12 +666,13 @@ def add_monomers_route():
             collections=collections,
             write_mode=write_mode,
             backfill_canonic=bool(backfill_canonic),
+            skip_invalid=bool(skip_invalid),
         )
 
         return jsonify({
             "status": "success",
             "message": "Monomer(s) successfully added to the database.",
-            "data": {"affected": affected},
+            "data": {"affected": affected["added"], "skipped": affected["skipped"]},
             "meta": {
                 "timestamp": datetime.datetime.now().isoformat() + "Z",
                 "params": received_params,
@@ -1221,6 +1226,10 @@ def create_personal_monomers_route():
             backfill_canonic = _coerce_bool(args.get("backfill_canonic"), default=None)
         if backfill_canonic is None:
             backfill_canonic = _coerce_bool(form.get("backfill_canonic"), default=True)
+        skip_invalid = _coerce_bool(
+            payload.get("skip_invalid") or args.get("skip_invalid") or form.get("skip_invalid"),
+            default=False,
+        )
 
         affected = monomers_service.add_monomers_from_sdf(
             db_name=db_name,
@@ -1229,6 +1238,7 @@ def create_personal_monomers_route():
             owner_id=owner_id,
             write_mode="upsert",
             backfill_canonic=bool(backfill_canonic),
+            skip_invalid=bool(skip_invalid),
         )
 
         # Track personal monomer creation
@@ -1237,7 +1247,7 @@ def create_personal_monomers_route():
                 event_type="monomer_create",
                 ip=get_client_ip(),
                 session_id=owner_id,
-                metadata={"count": affected, "scope": "personal"},
+                metadata={"count": affected["added"], "scope": "personal"},
                 db_name=db_name,
             )
         except Exception:
@@ -1246,7 +1256,7 @@ def create_personal_monomers_route():
         return jsonify({
             "status": "success",
             "message": "Personal monomer(s) successfully created.",
-            "data": {"affected": affected},
+            "data": {"affected": affected["added"], "skipped": affected["skipped"]},
             "meta": {"timestamp": datetime.datetime.now().isoformat() + "Z"},
         }), 201
 

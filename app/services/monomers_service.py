@@ -1085,32 +1085,80 @@ def _resolve_user_collection(user_collection: str, owner_id: str) -> str:
     return user_collection
 
 
-def _sdf_payload_to_enriched_docs(sdf_content: str) -> list[dict[str, Any]]:
+def _extract_record_symbol(rec: str, idx: int) -> str:
+    """Extract the symbol from an SDF record, falling back to molecule name or index."""
+    m = re.search(r">\s*<\s*symbol\s*>[^\n]*\n([^\n]*)", rec)
+    if m and m.group(1).strip():
+        return m.group(1).strip()
+    first_line = rec.split("\n", 1)[0].strip()
+    return first_line or f"<record#{idx}>"
+
+
+def _sdf_payload_to_enriched_docs(
+    sdf_content: str,
+    *,
+    skip_invalid: bool = False,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """
     Convert raw SDF text (1..N molecules) into enriched MongoDB-ready documents.
     Ensures df['sdf'] matches EXACT per-record normalized SDF (no molblock rewrite).
+
+    Returns (docs, skipped) where *skipped* is a list of
+    ``{"index": int, "symbol": str, "reason": str}`` for records RDKit could not parse.
+    When *skip_invalid* is False (default), a mismatch raises ValueError instead.
     """
     if not sdf_content or not sdf_content.strip():
         raise ValueError("SDF payload is empty")
 
     normalized = _normalize_sdf_text(sdf=sdf_content)
 
-    # Parse with RDKit from the SAME normalized string
-    df = load_sdf_data(from_file=BytesIO(normalized.encode("utf-8")))
-
-    # Split per-molecule records from the SAME normalized string
+    # Split per-molecule records from the normalized string
     records = split_sdf_records(normalized)
-    if len(df) != len(records):
+
+    # Iterate with ForwardSDMolSupplier to detect which records RDKit rejects.
+    from rdkit import Chem
+
+    valid_indices: list[int] = []
+    skipped: list[dict[str, Any]] = []
+    supplier = Chem.ForwardSDMolSupplier(
+        BytesIO(normalized.encode("utf-8")),
+        sanitize=False,
+        removeHs=False,
+        strictParsing=True,
+    )
+    for idx, mol in enumerate(supplier):
+        if mol is None:
+            symbol = _extract_record_symbol(records[idx], idx) if idx < len(records) else f"<record#{idx}>"
+            skipped.append({"index": idx, "symbol": symbol, "reason": "RDKit failed to parse molblock"})
+            continue
+        # Try sanitization to catch valence / chemistry errors
+        try:
+            Chem.SanitizeMol(mol)
+        except Exception as e:
+            symbol = _extract_record_symbol(records[idx], idx) if idx < len(records) else f"<record#{idx}>"
+            skipped.append({"index": idx, "symbol": symbol, "reason": str(e)})
+            continue
+        valid_indices.append(idx)
+
+    if skipped and not skip_invalid:
         raise ValueError(
-            f"Mismatch: RDKit parsed {len(df)} molecules but SDF contains {len(records)} records."
+            f"RDKit failed to parse {len(skipped)} of {len(records)} records. "
+            f"Failed records: {skipped}"
         )
 
-    df["sdf"] = records
+    if not valid_indices:
+        raise ValueError("No valid molecules found in SDF payload")
+
+    # Rebuild a clean SDF from only the valid records and re-parse via load_sdf_data
+    valid_sdf = "".join(records[i] for i in valid_indices)
+    df = load_sdf_data(from_file=BytesIO(valid_sdf.encode("utf-8")))
+    valid_records = [records[i] for i in valid_indices]
+    df["sdf"] = valid_records
 
     # Enrich (smiles, image_binary, etc.)
     df_enriched = clean_dataframe(df)
 
-    return df_enriched.to_dict(orient="records")
+    return df_enriched.to_dict(orient="records"), skipped
 
 
 def add_monomers_from_sdf(
@@ -1122,23 +1170,30 @@ def add_monomers_from_sdf(
     collections: MonomerCollections = MonomerCollections(),
     write_mode: str = "upsert",  # "upsert" or "replace"
     backfill_canonic: bool = True,
-) -> int:
+    skip_invalid: bool = False,
+) -> dict[str, Any]:
     """
-    Adds 1..N monomers from SDF. Returns affected count from add_monomers().
+    Adds 1..N monomers from SDF.
+
+    Returns ``{"added": int, "skipped": list}`` where *skipped* contains
+    details of records RDKit could not parse (empty when all records are valid).
     """
     db = get_db(name=db_name)
-    docs = _sdf_payload_to_enriched_docs(sdf_content)
+    docs, skipped = _sdf_payload_to_enriched_docs(sdf_content, skip_invalid=skip_invalid)
+
+    def _result(added: int) -> dict[str, Any]:
+        return {"added": added, "skipped": skipped}
 
     if scope == "public":
         # Expect symbol-based identity
-        return add_monomers(
+        return _result(add_monomers(
             db,
             docs,
             collection=collections.public,
             id_field="symbol",
             mode=write_mode,  # "upsert" is generally safer for API usage
             backfill_canonic=backfill_canonic,
-        )
+        ))
 
     if scope == "user":
         if not owner_id:
@@ -1197,7 +1252,7 @@ def add_monomers_from_sdf(
         if legacy_shared_user_collection:
             # IMPORTANT: scope_filter prevents mode="replace" from wiping all users,
             # and also scopes canonical SMILES backfill to that user.
-            return add_monomers(
+            return _result(add_monomers(
                 db,
                 docs,
                 collection=user_collection,
@@ -1205,16 +1260,16 @@ def add_monomers_from_sdf(
                 mode=write_mode,
                 backfill_canonic=backfill_canonic,
                 scope_filter={"owner_id": owner_id},
-            )
+            ))
 
-        return add_monomers(
+        return _result(add_monomers(
             db,
             docs,
             collection=user_collection,
             id_field="symbol",
             mode=write_mode,
             backfill_canonic=backfill_canonic,
-        )
+        ))
 
     raise ValueError("scope must be 'public' or 'user'")
 
@@ -1277,3 +1332,278 @@ if __name__ == "__main__":
 
     result = db[MONOMERS_COLLECTION_NAME].aggregate(pipeline).next()
     existing_fields = set(result["allFields"])
+
+
+    sdf_content_valid = """
+
+     RDKit          2D
+
+  7  6  0  0  0  0  0  0  0  0999 V2000
+    2.0625    0.7145    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    1.2375    0.7145    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    0.8250    1.4289    0.0000 N   0  0  0  0  0  0  0  0  0  0  0  0
+    0.8250    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    0.0000    0.0000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
+    1.2375    2.1434    0.0000 R#  0  0  0  0  0  0  0  0  0  0  0  0
+    1.2375   -0.7145    0.0000 R#  0  0  0  0  0  0  0  0  0  0  0  0
+  2  1  1  1
+  2  3  1  0
+  3  6  1  0
+  2  4  1  0
+  4  7  1  0
+  4  5  2  0
+M  RGP  2   6   1   7   2
+V    6 *
+V    7 *
+M  END
+
+>  <m_name>  (1) 
+Alanine
+
+>  <symbol>  (1) 
+A
+
+>  <m_abbr>  (1) 
+A
+
+>  <m_type>  (1) 
+aa
+
+>  <m_subtype>  (1) 
+natural
+
+>  <m_Rgroups>  (1) 
+H,OH,None,None
+
+>  <m_RgroupIdx>  (1) 
+5,6,None,None
+
+>  <m_attachmentPointIdx>  (1) 
+2,3,None,None
+
+>  <natAnalog>  (1) 
+A
+
+>  <pdbName>  (1) 
+ALA
+
+$$$$
+"""
+
+    sdf_content_valid_2 = """
+
+     RDKit          2D
+
+ 12 12  0  0  0  0  0  0  0  0999 V2000
+   -1.8157    0.9682    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -1.6493   -1.6245    0.0000 N   0  0  0  0  0  0  0  0  0  0  0  0
+   -1.1505    2.3126    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
+   -0.9841   -0.2801    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    0.5128   -0.1840    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    3.5067    0.0081    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    2.6750    1.2564    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    2.8414   -1.3363    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    1.1781    1.1604    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    1.3445   -1.4324    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -3.1463   -1.7206    0.0000 R#  0  0  0  0  0  0  0  0  0  0  0  0
+   -3.3127    0.8721    0.0000 R#  0  0  0  0  0  0  0  0  0  0  0  0
+  1  3  2  0
+  4  1  1  0
+  4  2  1  6
+  4  5  1  0
+  5  9  2  0
+  6  7  2  0
+  8  6  1  0
+  9  7  1  0
+ 10  5  1  0
+ 10  8  2  0
+  2 11  1  0
+  1 12  1  0
+M  RGP  2  11   1  12   2
+V   11 *
+V   12 *
+M  END
+
+>  <m_name>
+(2S)-Amino(Phenyl)Ethanoic Acid
+
+>  <symbol>
+004
+
+>  <m_abbr>
+004
+
+>  <m_type>
+aa
+
+>  <m_subtype>
+natural
+
+>  <m_Rgroups>
+H,OH,None,None
+
+>  <m_RgroupIdx>
+10,11,None,None
+
+>  <m_attachmentPointIdx>
+1,0,None,None
+
+>  <natAnalog>
+004
+
+>  <pdbName>
+004
+
+$$$$
+"""
+
+    sdf_content_invalid = """
+
+     RDKit          2D
+
+ 46 47  0  0  0  0  0  0  0  0999 V2000
+    6.1458   -0.5410    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
+    5.4108    0.7666    0.0000 C   0  0  0  0  0  5  0  0  0  0  0  0
+    5.1674    2.2467    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
+    6.3275    3.1976    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    5.3766    4.3577    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    7.2784    2.0375    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    7.4875    4.1485    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -0.6330   -2.5078    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -0.8765   -1.0276    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
+    0.7705   -3.0370    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    1.9306   -2.0861    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    3.3341   -2.6153    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    3.5776   -4.0954    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
+    4.4942   -1.6644    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    4.2508   -0.1843    0.0000 N   0  0  0  0  0  0  0  0  0  0  0  0
+    5.8978   -2.1936    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    7.0578   -1.2427    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    8.4614   -1.7719    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    6.8144    0.2374    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    9.6215   -0.8210    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    7.9745    1.1883    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    9.3780    0.6591    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -1.7931   -3.4587    0.0000 N   0  0  0  0  0  0  0  0  0  0  0  0
+   -3.1967   -2.9294    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -4.3567   -3.8803    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -5.7603   -3.3511    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -6.0037   -1.8710    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -6.9204   -4.3020    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -7.4073   -1.3418    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -8.3239   -3.7728    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -8.5674   -2.2927    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -3.4401   -1.4493    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -2.2800   -0.4984    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
+   -4.8437   -0.9201    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -5.0871    0.5600    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -3.9270    1.5109    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
+   -6.4907    1.0892    0.0000 N   0  0  0  0  0  0  0  0  0  0  0  0
+   -6.7341    2.5693    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -8.1377    3.0985    0.0000 C   0  0  0  0  0  3  0  0  0  0  0  0
+   -8.3811    4.5786    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
+   -5.5740    3.5202    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -5.8175    5.0003    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -4.6574    5.9512    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   -7.2210    5.5295    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    2.8472    0.3449    0.0000 R#  0  0  0  0  0  0  0  0  0  0  0  0
+    6.8262    1.2634    0.0000 R#  0  0  0  0  0  0  0  0  0  0  0  0
+  1  2  2  0
+  2  3  1  0
+  3  4  1  0
+  4  5  1  0
+  4  6  1  0
+  4  7  1  0
+  8  9  2  0
+  8 10  1  0
+ 10 11  1  0
+ 11 12  1  0
+ 12 13  1  1
+ 12 14  1  0
+ 14 15  1  0
+ 14 16  1  1
+ 16 17  1  0
+ 17 18  2  0
+ 17 19  1  0
+ 18 20  1  0
+ 19 21  2  0
+ 20 22  2  0
+ 21 22  1  0
+ 23 24  1  0
+ 24 25  1  1
+ 24 32  1  0
+ 25 26  1  0
+ 26 27  1  0
+ 26 28  1  0
+ 27 29  1  0
+ 28 30  1  0
+ 29 31  1  0
+ 30 31  1  0
+ 32 33  1  6
+ 32 34  1  0
+ 34 35  1  0
+ 35 36  2  0
+ 37 38  1  0
+ 38 39  1  0
+ 38 41  1  6
+ 39 40  2  0
+ 41 42  1  0
+ 42 43  1  0
+ 42 44  1  0
+  2 15  1  0
+  8 23  1  0
+ 35 37  1  0
+ 15 45  1  0
+  2 46  1  0
+M  RAD  1  39   2
+M  RGP  2  45   1  46   2
+V   45 *
+V   46 *
+M  END
+
+>  <m_name>
+5-Cyclohexyl-4Pentanoylamino-2,3-Dihydroxybenzoic Acid
+
+>  <symbol>
+0EO
+
+>  <m_abbr>
+0EO
+
+>  <m_type>
+aa
+
+>  <m_subtype>
+non-natural
+
+>  <m_Rgroups>
+H,OH,None,None
+
+>  <m_RgroupIdx>
+44,45,None,None
+
+>  <m_attachmentPointIdx>
+14,1,None,None
+
+>  <natAnalog>
+0EO
+
+>  <pdbName>
+0EO
+
+$$$$
+"""
+# removed ';'
+
+# from pypeptdb.utils.data_pypept import get_monomers_df
+
+    sdf_content = sdf_content_invalid
+
+    normalized = _normalize_sdf_text(sdf=sdf_content)
+
+
+    source = BytesIO(normalized.encode("utf-8"))
+    df = get_monomers_df(source)
+
+
+    df = load_sdf_data(sdf_content=normalized)
