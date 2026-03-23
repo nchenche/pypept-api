@@ -23,6 +23,7 @@ POST /api/db/monomers/add
 | `owner_id`         | query / body / form  | —          | If set, forces `scope=user` (except `rpbs_staff` → `public`)      |
 | `write_mode`       | query / body / form  | `upsert`   | `"upsert"` (insert/update) or `"replace"` (drop collection first) |
 | `backfill_canonic` | query / body / form  | `true`     | Compute canonical SMILES on ingestion                              |
+| `skip_invalid`     | query / body / form  | `false`    | When `true`, skip records that RDKit cannot parse instead of failing |
 | `sdf_content`      | file upload / body   | —          | The SDF data                                                       |
 
 > **Note:** `db_name` defaults to `test_db`, **not** `pepedit`. Always specify it explicitly.
@@ -49,6 +50,13 @@ http --form POST :5000/api/db/monomers/add \
   db_name==my_new_db \
   owner_id==user_123 \
   sdf_content@./monomers.sdf
+
+# Skip invalid records (e.g. valence errors) and ingest the rest
+http --form POST :5000/api/db/monomers/add \
+  db_name==my_new_db \
+  scope==public \
+  skip_invalid==true \
+  sdf_content@./monomers.sdf
 ```
 
 ### cURL
@@ -63,6 +71,32 @@ curl -X POST "http://localhost:5000/api/db/monomers/add?db_name=my_new_db&scope=
   -H "Content-Type: text/plain" \
   --data-binary @./monomers.sdf
 ```
+
+### Response
+
+The response includes the number of successfully added monomers and any skipped records:
+
+```json
+{
+  "status": "success",
+  "message": "Monomer(s) successfully added to the database.",
+  "data": {
+    "affected": 42,
+    "skipped": [
+      {
+        "index": 5,
+        "symbol": "0EO",
+        "reason": "Explicit valence for atom # 1 C, 5, is greater than permitted"
+      }
+    ]
+  }
+}
+```
+
+- `affected` — number of monomers successfully ingested.
+- `skipped` — list of records RDKit could not parse (empty when all records are valid). Each entry has `index` (0-based position in the SDF), `symbol`, and `reason`.
+
+When `skip_invalid` is `false` (default) and any record fails to parse, the entire request returns a `400` error with details about the failed records.
 
 ---
 
