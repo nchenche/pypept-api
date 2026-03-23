@@ -1593,9 +1593,9 @@ H,OH,None,None
 
 $$$$
 """
-# removed ';'
 
-# from pypeptdb.utils.data_pypept import get_monomers_df
+
+    from pypeptdb.utils.data_pypept import get_monomers_df
 
     sdf_content = sdf_content_invalid
 
