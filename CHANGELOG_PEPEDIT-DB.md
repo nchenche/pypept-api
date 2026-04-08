@@ -1,5 +1,10 @@
 # PEP-EDIT DB MONOMERS CHANGELOG
 
+### public_monomers_2026-04-08_v1.sdf
+#### Fix
+- Lysine: fix stereochemistry from D- to L-
+- D-Lysine: fix stereochemistry from L- to D-
+
 ### public_monomers_2026-02-19_v1
 
 #### Addition
