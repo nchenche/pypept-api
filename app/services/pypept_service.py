@@ -140,25 +140,35 @@ def _expose_attachment_hydrogens(
     attachment_idx: dict,
     residue_from_atom: dict,
 ) -> tuple[Mol, dict, dict]:
-    """Make exactly the leaving-group H atoms explicit for SVG rendering.
+    """Make exactly the leaving-group H atoms visible for SVG rendering.
 
     When an attachment point sits on a hydrogen that is implicit (not drawn),
-    this adds **only** as many explicit H nodes as there are R-group labels on
-    that parent heavy atom – not all implicit H.  For example, if a -CH2- has
-    two implicit H but only one is a leaving group, only one H is promoted to
-    an explicit graph node.
+    this adds **only** as many visible nodes as there are R-group labels on
+    that parent heavy atom – not all implicit H.
 
-    The returned ``attachment_idx`` maps the **new H atom indices** (instead of
-    the parent heavy atom) so the client can target the H directly.
+    **Carbon parents are skipped**: because ``explicitMethyl`` is enabled on
+    the drawer, carbons with implicit H (e.g. CH3, CH2) are already rendered
+    as visible text labels.  The parent carbon itself stays in
+    ``attachment_idx`` and receives the ``r-group`` SVG class so the entire
+    CHn group is highlighted and interactive.
+
+    For non-carbon heteroatoms (e.g. S in H2S, N, O, …) dummy atoms
+    (atomicNum 0) labelled ``"H"`` are inserted instead of real hydrogen so
+    that RDKit's drawer renders each one as a distinct SVG node rather than
+    folding it into the parent's text label.
 
     Only acts when the attachment heavy atom has implicit H; all other
     attachment entries are left untouched.
     """
-    # Collect parents that have implicit H together with their R-group labels
+    # Collect non-carbon parents that have implicit H together with their R-group labels
     parents_to_expose: list[tuple[int, list]] = []
     for atom_idx, rgroup in attachment_idx.items():
         atom = mol.GetAtomWithIdx(atom_idx)
         if atom.GetNumImplicitHs() == 0:
+            continue
+        # Carbon parents: keep them as-is in attachment_idx; the drawer's
+        # explicitMethyl option already makes CHn groups visible and interactive.
+        if atom.GetAtomicNum() == 6:
             continue
         labels = list(rgroup) if isinstance(rgroup, (list, tuple)) else [rgroup]
         parents_to_expose.append((atom_idx, labels))
@@ -166,10 +176,11 @@ def _expose_attachment_hydrogens(
     if not parents_to_expose:
         return mol, attachment_idx, residue_from_atom
 
-    # Use RWMol to add exactly N hydrogen atoms per parent (N = len(labels))
+    # Use RWMol to add exactly N dummy-"H" atoms per parent (N = len(labels))
     rwmol = RWMol(mol)
     new_attachment_idx = dict(attachment_idx)
     new_residue_map = dict(residue_from_atom)
+    all_added_indices: list[int] = []
 
     for parent_idx, rgroup_labels in parents_to_expose:
         n_to_add = len(rgroup_labels)
@@ -179,33 +190,44 @@ def _expose_attachment_hydrogens(
         if n_implicit == 0:
             continue
 
-        # Clamp: never add more H than available implicit slots
+        # Clamp: never add more nodes than available implicit H slots
         n_to_add = min(n_to_add, n_implicit)
 
-        # Remove the parent from attachment_idx; it will be replaced by H indices
+        # Remove the parent from attachment_idx; it will be replaced by dummy indices
         del new_attachment_idx[parent_idx]
 
-        added_h_indices: list[int] = []
+        added_indices: list[int] = []
         for _ in range(n_to_add):
-            h_idx = rwmol.AddAtom(Chem.Atom(1))  # hydrogen
-            rwmol.AddBond(parent_idx, h_idx, Chem.BondType.SINGLE)
-            added_h_indices.append(h_idx)
+            # Dummy atom (atomicNum 0) – the drawer always renders these as
+            # distinct nodes instead of folding them into the parent label.
+            dummy = Chem.Atom(0)
+            dummy.SetNoImplicit(True)
+            dummy.SetNumExplicitHs(0)
+            d_idx = rwmol.AddAtom(dummy)
+            rwmol.AddBond(parent_idx, d_idx, Chem.BondType.SINGLE)
+            added_indices.append(d_idx)
+
+        all_added_indices.extend(added_indices)
 
         # Reduce the implicit-H count so the total valence stays correct
         n_remaining_implicit = n_implicit - n_to_add
         parent_atom.SetNoImplicit(True)
         parent_atom.SetNumExplicitHs(n_remaining_implicit)
 
-        # Assign R-group labels and residue names to the new H atoms
-        for i, h_idx in enumerate(added_h_indices):
+        # Assign R-group labels and residue names to the new nodes
+        for i, d_idx in enumerate(added_indices):
             label = rgroup_labels[i] if i < len(rgroup_labels) else rgroup_labels[-1]
-            new_attachment_idx[h_idx] = label
+            new_attachment_idx[d_idx] = label
             if parent_idx in residue_from_atom:
-                new_residue_map[h_idx] = residue_from_atom[parent_idx]
+                new_residue_map[d_idx] = residue_from_atom[parent_idx]
 
     mol_h = rwmol.GetMol()
 
-    # Recompute 2D layout to position the new H atoms
+    # Label dummy atoms as "H" for display (must be done after GetMol)
+    for d_idx in all_added_indices:
+        mol_h.GetAtomWithIdx(d_idx).SetProp("atomLabel", "H")
+
+    # Recompute 2D layout to position the new nodes
     try:
         rdDepictor.SetPreferCoordGen(True)
     except Exception:
