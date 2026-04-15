@@ -135,6 +135,90 @@ def condense_sidechains(romol: Mol, max_coverage: float = 0.4) -> Mol:
     return final_mol
 
 
+def _expose_attachment_hydrogens(
+    mol: Mol,
+    attachment_idx: dict,
+    residue_from_atom: dict,
+) -> tuple[Mol, dict, dict]:
+    """Make exactly the leaving-group H atoms explicit for SVG rendering.
+
+    When an attachment point sits on a hydrogen that is implicit (not drawn),
+    this adds **only** as many explicit H nodes as there are R-group labels on
+    that parent heavy atom – not all implicit H.  For example, if a -CH2- has
+    two implicit H but only one is a leaving group, only one H is promoted to
+    an explicit graph node.
+
+    The returned ``attachment_idx`` maps the **new H atom indices** (instead of
+    the parent heavy atom) so the client can target the H directly.
+
+    Only acts when the attachment heavy atom has implicit H; all other
+    attachment entries are left untouched.
+    """
+    # Collect parents that have implicit H together with their R-group labels
+    parents_to_expose: list[tuple[int, list]] = []
+    for atom_idx, rgroup in attachment_idx.items():
+        atom = mol.GetAtomWithIdx(atom_idx)
+        if atom.GetNumImplicitHs() == 0:
+            continue
+        labels = list(rgroup) if isinstance(rgroup, (list, tuple)) else [rgroup]
+        parents_to_expose.append((atom_idx, labels))
+
+    if not parents_to_expose:
+        return mol, attachment_idx, residue_from_atom
+
+    # Use RWMol to add exactly N hydrogen atoms per parent (N = len(labels))
+    rwmol = RWMol(mol)
+    new_attachment_idx = dict(attachment_idx)
+    new_residue_map = dict(residue_from_atom)
+
+    for parent_idx, rgroup_labels in parents_to_expose:
+        n_to_add = len(rgroup_labels)
+        parent_atom = rwmol.GetAtomWithIdx(parent_idx)
+        n_implicit = parent_atom.GetNumImplicitHs()
+
+        if n_implicit == 0:
+            continue
+
+        # Clamp: never add more H than available implicit slots
+        n_to_add = min(n_to_add, n_implicit)
+
+        # Remove the parent from attachment_idx; it will be replaced by H indices
+        del new_attachment_idx[parent_idx]
+
+        added_h_indices: list[int] = []
+        for _ in range(n_to_add):
+            h_idx = rwmol.AddAtom(Chem.Atom(1))  # hydrogen
+            rwmol.AddBond(parent_idx, h_idx, Chem.BondType.SINGLE)
+            added_h_indices.append(h_idx)
+
+        # Reduce the implicit-H count so the total valence stays correct
+        n_remaining_implicit = n_implicit - n_to_add
+        parent_atom.SetNoImplicit(True)
+        parent_atom.SetNumExplicitHs(n_remaining_implicit)
+
+        # Assign R-group labels and residue names to the new H atoms
+        for i, h_idx in enumerate(added_h_indices):
+            label = rgroup_labels[i] if i < len(rgroup_labels) else rgroup_labels[-1]
+            new_attachment_idx[h_idx] = label
+            if parent_idx in residue_from_atom:
+                new_residue_map[h_idx] = residue_from_atom[parent_idx]
+
+    mol_h = rwmol.GetMol()
+
+    # Recompute 2D layout to position the new H atoms
+    try:
+        rdDepictor.SetPreferCoordGen(True)
+    except Exception:
+        pass
+    rdDepictor.Compute2DCoords(mol_h)
+    try:
+        rdDepictor.NormalizeDepiction(mol_h)
+    except Exception:
+        pass
+
+    return mol_h, new_attachment_idx, new_residue_map
+
+
 def _make_sequence(
     biln_sequence: str,
     *,
@@ -506,6 +590,12 @@ def generate_2d_depiction(
 
         # Optionally condense amino-acid sidechains into labelled superatoms
         _draw_mol = protonated_romol if is_protonated else romol
+
+        # Expose implicit H that are attachment points so they render in SVG
+        _draw_mol, attachment_idx, residue_from_atom = _expose_attachment_hydrogens(
+            _draw_mol, attachment_idx, residue_from_atom,
+        )
+
         if condensed:
             _draw_mol = condense_sidechains(_draw_mol)
 
@@ -515,7 +605,7 @@ def generate_2d_depiction(
         drawer_options.addAtomIndices = is_atom_indices
         drawer_options.addBondIndices = False
         drawer_options.comicMode = False
-        # drawer_options.explicitMethyl = True
+        drawer_options.explicitMethyl = True
         drawer_options.scaleBondWidth = True
         # drawer_options.useMolBlockWedging = True
         drawer_options.bondLineWidth = 3.0
