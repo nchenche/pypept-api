@@ -146,34 +146,47 @@ def _expose_attachment_hydrogens(
     this adds **only** as many visible nodes as there are R-group labels on
     that parent heavy atom – not all implicit H.
 
-    **Carbon parents are skipped**: because ``explicitMethyl`` is enabled on
-    the drawer, carbons with implicit H (e.g. CH3, CH2) are already rendered
-    as visible text labels.  The parent carbon itself stays in
-    ``attachment_idx`` and receives the ``r-group`` SVG class so the entire
-    CHn group is highlighted and interactive.
+    **Carbon parents** are kept as the interactive target (the parent C
+    itself stays in ``attachment_idx``):
 
-    For non-carbon heteroatoms (e.g. S in H2S, N, O, …) dummy atoms
-    (atomicNum 0) labelled ``"H"`` are inserted instead of real hydrogen so
-    that RDKit's drawer renders each one as a distinct SVG node rather than
-    folding it into the parent's text label.
+    - *Terminal* carbons (degree 1, e.g. CH3): already visible via the
+      drawer's ``explicitMethyl`` option — nothing to do.
+    - *Non-terminal* carbons (degree ≥ 2, e.g. -CH2-): invisible skeletal
+      vertices by default.  An explicit ``atomLabel`` (e.g. "CH2") is set
+      so the carbon renders as visible text and can be highlighted.
+
+    **Non-carbon heteroatoms** (S in H2S, N, O, …): dummy atoms
+    (atomicNum 0) labelled ``"H"`` are inserted so RDKit's drawer renders
+    each one as a distinct SVG node rather than folding it into the
+    parent's text label.
 
     Only acts when the attachment heavy atom has implicit H; all other
     attachment entries are left untouched.
     """
-    # Collect non-carbon parents that have implicit H together with their R-group labels
+    # Collect non-carbon parents that have implicit H together with their R-group labels.
+    # Also collect non-terminal carbons that need an explicit label.
     parents_to_expose: list[tuple[int, list]] = []
+    carbons_to_label: list[int] = []
     for atom_idx, rgroup in attachment_idx.items():
         atom = mol.GetAtomWithIdx(atom_idx)
         if atom.GetNumImplicitHs() == 0:
             continue
-        # Carbon parents: keep them as-is in attachment_idx; the drawer's
-        # explicitMethyl option already makes CHn groups visible and interactive.
         if atom.GetAtomicNum() == 6:
+            # Terminal carbons (degree 1, e.g. CH3) are already visible via
+            # the drawer's explicitMethyl option → skip.
+            # Non-terminal carbons (degree ≥ 2, e.g. -CH2-) are invisible
+            # skeletal vertices → force an explicit label so the parent C
+            # becomes visible and stays as the interactive attachment target.
+            heavy_degree = sum(
+                1 for nbr in atom.GetNeighbors() if nbr.GetAtomicNum() != 1
+            )
+            if heavy_degree >= 2:
+                carbons_to_label.append(atom_idx)
             continue
         labels = list(rgroup) if isinstance(rgroup, (list, tuple)) else [rgroup]
         parents_to_expose.append((atom_idx, labels))
 
-    if not parents_to_expose:
+    if not parents_to_expose and not carbons_to_label:
         return mol, attachment_idx, residue_from_atom
 
     # Use RWMol to add exactly N dummy-"H" atoms per parent (N = len(labels))
@@ -221,11 +234,22 @@ def _expose_attachment_hydrogens(
             if parent_idx in residue_from_atom:
                 new_residue_map[d_idx] = residue_from_atom[parent_idx]
 
-    mol_h = rwmol.GetMol()
+    mol_h = rwmol.GetMol() if all_added_indices else mol
 
     # Label dummy atoms as "H" for display (must be done after GetMol)
     for d_idx in all_added_indices:
         mol_h.GetAtomWithIdx(d_idx).SetProp("atomLabel", "H")
+
+    # Force non-terminal carbon parents to be visible by setting an explicit
+    # label (e.g. "CH2", "CH", "C") so they are not hidden as skeletal vertices.
+    for c_idx in carbons_to_label:
+        c_atom = mol_h.GetAtomWithIdx(c_idx)
+        n_h = c_atom.GetTotalNumHs()
+        suffix = f"H{n_h}" if n_h > 1 else ("H" if n_h == 1 else "")
+        c_atom.SetProp("atomLabel", f"C{suffix}")
+
+    if not all_added_indices and not carbons_to_label:
+        return mol, attachment_idx, residue_from_atom
 
     # Recompute 2D layout to position the new nodes
     try:
