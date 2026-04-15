@@ -515,7 +515,7 @@ def generate_2d_depiction(
         drawer_options.addAtomIndices = is_atom_indices
         drawer_options.addBondIndices = False
         drawer_options.comicMode = False
-        # drawer_options.explicitMethyl = True
+        drawer_options.explicitMethyl = True
         drawer_options.scaleBondWidth = True
         # drawer_options.useMolBlockWedging = True
         drawer_options.bondLineWidth = 3.0
