@@ -194,6 +194,7 @@ def _expose_attachment_hydrogens(
     new_attachment_idx = dict(attachment_idx)
     new_residue_map = dict(residue_from_atom)
     all_added_indices: list[int] = []
+    _heteroatom_parents_to_label: list[tuple[int, str, int]] = []  # (idx, symbol, remaining_h)
 
     for parent_idx, rgroup_labels in parents_to_expose:
         n_to_add = len(rgroup_labels)
@@ -227,6 +228,12 @@ def _expose_attachment_hydrogens(
         parent_atom.SetNoImplicit(True)
         parent_atom.SetNumExplicitHs(n_remaining_implicit)
 
+        # Record this parent for explicit labeling after GetMol() to prevent
+        # the drawer from folding remaining H into the parent's text label.
+        _heteroatom_parents_to_label.append(
+            (parent_idx, parent_atom.GetSymbol(), n_remaining_implicit)
+        )
+
         # Assign R-group labels and residue names to the new nodes
         for i, d_idx in enumerate(added_indices):
             label = rgroup_labels[i] if i < len(rgroup_labels) else rgroup_labels[-1]
@@ -234,9 +241,20 @@ def _expose_attachment_hydrogens(
             if parent_idx in residue_from_atom:
                 new_residue_map[d_idx] = residue_from_atom[parent_idx]
 
-    mol_h = rwmol.GetMol() if all_added_indices else mol
+    # Build the final Mol without default sanitization (which would
+    # recompute implicit H and undo our explicit-H adjustments).
+    if all_added_indices:
+        mol_h = Chem.Mol(rwmol)  # copy – no sanitization
+        # Re-enforce NoImplicit on heteroatom parents so the drawer does not
+        # fold any H back into the parent's text label.
+        for p_idx, symbol, n_remaining_h in _heteroatom_parents_to_label:
+            atom = mol_h.GetAtomWithIdx(p_idx)
+            atom.SetNoImplicit(True)
+            atom.SetNumExplicitHs(n_remaining_h)
+    else:
+        mol_h = mol
 
-    # Label dummy atoms as "H" for display (must be done after GetMol)
+    # Label dummy atoms as "H" for display
     for d_idx in all_added_indices:
         mol_h.GetAtomWithIdx(d_idx).SetProp("atomLabel", "H")
 
@@ -666,6 +684,23 @@ def generate_2d_depiction(
         )
 
         if svg_structure == "modified":
+            # Reclassify bonds that pypeptdb labelled as "peptide" but that
+            # are not true amide (N–C=O) peptide bonds.  This happens for
+            # non-standard monomers (e.g. H2S bridged via S–S) where the
+            # library defaults to "peptide" for the first inter-residue bond.
+            for bond in molecule.bonds:
+                if bond["bound_type"] != "peptide":
+                    continue
+                atom_indices = bond.get("atoms", [])
+                if len(atom_indices) != 2:
+                    continue
+                a1 = romol.GetAtomWithIdx(atom_indices[0])
+                a2 = romol.GetAtomWithIdx(atom_indices[1])
+                atomic_nums = {a1.GetAtomicNum(), a2.GetAtomicNum()}
+                # A real peptide bond is N(7)–C(6); anything else is "other".
+                if atomic_nums != {6, 7}:
+                    bond["bound_type"] = "other"
+
             svg = modify_svg(
                 svg_content=svg,
                 residue_from_atom=residue_from_atom,
