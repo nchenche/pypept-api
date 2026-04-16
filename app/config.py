@@ -114,18 +114,18 @@ class Config:
     CELERY_TASK_EAGER_PROPAGATES = _get_env_bool("CELERY_TASK_EAGER_PROPAGATES", False)
 
     # Mongo job retention (days) for conformer job documents.
-    CONFORMER_JOBS_TTL_DAYS = int(os.getenv("CONFORMER_JOBS_TTL_DAYS", "7"))
+    CONFORMER_JOBS_TTL_DAYS = int(os.getenv("CONFORMER_JOBS_TTL_DAYS", "30"))
 
     # Scaffold template retention (days). Should be >= CONFORMER_JOBS_TTL_DAYS
     # so templates remain available for job restoration.
-    SCAFFOLD_TEMPLATES_TTL_DAYS = int(os.getenv("SCAFFOLD_TEMPLATES_TTL_DAYS", "7"))
+    SCAFFOLD_TEMPLATES_TTL_DAYS = int(os.getenv("SCAFFOLD_TEMPLATES_TTL_DAYS", "30"))
 
     # Grace period (days) after user-initiated template deletion.
     # Templates are soft-deleted and remain recoverable during this period.
-    SCAFFOLD_DELETED_GRACE_DAYS = int(os.getenv("SCAFFOLD_DELETED_GRACE_DAYS", "7"))
+    SCAFFOLD_DELETED_GRACE_DAYS = int(os.getenv("SCAFFOLD_DELETED_GRACE_DAYS", "30"))
 
     # Session (owner_id) retention (days). Extended on each "touch".
-    SESSION_TTL_DAYS = int(os.getenv("SESSION_TTL_DAYS", "15"))
+    SESSION_TTL_DAYS = int(os.getenv("SESSION_TTL_DAYS", "30"))
 
     # --- Analytics ---
     ANALYTICS_TTL_DAYS = int(os.getenv("ANALYTICS_TTL_DAYS", "90"))
