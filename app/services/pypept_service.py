@@ -438,11 +438,11 @@ def setup_molecular_properties(mol: Mol, biln: str) -> Mol:
     Returns:
         Mol: RDKit Mol object with updated properties.
     """
-    mol.SetProp("BILN", biln)
-    mol.SetProp("HELM", format_to(sequence=biln, format_dest="helm")[0])
-    mol.SetProp("SMILES", Chem.MolToSmiles(mol, canonical=True, isomericSmiles=True))
-    mol.SetProp("InChI", Chem.MolToInchi(mol))
-    mol.SetProp("InChIKey", Chem.InchiToInchiKey(mol.GetProp("InChI")))
+    # mol.SetProp("BILN", biln)
+    # mol.SetProp("HELM", format_to(sequence=biln, format_dest="helm")[0])
+    # mol.SetProp("SMILES", Chem.MolToSmiles(mol, canonical=True, isomericSmiles=True))
+    # mol.SetProp("InChI", Chem.MolToInchi(mol))
+    # mol.SetProp("InChIKey", Chem.InchiToInchiKey(mol.GetProp("InChI")))
 
     # Create a file-like buffer
     sio = StringIO()
@@ -454,7 +454,7 @@ def setup_molecular_properties(mol: Mol, biln: str) -> Mol:
 
     mol.SetProp("PDB", Chem.MolToPDBBlock(mol))
     mol.SetProp("XYZ", Chem.MolToXYZBlock(mol))
-    mol.SetProp("SDF", sdf_content)
+    # mol.SetProp("SDF", sdf_content)
     mol.SetProp("SDF3D", Chem.MolToMolBlock(mol))
 
     # --- Open Babel exports (best-effort) ---
@@ -515,7 +515,8 @@ def setup_molecular_properties_2d(
     sdf2_content = sio.getvalue()
 
     mol.SetProp("SDF2", sdf2_content)
-    return mol, sdf2_content
+
+    return mol
 
 
 def get_pdb(biln_sequence: str, *, db_name: str = "pepedit", owner_id: str | None = None):
@@ -644,9 +645,9 @@ def generate_2d_depiction(
             logger.info(f"Protonated SMILES: {smiles}")
 
         # Generate a 2D SDF payload (stored on the RDKit mol as "SDF2")
-        _mol_for_sdf2 = protonated_romol if is_protonated else romol
-        _mol_for_sdf2, _sdf2 = setup_molecular_properties_2d(
-            _mol_for_sdf2,
+        mol_with_props = protonated_romol if is_protonated else romol
+        mol_with_props = setup_molecular_properties_2d(
+            mol_with_props,
             biln=biln,
             db_name=db_name,
             owner_id=owner_id,
@@ -734,7 +735,9 @@ def generate_2d_depiction(
                     continue
                 monomer["bond_idx"].append(idx)
 
-        return svg, molecule, smiles, helm, _sdf2
+        # return svg, molecule, smiles, helm, _sdf2, mol_with_props
+        return svg, molecule, mol_with_props
+
     except PyMongoError as ce:
         logger.error(f"ConnectionError: {ce}")
         raise ce
