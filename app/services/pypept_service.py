@@ -135,10 +135,86 @@ def condense_sidechains(romol: Mol, max_coverage: float = 0.4) -> Mol:
     return final_mol
 
 
+def _as_rgroup_labels(rgroup: Any) -> list[Any]:
+    return list(rgroup) if isinstance(rgroup, (list, tuple)) else [rgroup]
+
+
+def _single_or_list(labels: list[Any]) -> Any:
+    return labels[0] if len(labels) == 1 else labels
+
+
+def _clean_sdf_value(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text or text == "None":
+        return None
+    return text
+
+
+def _sdf_list(value: Any) -> list[Any]:
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    if isinstance(value, str):
+        return [item.strip() for item in value.split(",")]
+    return []
+
+
+def _attachment_leaving_groups(
+    molecule: Molecule,
+    attachment_idx: dict,
+    residue_from_atom: dict,
+) -> dict[tuple[int, str], str]:
+    """Resolve final attachment atom/r-group pairs to leaving groups."""
+    monomers = getattr(molecule, "monomers", []) or []
+    monomers_by_residue = {
+        monomer.get("res-idx"): monomer
+        for monomer in monomers
+        if isinstance(monomer, dict) and monomer.get("res-idx") is not None
+    }
+
+    resolved: dict[tuple[int, str], str] = {}
+    for atom_idx, rgroup in attachment_idx.items():
+        residue = residue_from_atom.get(atom_idx)
+        monomer = monomers_by_residue.get(residue)
+        if monomer is None and len(monomers_by_residue) == 1:
+            monomer = next(iter(monomers_by_residue.values()))
+        if monomer is None:
+            continue
+
+        rgroups = _sdf_list(monomer.get("m_Rgroups"))
+        for label in _as_rgroup_labels(rgroup):
+            try:
+                slot = int(label)
+            except (TypeError, ValueError):
+                continue
+            if slot < 0 or slot >= len(rgroups):
+                continue
+            leaving_group = _clean_sdf_value(rgroups[slot])
+            if leaving_group is not None:
+                resolved[(int(atom_idx), str(label))] = leaving_group.upper()
+
+    return resolved
+
+
+def _lookup_leaving_group(
+    leaving_groups: dict[tuple[int, str], str] | None,
+    atom_idx: int,
+    rgroup_label: Any,
+) -> str | None:
+    if not leaving_groups:
+        return None
+    leaving_group = leaving_groups.get((atom_idx, str(rgroup_label)))
+    if leaving_group is None:
+        return None
+    return leaving_group.strip().upper()
+
+
 def _expose_attachment_hydrogens(
     mol: Mol,
     attachment_idx: dict,
     residue_from_atom: dict,
+    leaving_groups: dict[tuple[int, str], str] | None = None,
 ) -> tuple[Mol, dict, dict]:
     """Make exactly the leaving-group H atoms visible for SVG rendering.
 
@@ -155,10 +231,11 @@ def _expose_attachment_hydrogens(
       vertices by default.  An explicit ``atomLabel`` (e.g. "CH2") is set
       so the carbon renders as visible text and can be highlighted.
 
-    **Non-carbon heteroatoms** (S in H2S, N, O, …): dummy atoms
-    (atomicNum 0) labelled ``"H"`` are inserted so RDKit's drawer renders
-    each one as a distinct SVG node rather than folding it into the
-    parent's text label.
+    **Non-carbon heteroatoms** (S in H2S, N, O, ...): true ``H`` leaving
+    groups are inserted as dummy atoms labelled ``"H"`` so RDKit's drawer
+    renders each one as a distinct SVG node. ``OH`` leaving groups stay on
+    the parent oxygen atom, which is labelled ``"OH"`` and remains the
+    interactive attachment target.
 
     Only acts when the attachment heavy atom has implicit H; all other
     attachment entries are left untouched.
@@ -166,6 +243,8 @@ def _expose_attachment_hydrogens(
     # Collect non-carbon parents that have implicit H together with their R-group labels.
     # Also collect non-terminal carbons that need an explicit label.
     parents_to_expose: list[tuple[int, list]] = []
+    parent_labels_to_keep: dict[int, list] = {}
+    heteroatom_labels_to_set: dict[int, str] = {}
     carbons_to_label: list[int] = []
     for atom_idx, rgroup in attachment_idx.items():
         atom = mol.GetAtomWithIdx(atom_idx)
@@ -183,10 +262,22 @@ def _expose_attachment_hydrogens(
             if heavy_degree >= 2:
                 carbons_to_label.append(atom_idx)
             continue
-        labels = list(rgroup) if isinstance(rgroup, (list, tuple)) else [rgroup]
-        parents_to_expose.append((atom_idx, labels))
+        labels = _as_rgroup_labels(rgroup)
+        labels_to_expose = []
+        labels_to_keep = []
+        for label in labels:
+            leaving_group = _lookup_leaving_group(leaving_groups, atom_idx, label)
+            if leaving_group == "OH":
+                labels_to_keep.append(label)
+                heteroatom_labels_to_set[atom_idx] = "OH"
+            else:
+                labels_to_expose.append(label)
+        if labels_to_expose:
+            parents_to_expose.append((atom_idx, labels_to_expose))
+        if labels_to_keep:
+            parent_labels_to_keep[atom_idx] = labels_to_keep
 
-    if not parents_to_expose and not carbons_to_label:
+    if not parents_to_expose and not carbons_to_label and not heteroatom_labels_to_set:
         return mol, attachment_idx, residue_from_atom
 
     # Use RWMol to add exactly N dummy-"H" atoms per parent (N = len(labels))
@@ -207,8 +298,13 @@ def _expose_attachment_hydrogens(
         # Clamp: never add more nodes than available implicit H slots
         n_to_add = min(n_to_add, n_implicit)
 
-        # Remove the parent from attachment_idx; it will be replaced by dummy indices
-        del new_attachment_idx[parent_idx]
+        # Replace only true H leaving-group labels with dummy indices. Labels
+        # for parent-level groups such as OH remain on the parent atom.
+        kept_labels = parent_labels_to_keep.get(parent_idx, [])
+        if kept_labels:
+            new_attachment_idx[parent_idx] = _single_or_list(kept_labels)
+        else:
+            del new_attachment_idx[parent_idx]
 
         added_indices: list[int] = []
         for _ in range(n_to_add):
@@ -258,6 +354,9 @@ def _expose_attachment_hydrogens(
     for d_idx in all_added_indices:
         mol_h.GetAtomWithIdx(d_idx).SetProp("atomLabel", "H")
 
+    for atom_idx, label in heteroatom_labels_to_set.items():
+        mol_h.GetAtomWithIdx(atom_idx).SetProp("atomLabel", label)
+
     # Force non-terminal carbon parents to be visible by setting an explicit
     # label (e.g. "CH2", "CH", "C") so they are not hidden as skeletal vertices.
     for c_idx in carbons_to_label:
@@ -266,7 +365,7 @@ def _expose_attachment_hydrogens(
         suffix = f"H{n_h}" if n_h > 1 else ("H" if n_h == 1 else "")
         c_atom.SetProp("atomLabel", f"C{suffix}")
 
-    if not all_added_indices and not carbons_to_label:
+    if not all_added_indices and not carbons_to_label and not heteroatom_labels_to_set:
         return mol, attachment_idx, residue_from_atom
 
     # Recompute 2D layout to position the new nodes
@@ -650,6 +749,11 @@ def generate_2d_depiction(
                 residue_from_atom[idx] = res
 
         attachment_idx = molecule.attachment_idx
+        attachment_leaving_groups = _attachment_leaving_groups(
+            molecule,
+            attachment_idx,
+            residue_from_atom,
+        )
 
         if is_protonated:
             protonated_smiles, protonated_romol, residue_from_atom, attachment_idx = (
@@ -711,7 +815,10 @@ def generate_2d_depiction(
 
         # Expose implicit H that are attachment points so they render in SVG
         _draw_mol, attachment_idx, residue_from_atom = _expose_attachment_hydrogens(
-            _draw_mol, attachment_idx, residue_from_atom,
+            _draw_mol,
+            attachment_idx,
+            residue_from_atom,
+            leaving_groups=attachment_leaving_groups,
         )
 
         if condensed:
