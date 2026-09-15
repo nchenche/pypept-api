@@ -1,6 +1,17 @@
 # PEP-EDIT DB MONOMERS CHANGELOG
 
-### public_monomers_2026-04-08_v1.sdf
+### public_monomers_2026-04-08_v2.sdf
+#### Addition
+- AET (2-aminoethenol)
+- Dhb (2,3-didehydrobutyrine)
+- H2H (Hydrosulfuric acid)
+
+#### Changes
+- A (Alanine): add leaving group in -CH3* side chain
+- Abu (2-Aminobutanoic acid): add leaving group in -CH2*-CH3 side chain
+
+
+### public_monomers_2026-04-08_v2.sdf
 #### Fix
 - Lysine: fix stereochemistry from D- to L-
 - D-Lysine: fix stereochemistry from L- to D-

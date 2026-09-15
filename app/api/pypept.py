@@ -18,7 +18,9 @@ from app.tasks.celery_app import celery_app
 
 from app.config import Config
 from app.services import pypept_service, utils, analytics_service
-from app.services.utils import get_session_id_from_request as _get_session_id_from_request
+from app.services.utils import (
+    get_session_id_from_request as _get_session_id_from_request,
+)
 from app.services.utils import get_client_ip
 
 from pypeptdb.log import get_logger
@@ -42,6 +44,7 @@ def _error_response(message, status_code):
         ),
         status_code,
     )
+
 
 @bp.route("/status", methods=["GET"])
 def status():
@@ -78,6 +81,7 @@ def convert_helm_to_biln():
         200,
     )
 
+
 @bp.route("/conversions/biln-to-helm", methods=["POST"])
 def convert_biln_to_helm():
     payload = request.get_json(silent=True) or {}
@@ -96,7 +100,7 @@ def convert_biln_to_helm():
     )
     if error:
         return jsonify({"status": "error", "message": error}), 400
-    
+
     return (
         jsonify(
             {
@@ -107,6 +111,7 @@ def convert_biln_to_helm():
         ),
         200,
     )
+
 
 @bp.route("/conversions/smiles-to-biln", methods=["POST"])
 def convert_biln_to_smiles():
@@ -285,7 +290,7 @@ def generate_peptide_2d_depiction():
             return jsonify({"error": "No sequence provided"}), 400
 
         # Compute 2d depiction
-        svg, molecule, smiles, helm, _sdf2 = pypept_service.generate_2d_depiction(
+        svg, molecule, mol_with_props= pypept_service.generate_2d_depiction(
             sequence=sequence,
             mode=mode,
             svg_structure=svg_structure,
@@ -299,6 +304,14 @@ def generate_peptide_2d_depiction():
             condensed=condensed,
         )
 
+        props = mol_with_props.GetPropsAsDict() if mol_with_props is not None else {}
+        smiles = props.get("SMILES", None)
+        helm = props.get("HELM", None)
+        inchi = props.get("InChI", None)
+        inchikey = props.get("InChIKey", None)
+        sdf_2d = props.get("SDF2", None)
+
+
         # Build response
         response = {
             "status": "success",
@@ -307,7 +320,9 @@ def generate_peptide_2d_depiction():
                 "monomers": molecule.monomers,
                 "smiles": smiles,
                 "helm": helm,
-                "sdf": _sdf2,
+                "sdf": sdf_2d,
+                "inchi": inchi,
+                "inchikey": inchikey,
             },
             "meta": {"timestamp": datetime.now().isoformat() + "Z"},
         }
@@ -355,6 +370,7 @@ def generate_peptide_2d_depiction():
             500,
         )
 
+
 @bp.route("/molecules/generate_3d", methods=["POST"])
 def generate_3d():
     try:
@@ -373,7 +389,6 @@ def generate_3d():
         is_protonated = query_params.get("is_protonated", "false")
         is_protonated = is_protonated.lower() == "true"
         ph_value = float(query_params.get("ph_value", 7.4))
-
 
         if not sequence:
             return _error_response("No sequence provided", 400)
@@ -479,7 +494,9 @@ def generate_conformer():
 
     db_name = payload.get("db_name") or request.args.get("db_name") or "pepedit"
     owner_id = payload.get("owner_id") or request.args.get("owner_id")
-    embed_params = payload.get("embed_params", {"use_random_coords": True, "timeout": 50})
+    embed_params = payload.get(
+        "embed_params", {"use_random_coords": True, "timeout": 50}
+    )
 
     # Session handling: use provided session_id or create a new one
     session_id = _get_session_id_from_request(payload)
@@ -487,15 +504,21 @@ def generate_conformer():
         # Auto-generate a new session for this job
         session_id = owners_service.generate_owner_id()
         try:
-            owners_service.create_owner_id(owner_id=session_id, db_name=db_name, user_id=None)
+            owners_service.create_owner_id(
+                owner_id=session_id, db_name=db_name, user_id=None
+            )
         except Exception:
             # Session creation failed, but continue (job won't be scoped)
-            logger.warning(f"Failed to create session {session_id}, job will be sessionless")
+            logger.warning(
+                f"Failed to create session {session_id}, job will be sessionless"
+            )
             session_id = None
     else:
         # Touch existing session to extend TTL
         try:
-            owners_service.get_owner_id(owner_id=session_id, db_name=db_name, touch=True)
+            owners_service.get_owner_id(
+                owner_id=session_id, db_name=db_name, touch=True
+            )
         except Exception:
             pass
 
@@ -524,9 +547,9 @@ def generate_conformer():
     )
 
     try:
-        ttl_days = int(getattr(Config, "CONFORMER_JOBS_TTL_DAYS", 7))
+        ttl_days = int(getattr(Config, "CONFORMER_JOBS_TTL_DAYS", 30))
     except Exception:
-        ttl_days = 7
+        ttl_days = 30
 
     try:
         # Create a new conformer job entry in the database 'mongoDB'
@@ -544,6 +567,7 @@ def generate_conformer():
 
     try:
         from app.tasks.conformer_tasks import generate_conformer_task
+
         # Enqueue the conformer generation task asynchronously
         async_result = generate_conformer_task.apply_async(
             args=[job_id, task_payload],
@@ -577,7 +601,11 @@ def generate_conformer():
                     "job_id": job_id,
                     "status_url": f"/api/core/molecules/conformer_jobs/{job_id}{session_param}",
                     "cancel_url": f"/api/core/molecules/conformer_jobs/{job_id}/cancel{session_param}",
-                    "session_jobs_url": f"/api/db/sessions/{session_id}/conformer_jobs" if session_id else None,
+                    "session_jobs_url": (
+                        f"/api/db/sessions/{session_id}/conformer_jobs"
+                        if session_id
+                        else None
+                    ),
                 },
                 "meta": {"timestamp": datetime.now().isoformat() + "Z"},
             }
@@ -764,9 +792,7 @@ def delete_conformer_job(job_id: str):
         return _error_response("Job not found", 404)
 
     if result["errors"].get(job_id):
-        return _error_response(
-            f"Failed to delete job: {result['errors'][job_id]}", 500
-        )
+        return _error_response(f"Failed to delete job: {result['errors'][job_id]}", 500)
 
     return (
         jsonify(
@@ -806,7 +832,9 @@ def delete_conformer_jobs_bulk():
 
     # Validate that all entries are strings.
     if not all(isinstance(jid, str) and jid.strip() for jid in job_ids):
-        return _error_response("All entries in 'job_ids' must be non-empty strings", 400)
+        return _error_response(
+            "All entries in 'job_ids' must be non-empty strings", 400
+        )
 
     try:
         result = delete_jobs(
@@ -866,7 +894,9 @@ def update_conformer_job(job_id: str):
     has_name = "name" in payload
     has_description = "description" in payload
     if not has_name and not has_description:
-        return _error_response("No updatable fields provided (expected: 'name' and/or 'description')", 400)
+        return _error_response(
+            "No updatable fields provided (expected: 'name' and/or 'description')", 400
+        )
 
     # Validate types
     name = payload.get("name", ...)
@@ -916,7 +946,9 @@ def generate_conformer_from_template():
         return _error_response("Missing 'template_id'", 400)
 
     scaffold_mappings = payload.get("scaffold_mappings")
-    embed_params = payload.get("embed_params", {"use_random_coords": True, "timeout": 50})
+    embed_params = payload.get(
+        "embed_params", {"use_random_coords": True, "timeout": 50}
+    )
 
     db_name = payload.get("db_name") or request.args.get("db_name") or "pepedit"
     owner_id = payload.get("owner_id") or request.args.get("owner_id")
@@ -926,13 +958,19 @@ def generate_conformer_from_template():
     if not session_id:
         session_id = owners_service.generate_owner_id()
         try:
-            owners_service.create_owner_id(owner_id=session_id, db_name=db_name, user_id=None)
+            owners_service.create_owner_id(
+                owner_id=session_id, db_name=db_name, user_id=None
+            )
         except Exception:
-            logger.warning(f"Failed to create session {session_id}, job will be sessionless")
+            logger.warning(
+                f"Failed to create session {session_id}, job will be sessionless"
+            )
             session_id = None
     else:
         try:
-            owners_service.get_owner_id(owner_id=session_id, db_name=db_name, touch=True)
+            owners_service.get_owner_id(
+                owner_id=session_id, db_name=db_name, touch=True
+            )
         except Exception:
             pass
 
@@ -963,9 +1001,9 @@ def generate_conformer_from_template():
     )
 
     try:
-        ttl_days = int(getattr(Config, "CONFORMER_JOBS_TTL_DAYS", 7))
+        ttl_days = int(getattr(Config, "CONFORMER_JOBS_TTL_DAYS", 30))
     except Exception:
-        ttl_days = 7
+        ttl_days = 30
 
     try:
         create_job(
@@ -1012,11 +1050,14 @@ def generate_conformer_from_template():
                     "job_id": job_id,
                     "status_url": f"/api/core/molecules/conformer_jobs/{job_id}{session_param}",
                     "cancel_url": f"/api/core/molecules/conformer_jobs/{job_id}/cancel{session_param}",
-                    "session_jobs_url": f"/api/db/sessions/{session_id}/conformer_jobs" if session_id else None,
+                    "session_jobs_url": (
+                        f"/api/db/sessions/{session_id}/conformer_jobs"
+                        if session_id
+                        else None
+                    ),
                 },
                 "meta": {"timestamp": datetime.now().isoformat() + "Z"},
             }
         ),
         202,
     )
-

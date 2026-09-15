@@ -135,6 +135,253 @@ def condense_sidechains(romol: Mol, max_coverage: float = 0.4) -> Mol:
     return final_mol
 
 
+def _as_rgroup_labels(rgroup: Any) -> list[Any]:
+    return list(rgroup) if isinstance(rgroup, (list, tuple)) else [rgroup]
+
+
+def _single_or_list(labels: list[Any]) -> Any:
+    return labels[0] if len(labels) == 1 else labels
+
+
+def _clean_sdf_value(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text or text == "None":
+        return None
+    return text
+
+
+def _sdf_list(value: Any) -> list[Any]:
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    if isinstance(value, str):
+        return [item.strip() for item in value.split(",")]
+    return []
+
+
+def _attachment_leaving_groups(
+    molecule: Molecule,
+    attachment_idx: dict,
+    residue_from_atom: dict,
+) -> dict[tuple[int, str], str]:
+    """Resolve final attachment atom/r-group pairs to leaving groups."""
+    monomers = getattr(molecule, "monomers", []) or []
+    monomers_by_residue = {
+        monomer.get("res-idx"): monomer
+        for monomer in monomers
+        if isinstance(monomer, dict) and monomer.get("res-idx") is not None
+    }
+
+    resolved: dict[tuple[int, str], str] = {}
+    for atom_idx, rgroup in attachment_idx.items():
+        residue = residue_from_atom.get(atom_idx)
+        monomer = monomers_by_residue.get(residue)
+        if monomer is None and len(monomers_by_residue) == 1:
+            monomer = next(iter(monomers_by_residue.values()))
+        if monomer is None:
+            continue
+
+        rgroups = _sdf_list(monomer.get("m_Rgroups"))
+        for label in _as_rgroup_labels(rgroup):
+            try:
+                slot = int(label)
+            except (TypeError, ValueError):
+                continue
+            if slot < 0 or slot >= len(rgroups):
+                continue
+            leaving_group = _clean_sdf_value(rgroups[slot])
+            if leaving_group is not None:
+                resolved[(int(atom_idx), str(label))] = leaving_group.upper()
+
+    return resolved
+
+
+def _lookup_leaving_group(
+    leaving_groups: dict[tuple[int, str], str] | None,
+    atom_idx: int,
+    rgroup_label: Any,
+) -> str | None:
+    if not leaving_groups:
+        return None
+    leaving_group = leaving_groups.get((atom_idx, str(rgroup_label)))
+    if leaving_group is None:
+        return None
+    return leaving_group.strip().upper()
+
+
+def _expose_attachment_hydrogens(
+    mol: Mol,
+    attachment_idx: dict,
+    residue_from_atom: dict,
+    leaving_groups: dict[tuple[int, str], str] | None = None,
+) -> tuple[Mol, dict, dict]:
+    """Make exactly the leaving-group H atoms visible for SVG rendering.
+
+    When an attachment point sits on a hydrogen that is implicit (not drawn),
+    this adds **only** as many visible nodes as there are R-group labels on
+    that parent heavy atom – not all implicit H.
+
+    **Carbon parents** are kept as the interactive target (the parent C
+    itself stays in ``attachment_idx``):
+
+    - *Terminal* carbons (degree 1, e.g. CH3): already visible via the
+      drawer's ``explicitMethyl`` option — nothing to do.
+    - *Non-terminal* carbons (degree ≥ 2, e.g. -CH2-): invisible skeletal
+      vertices by default.  An explicit ``atomLabel`` (e.g. "CH2") is set
+      so the carbon renders as visible text and can be highlighted.
+
+    **Non-carbon heteroatoms** (S in H2S, N, O, ...): true ``H`` leaving
+    groups are inserted as dummy atoms labelled ``"H"`` so RDKit's drawer
+    renders each one as a distinct SVG node. ``OH`` leaving groups stay on
+    the parent oxygen atom, which is labelled ``"OH"`` and remains the
+    interactive attachment target.
+
+    Only acts when the attachment heavy atom has implicit H; all other
+    attachment entries are left untouched.
+    """
+    # Collect non-carbon parents that have implicit H together with their R-group labels.
+    # Also collect non-terminal carbons that need an explicit label.
+    parents_to_expose: list[tuple[int, list]] = []
+    parent_labels_to_keep: dict[int, list] = {}
+    heteroatom_labels_to_set: dict[int, str] = {}
+    carbons_to_label: list[int] = []
+    for atom_idx, rgroup in attachment_idx.items():
+        atom = mol.GetAtomWithIdx(atom_idx)
+        if atom.GetNumImplicitHs() == 0:
+            continue
+        if atom.GetAtomicNum() == 6:
+            # Terminal carbons (degree 1, e.g. CH3) are already visible via
+            # the drawer's explicitMethyl option → skip.
+            # Non-terminal carbons (degree ≥ 2, e.g. -CH2-) are invisible
+            # skeletal vertices → force an explicit label so the parent C
+            # becomes visible and stays as the interactive attachment target.
+            heavy_degree = sum(
+                1 for nbr in atom.GetNeighbors() if nbr.GetAtomicNum() != 1
+            )
+            if heavy_degree >= 2:
+                carbons_to_label.append(atom_idx)
+            continue
+        labels = _as_rgroup_labels(rgroup)
+        labels_to_expose = []
+        labels_to_keep = []
+        for label in labels:
+            leaving_group = _lookup_leaving_group(leaving_groups, atom_idx, label)
+            if leaving_group == "OH":
+                labels_to_keep.append(label)
+                heteroatom_labels_to_set[atom_idx] = "OH"
+            else:
+                labels_to_expose.append(label)
+        if labels_to_expose:
+            parents_to_expose.append((atom_idx, labels_to_expose))
+        if labels_to_keep:
+            parent_labels_to_keep[atom_idx] = labels_to_keep
+
+    if not parents_to_expose and not carbons_to_label and not heteroatom_labels_to_set:
+        return mol, attachment_idx, residue_from_atom
+
+    # Use RWMol to add exactly N dummy-"H" atoms per parent (N = len(labels))
+    rwmol = RWMol(mol)
+    new_attachment_idx = dict(attachment_idx)
+    new_residue_map = dict(residue_from_atom)
+    all_added_indices: list[int] = []
+    _heteroatom_parents_to_label: list[tuple[int, str, int]] = []  # (idx, symbol, remaining_h)
+
+    for parent_idx, rgroup_labels in parents_to_expose:
+        n_to_add = len(rgroup_labels)
+        parent_atom = rwmol.GetAtomWithIdx(parent_idx)
+        n_implicit = parent_atom.GetNumImplicitHs()
+
+        if n_implicit == 0:
+            continue
+
+        # Clamp: never add more nodes than available implicit H slots
+        n_to_add = min(n_to_add, n_implicit)
+
+        # Replace only true H leaving-group labels with dummy indices. Labels
+        # for parent-level groups such as OH remain on the parent atom.
+        kept_labels = parent_labels_to_keep.get(parent_idx, [])
+        if kept_labels:
+            new_attachment_idx[parent_idx] = _single_or_list(kept_labels)
+        else:
+            del new_attachment_idx[parent_idx]
+
+        added_indices: list[int] = []
+        for _ in range(n_to_add):
+            # Dummy atom (atomicNum 0) – the drawer always renders these as
+            # distinct nodes instead of folding them into the parent label.
+            dummy = Chem.Atom(0)
+            dummy.SetNoImplicit(True)
+            dummy.SetNumExplicitHs(0)
+            d_idx = rwmol.AddAtom(dummy)
+            rwmol.AddBond(parent_idx, d_idx, Chem.BondType.SINGLE)
+            added_indices.append(d_idx)
+
+        all_added_indices.extend(added_indices)
+
+        # Reduce the implicit-H count so the total valence stays correct
+        n_remaining_implicit = n_implicit - n_to_add
+        parent_atom.SetNoImplicit(True)
+        parent_atom.SetNumExplicitHs(n_remaining_implicit)
+
+        # Record this parent for explicit labeling after GetMol() to prevent
+        # the drawer from folding remaining H into the parent's text label.
+        _heteroatom_parents_to_label.append(
+            (parent_idx, parent_atom.GetSymbol(), n_remaining_implicit)
+        )
+
+        # Assign R-group labels and residue names to the new nodes
+        for i, d_idx in enumerate(added_indices):
+            label = rgroup_labels[i] if i < len(rgroup_labels) else rgroup_labels[-1]
+            new_attachment_idx[d_idx] = label
+            if parent_idx in residue_from_atom:
+                new_residue_map[d_idx] = residue_from_atom[parent_idx]
+
+    # Build the final Mol without default sanitization (which would
+    # recompute implicit H and undo our explicit-H adjustments).
+    if all_added_indices:
+        mol_h = Chem.Mol(rwmol)  # copy – no sanitization
+        # Re-enforce NoImplicit on heteroatom parents so the drawer does not
+        # fold any H back into the parent's text label.
+        for p_idx, symbol, n_remaining_h in _heteroatom_parents_to_label:
+            atom = mol_h.GetAtomWithIdx(p_idx)
+            atom.SetNoImplicit(True)
+            atom.SetNumExplicitHs(n_remaining_h)
+    else:
+        mol_h = mol
+
+    # Label dummy atoms as "H" for display
+    for d_idx in all_added_indices:
+        mol_h.GetAtomWithIdx(d_idx).SetProp("atomLabel", "H")
+
+    for atom_idx, label in heteroatom_labels_to_set.items():
+        mol_h.GetAtomWithIdx(atom_idx).SetProp("atomLabel", label)
+
+    # Force non-terminal carbon parents to be visible by setting an explicit
+    # label (e.g. "CH2", "CH", "C") so they are not hidden as skeletal vertices.
+    for c_idx in carbons_to_label:
+        c_atom = mol_h.GetAtomWithIdx(c_idx)
+        n_h = c_atom.GetTotalNumHs()
+        suffix = f"H{n_h}" if n_h > 1 else ("H" if n_h == 1 else "")
+        c_atom.SetProp("atomLabel", f"C{suffix}")
+
+    if not all_added_indices and not carbons_to_label and not heteroatom_labels_to_set:
+        return mol, attachment_idx, residue_from_atom
+
+    # Recompute 2D layout to position the new nodes
+    try:
+        rdDepictor.SetPreferCoordGen(True)
+    except Exception:
+        pass
+    rdDepictor.Compute2DCoords(mol_h)
+    try:
+        rdDepictor.NormalizeDepiction(mol_h)
+    except Exception:
+        pass
+
+    return mol_h, new_attachment_idx, new_residue_map
+
+
 def _make_sequence(
     biln_sequence: str,
     *,
@@ -290,11 +537,11 @@ def setup_molecular_properties(mol: Mol, biln: str) -> Mol:
     Returns:
         Mol: RDKit Mol object with updated properties.
     """
-    mol.SetProp("BILN", biln)
-    mol.SetProp("HELM", format_to(sequence=biln, format_dest="helm")[0])
-    mol.SetProp("SMILES", Chem.MolToSmiles(mol, canonical=True, isomericSmiles=True))
-    mol.SetProp("InChI", Chem.MolToInchi(mol))
-    mol.SetProp("InChIKey", Chem.InchiToInchiKey(mol.GetProp("InChI")))
+    # mol.SetProp("BILN", biln)
+    # mol.SetProp("HELM", format_to(sequence=biln, format_dest="helm")[0])
+    # mol.SetProp("SMILES", Chem.MolToSmiles(mol, canonical=True, isomericSmiles=True))
+    # mol.SetProp("InChI", Chem.MolToInchi(mol))
+    # mol.SetProp("InChIKey", Chem.InchiToInchiKey(mol.GetProp("InChI")))
 
     # Create a file-like buffer
     sio = StringIO()
@@ -306,7 +553,7 @@ def setup_molecular_properties(mol: Mol, biln: str) -> Mol:
 
     mol.SetProp("PDB", Chem.MolToPDBBlock(mol))
     mol.SetProp("XYZ", Chem.MolToXYZBlock(mol))
-    mol.SetProp("SDF", sdf_content)
+    # mol.SetProp("SDF", sdf_content)
     mol.SetProp("SDF3D", Chem.MolToMolBlock(mol))
 
     # --- Open Babel exports (best-effort) ---
@@ -367,7 +614,30 @@ def setup_molecular_properties_2d(
     sdf2_content = sio.getvalue()
 
     mol.SetProp("SDF2", sdf2_content)
-    return mol, sdf2_content
+
+    return mol
+
+
+def _sync_chiral_tags_from_reference(
+    mol: Mol,
+    reference_mol: Mol,
+) -> None:
+    """Copy per-atom chiral tags from a topology-matched reference molecule."""
+    if mol.GetNumAtoms() != reference_mol.GetNumAtoms():
+        return
+
+    # mapping[i] = atom index in reference corresponding to mol atom i
+    mapping = reference_mol.GetSubstructMatch(mol)
+    if not mapping or len(mapping) != mol.GetNumAtoms():
+        return
+
+    for i, ref_i in enumerate(mapping):
+        mol_atom = mol.GetAtomWithIdx(i)
+        ref_atom = reference_mol.GetAtomWithIdx(ref_i)
+        mol_atom.SetChiralTag(ref_atom.GetChiralTag())
+
+    # Refresh stereochemistry annotations (e.g. CIP labels) after tag sync.
+    Chem.AssignStereochemistry(mol, cleanIt=True, force=True)
 
 
 def get_pdb(biln_sequence: str, *, db_name: str = "pepedit", owner_id: str | None = None):
@@ -479,6 +749,11 @@ def generate_2d_depiction(
                 residue_from_atom[idx] = res
 
         attachment_idx = molecule.attachment_idx
+        attachment_leaving_groups = _attachment_leaving_groups(
+            molecule,
+            attachment_idx,
+            residue_from_atom,
+        )
 
         if is_protonated:
             protonated_smiles, protonated_romol, residue_from_atom, attachment_idx = (
@@ -494,11 +769,42 @@ def generate_2d_depiction(
             smiles = protonated_smiles
             logger.info("Protonation step completed from generate_2d_depiction")
             logger.info(f"Protonated SMILES: {smiles}")
+        else:
+            # Keep stereochemistry assignment consistent with protonated flow
+            # before InChI generation (2D coords + chiral tags from structure).
+            class FakeMolecule:
+                mol = None
+
+            fake_mol = FakeMolecule()
+            fake_mol.mol = romol
+
+            if mode == "rdkit":
+                rdDepictor.SetPreferCoordGen(True)
+                rdDepictor.Compute2DCoords(romol, clearConfs=True)
+            elif mode == "local":
+                AllChem.Compute2DCoords(romol, clearConfs=True)
+                Chem.AssignAtomChiralTagsFromStructure(romol)
+                Molecule._Molecule__fixDihedrals(fake_mol)
+
+            # pypeptdb-generated non-protonated ROMols can carry opposite
+            # chiral tags for some residues (e.g. Abu) compared to the
+            # protonation round-trip path. Reuse the latter as a reference
+            # for chirality tags without changing protonation state.
+            try:
+                reference_mol, _ = protonate_romol_for_ph(
+                    romol,
+                    ph_value=ph_value,
+                    add_explicit_h=False,
+                )
+                _sync_chiral_tags_from_reference(romol, reference_mol)
+            except Exception:
+                # Best-effort only: keep current tags if reference build fails.
+                pass
 
         # Generate a 2D SDF payload (stored on the RDKit mol as "SDF2")
-        _mol_for_sdf2 = protonated_romol if is_protonated else romol
-        _mol_for_sdf2, _sdf2 = setup_molecular_properties_2d(
-            _mol_for_sdf2,
+        mol_with_props = protonated_romol if is_protonated else romol
+        mol_with_props = setup_molecular_properties_2d(
+            mol_with_props,
             biln=biln,
             db_name=db_name,
             owner_id=owner_id,
@@ -506,6 +812,15 @@ def generate_2d_depiction(
 
         # Optionally condense amino-acid sidechains into labelled superatoms
         _draw_mol = protonated_romol if is_protonated else romol
+
+        # Expose implicit H that are attachment points so they render in SVG
+        _draw_mol, attachment_idx, residue_from_atom = _expose_attachment_hydrogens(
+            _draw_mol,
+            attachment_idx,
+            residue_from_atom,
+            leaving_groups=attachment_leaving_groups,
+        )
+
         if condensed:
             _draw_mol = condense_sidechains(_draw_mol)
 
@@ -530,6 +845,23 @@ def generate_2d_depiction(
         )
 
         if svg_structure == "modified":
+            # Reclassify bonds that pypeptdb labelled as "peptide" but that
+            # are not true amide (N–C=O) peptide bonds.  This happens for
+            # non-standard monomers (e.g. H2S bridged via S–S) where the
+            # library defaults to "peptide" for the first inter-residue bond.
+            for bond in molecule.bonds:
+                if bond["bound_type"] != "peptide":
+                    continue
+                atom_indices = bond.get("atoms", [])
+                if len(atom_indices) != 2:
+                    continue
+                a1 = romol.GetAtomWithIdx(atom_indices[0])
+                a2 = romol.GetAtomWithIdx(atom_indices[1])
+                atomic_nums = {a1.GetAtomicNum(), a2.GetAtomicNum()}
+                # A real peptide bond is N(7)–C(6); anything else is "other".
+                if atomic_nums != {6, 7}:
+                    bond["bound_type"] = "other"
+
             svg = modify_svg(
                 svg_content=svg,
                 residue_from_atom=residue_from_atom,
@@ -563,7 +895,9 @@ def generate_2d_depiction(
                     continue
                 monomer["bond_idx"].append(idx)
 
-        return svg, molecule, smiles, helm, _sdf2
+        # return svg, molecule, smiles, helm, _sdf2, mol_with_props
+        return svg, molecule, mol_with_props
+
     except PyMongoError as ce:
         logger.error(f"ConnectionError: {ce}")
         raise ce
