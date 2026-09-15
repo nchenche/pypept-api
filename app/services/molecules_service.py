@@ -268,7 +268,7 @@ def apply_stereocenters(smiles: str, data: Dict, *, target_cip: dict[int, str]) 
     # This does *not* change the internal RDKit stereochemistry we computed on the
     # capped structure (our source of truth); it only changes the serialized
     # molblock bond stereo column.
-    molblock = _force_invert_v2000_wedge_stereo(molblock)
+    # molblock = _force_invert_v2000_wedge_stereo(molblock)
 
     return molblock
 

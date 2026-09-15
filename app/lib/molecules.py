@@ -239,89 +239,15 @@ def protonate_romol_for_ph(
             "Failed to map heavy-atom skeleton after protonation; graph likely changed."
         )
 
-    # 4) Build new heavy-atom molecule in **original order** but with protonated chemistry
-    em = Chem.RWMol()
+    heavy_prot = Chem.RenumberAtoms(prot_noH, match)
 
-    # Add atoms in original order
-    for i in range(orig_noH.GetNumAtoms()):
-        a_orig = orig_noH.GetAtomWithIdx(i)
-        a_prot = prot_noH.GetAtomWithIdx(match[i])
-
-        # chemistry from protonated version
-        new_a = Chem.Atom(a_prot.GetAtomicNum())
-        new_a.SetFormalCharge(a_prot.GetFormalCharge())
-        new_a.SetIsAromatic(a_prot.GetIsAromatic())
-        new_a.SetChiralTag(a_prot.GetChiralTag())
-        new_a.SetHybridization(a_prot.GetHybridization())
-        new_a.SetNumExplicitHs(a_prot.GetNumExplicitHs())
-        new_a.SetNoImplicit(a_prot.GetNoImplicit())
-        # new_a.SetExplicitValence(a_prot.GetExplicitValence())
-        # new_a.SetNumRadicalElectrons(a_prot.GetNumRadicalElectrons())
-
-        # PDB info from original
-        info = orig_pdb_infos[i]
+    for atom_idx, atom in enumerate(heavy_prot.GetAtoms()):
+        info = orig_pdb_infos[atom_idx]
         if info is not None:
-            new_a.SetMonomerInfo(_clone_pdb_res_info(info))
+            atom.SetMonomerInfo(_clone_pdb_res_info(info))
 
-        # custom props from original (e.g. "resname")
-        for pn, val in orig_atom_props[i].items():
-            new_a.SetProp(pn, val)
-
-        em.AddAtom(new_a)
-
-    # Add bonds using original connectivity, but protonated bond orders/aromaticity
-    for bond in orig_noH.GetBonds():
-        i = bond.GetBeginAtomIdx()
-        j = bond.GetEndAtomIdx()
-
-        i_p = match[i]
-        j_p = match[j]
-        b_prot = prot_noH.GetBondBetweenAtoms(i_p, j_p)
-
-        if b_prot is not None:
-            order = b_prot.GetBondType()
-            is_arom = b_prot.GetIsAromatic()
-        else:
-            order = bond.GetBondType()
-            is_arom = bond.GetIsAromatic()
-
-        em.AddBond(i, j, order)
-        b_new = em.GetBondBetweenAtoms(i, j)
-        b_new.SetIsAromatic(is_arom)
-
-    heavy_prot = em.GetMol()
-
-    # Try a full sanitize first, fall back to "no kekulize" if it fails
-    try:
-        Chem.SanitizeMol(
-            heavy_prot,
-            sanitizeOps=(
-                Chem.SanitizeFlags.SANITIZE_ALL
-                ^ Chem.SanitizeFlags.SANITIZE_KEKULIZE
-            ),
-        )
-    except Exception:
-        # Last resort: avoid also SETAROMATICITY, but keep valence, charges, etc.
-        Chem.SanitizeMol(
-            heavy_prot,
-            sanitizeOps=(
-                Chem.SanitizeFlags.SANITIZE_ALL
-                ^ Chem.SanitizeFlags.SANITIZE_KEKULIZE
-                ^ Chem.SanitizeFlags.SANITIZE_SETAROMATICITY
-            ),
-        )
-
-    # 4) Copy conformers from original romol (via orig_noH) onto heavy_prot ---
-    # if romol.GetNumConformers() > 0:
-    #     heavy_prot.RemoveAllConformers()
-    #     # orig_noH was built from romol and shares its conformers (same order)
-    #     for conf_idx, conf_orig in enumerate(orig_noH.GetConformers()):
-    #         conf_new = Chem.Conformer(heavy_prot.GetNumAtoms())
-    #         for i in range(heavy_prot.GetNumAtoms()):
-    #             pos = conf_orig.GetAtomPosition(i)
-    #             conf_new.SetAtomPosition(i, pos)
-    #         conf_new.SetId(conf_idx)
-    #         heavy_prot.AddConformer(conf_new, assignId=False)
+        for prop_name, value in orig_atom_props[atom_idx].items():
+            atom.SetProp(prop_name, value)
 
     # 5) Add hydrogens, copying residue metadata / props from their heavy atom
     protonated_romol = Chem.AddHs(heavy_prot) if add_explicit_h else heavy_prot
@@ -344,6 +270,7 @@ def protonate_romol_for_ph(
         for pn in heavy.GetPropNames():
             atom.SetProp(pn, heavy.GetProp(pn))
 
+    Chem.AssignStereochemistry(protonated_romol, cleanIt=True, force=True)
     return protonated_romol, protonated_smiles
 
 def handle_protonation(

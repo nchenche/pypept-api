@@ -769,37 +769,37 @@ def generate_2d_depiction(
             smiles = protonated_smiles
             logger.info("Protonation step completed from generate_2d_depiction")
             logger.info(f"Protonated SMILES: {smiles}")
-        else:
-            # Keep stereochemistry assignment consistent with protonated flow
-            # before InChI generation (2D coords + chiral tags from structure).
-            class FakeMolecule:
-                mol = None
+        # else:
+        #     # Keep stereochemistry assignment consistent with protonated flow
+        #     # before InChI generation (2D coords + chiral tags from structure).
+        #     class FakeMolecule:
+        #         mol = None
 
-            fake_mol = FakeMolecule()
-            fake_mol.mol = romol
+        #     fake_mol = FakeMolecule()
+        #     fake_mol.mol = romol
 
-            if mode == "rdkit":
-                rdDepictor.SetPreferCoordGen(True)
-                rdDepictor.Compute2DCoords(romol, clearConfs=True)
-            elif mode == "local":
-                AllChem.Compute2DCoords(romol, clearConfs=True)
-                Chem.AssignAtomChiralTagsFromStructure(romol)
-                Molecule._Molecule__fixDihedrals(fake_mol)
+        #     if mode == "rdkit":
+        #         rdDepictor.SetPreferCoordGen(True)
+        #         rdDepictor.Compute2DCoords(romol, clearConfs=True)
+        #     elif mode == "local":
+        #         AllChem.Compute2DCoords(romol, clearConfs=True)
+        #         Chem.AssignAtomChiralTagsFromStructure(romol)
+        #         Molecule._Molecule__fixDihedrals(fake_mol)
 
-            # pypeptdb-generated non-protonated ROMols can carry opposite
-            # chiral tags for some residues (e.g. Abu) compared to the
-            # protonation round-trip path. Reuse the latter as a reference
-            # for chirality tags without changing protonation state.
-            try:
-                reference_mol, _ = protonate_romol_for_ph(
-                    romol,
-                    ph_value=ph_value,
-                    add_explicit_h=False,
-                )
-                _sync_chiral_tags_from_reference(romol, reference_mol)
-            except Exception:
-                # Best-effort only: keep current tags if reference build fails.
-                pass
+        #     # pypeptdb-generated non-protonated ROMols can carry opposite
+        #     # chiral tags for some residues (e.g. Abu) compared to the
+        #     # protonation round-trip path. Reuse the latter as a reference
+        #     # for chirality tags without changing protonation state.
+        #     try:
+        #         reference_mol, _ = protonate_romol_for_ph(
+        #             romol,
+        #             ph_value=ph_value,
+        #             add_explicit_h=False,
+        #         )
+        #         _sync_chiral_tags_from_reference(romol, reference_mol)
+        #     except Exception:
+        #         # Best-effort only: keep current tags if reference build fails.
+        #         pass
 
         # Generate a 2D SDF payload (stored on the RDKit mol as "SDF2")
         mol_with_props = protonated_romol if is_protonated else romol
