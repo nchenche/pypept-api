@@ -1,5 +1,24 @@
 # PEP-EDIT DB MONOMERS CHANGELOG
 
+### public_monomers_2026-09-16_v4.sdf
+#### Addition
+- dCys_Bn (S-Benzyl-D-Cysteine) - from user request
+- aMan (alpha-D-mannopyranose) - from user request
+
+#### Changes
+- S (Serine): add R3 to represent the hydroxyl hydrogen of the side chain (-CH2-O-R3, leaving group: H), enabling O-linked modifications such as phosphorylation and glycosylation.
+- same for T (Threonine)
+- same for Y (Tyrosine)
+- same for dS (D-Serine)
+- same for dT (D-Threonine)
+- same for dY (D-Tyrosine)
+
+#### Fix
+- A (Alanine): fix stereochemistry inversion
+- same for K (Lysine)
+- same for dK (D-Lysine)
+- same for Abu (L-2-Aminobutanoic acid)
+
 ### public_monomers_2026-04-08_v2.sdf
 #### Addition
 - AET (2-aminoethenol)
