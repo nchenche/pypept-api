@@ -514,6 +514,15 @@ def _export_with_pybel(*, pdb_content: str | None, sdf_content: str) -> Tuple[st
     return mol2_tripos, pdbqt, mmcif
 
 
+def get_molecular_properties(mol: Mol) -> dict[str, Any]:
+    """Export properties without RDKit trimming whitespace from string values."""
+    props = mol.GetPropsAsDict()
+    for name, value in props.items():
+        if isinstance(value, str):
+            props[name] = mol.GetProp(name)
+    return props
+
+
 def setup_molecular_properties(mol: Mol, biln: str) -> Mol:
     """
     Generate and set molecular properties for the given RDKit Mol object.

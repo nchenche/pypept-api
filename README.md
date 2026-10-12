@@ -326,6 +326,11 @@ Running (progress updates during embedding attempts):
 
 Success (result available):
 
+Molecular file properties (including `SDF2` and `SDF3D`) preserve their original
+whitespace. An unnamed molecule has an empty first molfile header line, so its
+SDF string starts with `\n`. Do not trim these strings before saving or parsing
+them; doing so shifts the required header lines.
+
 ```json
 {
 	"status": "success",

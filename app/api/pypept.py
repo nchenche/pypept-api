@@ -304,7 +304,7 @@ def generate_peptide_2d_depiction():
             condensed=condensed,
         )
 
-        props = mol_with_props.GetPropsAsDict() if mol_with_props is not None else {}
+        props = pypept_service.get_molecular_properties(mol_with_props) if mol_with_props is not None else {}
         smiles = props.get("SMILES", None)
         helm = props.get("HELM", None)
         inchi = props.get("InChI", None)

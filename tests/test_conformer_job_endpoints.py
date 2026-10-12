@@ -82,6 +82,9 @@ class _FakeMol:
     def GetPropsAsDict(self):
         return {"SMILES": "C"}
 
+    def GetProp(self, name):
+        return "C"
+
 
 def _patch_db(monkeypatch, coll, owner_coll=None):
     """Helper to patch DB for both conformer_jobs_service and owners_service."""

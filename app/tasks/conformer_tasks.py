@@ -102,7 +102,7 @@ def generate_conformer_task(self, job_id: str, payload: dict[str, Any]) -> None:
                                         constraint_type="ss_constraints" if constraints else "none")
             return
 
-        props = rd_mol.GetPropsAsDict() if rd_mol is not None else {}
+        props = pypept_service.get_molecular_properties(rd_mol)
         update_job(
             job_id=job_id,
             db_name=db_name,
@@ -220,7 +220,7 @@ def generate_conformer_from_template_task(self, job_id: str, payload: dict[str, 
                                         constraint_type="template")
             return
 
-        props = rd_mol.GetPropsAsDict() if rd_mol is not None else {}
+        props = pypept_service.get_molecular_properties(rd_mol)
 
         update_job(
             job_id=job_id,
