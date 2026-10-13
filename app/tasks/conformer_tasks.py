@@ -191,6 +191,7 @@ def generate_conformer_from_template_task(self, job_id: str, payload: dict[str, 
         )
 
     try:
+        report: dict[str, Any] = {}
         success, rd_mol = pypept_service.generate_conformer_from_template(
             biln=biln,
             template_id=template_id,
@@ -202,6 +203,7 @@ def generate_conformer_from_template_task(self, job_id: str, payload: dict[str, 
             owner_id=owner_id,
             embed_params=embed_params,
             progress_callback=progress_cb,
+            report=report,
         )
 
         if not success or rd_mol is None:
@@ -222,12 +224,16 @@ def generate_conformer_from_template_task(self, job_id: str, payload: dict[str, 
 
         props = pypept_service.get_molecular_properties(rd_mol)
 
+        result_ref: dict[str, Any] = {"properties": props}
+        if report.get("template_warnings"):
+            result_ref["template_warnings"] = report["template_warnings"]
+
         update_job(
             job_id=job_id,
             db_name=db_name,
             state="success",
             finished_at=datetime.now(timezone.utc),
-            result_ref={"properties": props},
+            result_ref=result_ref,
             progress={"stage": "success", "message": "Done"},
         )
         _record_conformer_completed(db_name, owner_id, biln, _t_start, "success",

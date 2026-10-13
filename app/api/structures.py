@@ -2,7 +2,7 @@ import datetime
 from flask import Blueprint, request, jsonify
 from pymongo.errors import PyMongoError
 
-from app.services.structures import parse_pdb_file, get_template_by_id, delete_template_by_id
+from app.services.structures import parse_pdb_file, get_template_chains, delete_template_by_id
 from app.services import analytics_service
 from app.services.utils import get_client_ip
 
@@ -133,8 +133,8 @@ def get_pdb_template():
     if not template_id:
         return jsonify({"status": "error", "message": "Missing template_id parameter."}), 400
     try:
-        pdb_text, template_doc = get_template_by_id(template_id)
-        return jsonify({"status": "success", "data": {"pdb_text": pdb_text}}), 200
+        pdb_text, chains, _doc = get_template_chains(template_id)
+        return jsonify({"status": "success", "data": {"pdb_text": pdb_text, "chains": chains}}), 200
     except ValueError as ve:
         logger.error(f"ValueError: {ve}")
         return jsonify({"status": "error", "message": str(ve), "params": {"template_id": template_id}}), 404

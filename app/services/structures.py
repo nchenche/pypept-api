@@ -1,10 +1,14 @@
+from __future__ import annotations
+
 from datetime import datetime, timedelta
 from pathlib import Path
 import io
+import re
 import uuid
 import warnings as py_warnings
 from datetime import timezone
-from typing import List, Dict, Tuple, Optional
+from typing import Any, Iterable, List, Dict, Set, Tuple, Optional
+import gemmi
 import requests
 from Bio.PDB import PDBParser
 from Bio.PDB.PDBExceptions import PDBConstructionWarning
@@ -59,15 +63,20 @@ _KNOWN_PDB_RECORDS: set[str] = {
 _BACKBONE_ATOMS: set[str] = {"N", "CA", "C", "O", "OXT"}
 
 
-def _filter_pdb_backbone_only(pdb_text: str) -> Tuple[str, List[str]]:
+def _filter_pdb_backbone_only(
+    pdb_text: str,
+    polymer_keys: Optional[Set[ResidueKey]] = None,
+) -> Tuple[str, List[str]]:
     """Filter a PDB down to backbone atoms only.
 
     Keeps:
     - ATOM lines whose atom name is in _BACKBONE_ATOMS
+    - HETATM lines of polymer residues (``polymer_keys``, e.g. MSE/AIB) whose
+      atom name is in _BACKBONE_ATOMS
     - MODEL/ENDMDL, TER, and header-ish records (REMARK, HEADER, etc.)
 
     Drops:
-    - HETATM, CONECT, ANISOU (to avoid dangling connectivity/anisotropic records)
+    - other HETATM, CONECT, ANISOU (to avoid dangling connectivity/anisotropic records)
 
     Returns (filtered_text, warnings)
     """
@@ -75,6 +84,7 @@ def _filter_pdb_backbone_only(pdb_text: str) -> Tuple[str, List[str]]:
     if not isinstance(pdb_text, str) or not pdb_text.strip():
         return pdb_text, ["Cannot filter empty PDB content."]
 
+    polymer_keys = polymer_keys or set()
     kept_lines: List[str] = []
     total_atom = 0
     kept_atom = 0
@@ -90,6 +100,18 @@ def _filter_pdb_backbone_only(pdb_text: str) -> Tuple[str, List[str]]:
             if atom_name in _BACKBONE_ATOMS:
                 kept_lines.append(line)
                 kept_atom += 1
+            continue
+
+        if record == "HETATM" and polymer_keys and len(line) >= 27:
+            try:
+                key = (_chain_id(line[21:22]), int(line[22:26]), line[26:27].strip())
+            except ValueError:
+                key = None
+            if key in polymer_keys:
+                total_atom += 1
+                if line[12:16].strip() in _BACKBONE_ATOMS:
+                    kept_lines.append(line)
+                    kept_atom += 1
             continue
 
         if record in {"HETATM", "CONECT", "ANISOU"}:
@@ -337,35 +359,546 @@ def _load_pdb_text(file_storage, pdb_id: str | None) -> str:
         return resp.text
     raise ValueError("No file or pdb_id provided.")
 
-def _chains_from_pdb(text: str) -> List[Dict]:
-    parser = PDBParser(QUIET=True)
-    structure = parser.get_structure("uploaded", io.StringIO(text))
-    model = next(structure.get_models())
-    chains_out: List[Dict] = []
-    for chain in model:
-        residues = []
-        seq_chars = []
-        for res in chain:
-            if res.id[0].strip():  # skip HETATM/solvent
+# ---------------------------------------------------------------------------
+# Template residue model
+#
+# A template chain is exposed as an ordered list of residue "slots". The same
+# list drives the frontend mapping UI (start/end/manual_masks) and the backend
+# threading, so both sides must enumerate residues identically:
+#   - observed amino-acid-like polymer residues (ATOM or HETATM, e.g. MSE/AIB/DPN)
+#   - unresolved residues (REMARK 465, or inferred from a numbering jump that
+#     coincides with a backbone break) as slots with ``observed: False``
+# Caps (ACE, NH2...), waters, ions and free ligands never become slots.
+# ---------------------------------------------------------------------------
+
+TEMPLATE_SCHEMA_VERSION = 2
+
+ResidueKey = Tuple[str, int, str]  # (chain_id, resseq, icode)
+
+_STANDARD_AA: Set[str] = set(protein_letters_3to1)
+_WATER_NAMES: Set[str] = {"HOH", "WAT", "DOD", "H2O", "SOL", "TIP", "TIP3"}
+_O_ALIASES: Tuple[str, ...] = ("O", "OT1", "O1", "OC1")
+
+# Max C(i)-N(i+1) distance (Å) still considered a peptide bond.
+_PEPTIDE_BOND_MAX = 2.0
+# Accepted backbone bond length ranges (Å): ideal N-CA 1.46, CA-C 1.52, C=O 1.23.
+_BACKBONE_BOND_RANGES: Dict[Tuple[str, str], Tuple[float, float]] = {
+    ("N", "CA"): (1.21, 1.71),
+    ("CA", "C"): (1.27, 1.77),
+    ("C", "O"): (0.98, 1.48),
+}
+# Do not invent placeholder slots for numbering jumps larger than this.
+_MAX_INFERRED_GAP = 100
+
+_REMARK465_RE = re.compile(
+    r"^REMARK 465\s+(?:(\d+)\s+)?([A-Za-z0-9]{1,3})\s+(\S)\s+(-?\d+)([A-Za-z]?)\s*$"
+)
+
+
+def _read_structure(pdb_text: str) -> gemmi.Structure:
+    try:
+        return gemmi.read_pdb_string(pdb_text)
+    except Exception as exc:
+        raise ValueError(f"Failed to read PDB structure: {exc}") from exc
+
+
+def _chain_id(name: str) -> str:
+    return (name or "").strip() or "_"
+
+
+def _icode(res: gemmi.Residue) -> str:
+    return res.seqid.icode.strip()
+
+
+def _res_key(chain_name: str, res: gemmi.Residue) -> ResidueKey:
+    return (_chain_id(chain_name), int(res.seqid.num), _icode(res))
+
+
+def _is_water(res: gemmi.Residue) -> bool:
+    if res.name.upper() in _WATER_NAMES:
+        return True
+    return res.is_water()
+
+
+def _pick_atom(res: gemmi.Residue, names: Iterable[str], element: str) -> Optional[gemmi.Atom]:
+    """Return the best atom matching one of ``names`` (in priority order) with
+    the expected element. Among altlocs, the highest-occupancy atom wins."""
+    for name in names:
+        best = None
+        for atom in res:
+            if atom.name.strip() != name:
                 continue
-            resseq, icode = res.id[1], res.id[2].strip()
-            name3 = res.resname.strip().upper()
-            try:
-                res_letter = protein_letters_3to1[name3]                
-            except KeyError:
-                res_letter = "X"
-            seq_chars.append(res_letter)
-            residues.append({"resid": int(resseq), "resn": res_letter, "resname": name3})
+            el = atom.element.name.upper()
+            # Some files omit the element column; gemmi then infers it from the name.
+            if el and el != element.upper():
+                continue
+            if best is None or atom.occ > best.occ:
+                best = atom
+        if best is not None:
+            return best
+    return None
+
+
+def _is_amino_acid_like(res: gemmi.Residue) -> bool:
+    info = gemmi.find_tabulated_residue(res.name)
+    if info is not None and info.is_amino_acid():
+        return True
+    # Unknown/unlisted residue: accept when it carries an alpha carbon.
+    return _pick_atom(res, ("CA",), "C") is not None
+
+
+def _peptide_linked_by_distance(prev: gemmi.Residue, nxt: gemmi.Residue) -> bool:
+    c = _pick_atom(prev, ("C",), "C")
+    n = _pick_atom(nxt, ("N",), "N")
+    if c is None or n is None:
+        return False
+    return c.pos.dist(n.pos) <= _PEPTIDE_BOND_MAX
+
+
+def _seqres_by_chain(st: gemmi.Structure) -> Dict[str, Set[str]]:
+    # Before setup_entities(), gemmi creates one entity per SEQRES chain named after it.
+    out: Dict[str, Set[str]] = {}
+    for ent in st.entities:
+        if not ent.full_sequence:
+            continue
+        names: Set[str] = set()
+        for item in ent.full_sequence:
+            names.update(p.strip().upper() for p in str(item).split(",") if p.strip())
+        out.setdefault(_chain_id(ent.name), set()).update(names)
+    return out
+
+
+def _covalent_backbone_links(st: gemmi.Structure) -> Set[Tuple[ResidueKey, ResidueKey]]:
+    """Inter-residue C/N links declared by CONECT or LINK records."""
+    model = st[0]
+    serial_info: Dict[int, Tuple[ResidueKey, str]] = {}
+    for chain in model:
+        for res in chain:
+            key = _res_key(chain.name, res)
+            for atom in res:
+                serial_info[atom.serial] = (key, atom.name.strip())
+
+    links: Set[Tuple[ResidueKey, ResidueKey]] = set()
+
+    def _add(k1: ResidueKey, a1: str, k2: ResidueKey, a2: str) -> None:
+        if k1 == k2:
+            return
+        if a1 in ("C", "N") and a2 in ("C", "N"):
+            links.add((k1, k2))
+            links.add((k2, k1))
+
+    for serial, partners in st.conect_map.items():
+        if serial not in serial_info:
+            continue
+        k1, a1 = serial_info[serial]
+        for other in partners:
+            if other in serial_info:
+                k2, a2 = serial_info[other]
+                _add(k1, a1, k2, a2)
+
+    for conn in st.connections:
+        p1, p2 = conn.partner1, conn.partner2
+        k1 = (_chain_id(p1.chain_name), int(p1.res_id.seqid.num), p1.res_id.seqid.icode.strip())
+        k2 = (_chain_id(p2.chain_name), int(p2.res_id.seqid.num), p2.res_id.seqid.icode.strip())
+        _add(k1, p1.atom_name.strip(), k2, p2.atom_name.strip())
+
+    return links
+
+
+def _classify_polymer_residues(
+    pdb_text: str,
+    *,
+    structure: Optional[gemmi.Structure] = None,
+) -> Set[ResidueKey]:
+    """Return the (chain, resseq, icode) keys of polymer residues (first model).
+
+    Evidence, in order:
+      - ATOM records (non-water)
+      - HETATM residues declared by MODRES, or whose name appears in the chain SEQRES
+      - HETATM residues covalently chained to an already-polymer residue through a
+        backbone C/N link (CONECT/LINK records, or C(i)-N(i+1) peptide-bond distance)
+    Waters, ions and free ligands (no backbone C/N link) are excluded.
+    """
+    st = structure if structure is not None else _read_structure(pdb_text)
+    if len(st) == 0:
+        return set()
+    model = st[0]
+
+    seqres = _seqres_by_chain(st)
+    modres = {
+        (_chain_id(m.chain_name), int(m.res_id.seqid.num), m.res_id.seqid.icode.strip())
+        for m in st.mod_residues
+    }
+    declared_links = _covalent_backbone_links(st)
+
+    polymer: Set[ResidueKey] = set()
+    candidates: Dict[ResidueKey, gemmi.Residue] = {}
+    neighbours: Dict[ResidueKey, Set[ResidueKey]] = {}
+
+    for chain in model:
+        prev_key: Optional[ResidueKey] = None
+        prev_res: Optional[gemmi.Residue] = None
+        for res in chain:
+            if _is_water(res):
+                prev_key, prev_res = None, None
+                continue
+            key = _res_key(chain.name, res)
+            candidates[key] = res
+            if res.het_flag != "H":
+                polymer.add(key)
+            elif key in modres:
+                polymer.add(key)
+            elif res.name.upper() in seqres.get(_chain_id(chain.name), set()) and (
+                _pick_atom(res, ("CA",), "C") or _pick_atom(res, ("N",), "N") or _pick_atom(res, ("C",), "C")
+            ):
+                polymer.add(key)
+
+            if prev_key is not None and prev_res is not None and _peptide_linked_by_distance(prev_res, res):
+                neighbours.setdefault(prev_key, set()).add(key)
+                neighbours.setdefault(key, set()).add(prev_key)
+            prev_key, prev_res = key, res
+
+    for k1, k2 in declared_links:
+        if k1 in candidates and k2 in candidates:
+            neighbours.setdefault(k1, set()).add(k2)
+
+    # Propagate polymer membership along backbone links.
+    frontier = list(polymer)
+    while frontier:
+        key = frontier.pop()
+        for other in neighbours.get(key, ()):
+            if other not in polymer:
+                polymer.add(other)
+                frontier.append(other)
+
+    return polymer
+
+
+def _parse_missing_residues(pdb_text: str) -> Dict[str, List[Tuple[int, str, str]]]:
+    """Parse REMARK 465 (unresolved residues) -> {chain: [(resseq, icode, resname)]}.
+
+    Must be called on the original upload: Bio.PDB standardization drops REMARK records.
+    """
+    out: Dict[str, List[Tuple[int, str, str]]] = {}
+    if not isinstance(pdb_text, str):
+        return out
+    first_model: Optional[int] = None
+    for line in pdb_text.splitlines():
+        if not line.startswith("REMARK 465"):
+            continue
+        m = _REMARK465_RE.match(line.rstrip())
+        if not m:
+            continue
+        model, resname, chain, resseq, icode = m.groups()
+        if model is not None:
+            model_num = int(model)
+            if first_model is None:
+                first_model = model_num
+            if model_num != first_model:
+                continue
+        out.setdefault(chain, []).append((int(resseq), (icode or "").strip(), resname.upper()))
+    return out
+
+
+def _slot(
+    *,
+    resid: int,
+    icode: str,
+    resname: str,
+    observed: bool,
+    is_het: bool = False,
+    missing_source: Optional[str] = None,
+) -> Dict[str, Any]:
+    name3 = (resname or "").strip().upper()
+    return {
+        "resid": int(resid),
+        "icode": icode or "",
+        "resname": name3,
+        "resn": protein_letters_3to1.get(name3, "X"),
+        "is_modified": bool(name3) and name3 not in _STANDARD_AA and name3 != "UNK",
+        "is_het": bool(is_het),
+        "observed": bool(observed),
+        "missing_source": missing_source,
+        "break_before": False,
+    }
+
+
+def _slot_sort_key(slot: Dict[str, Any]) -> Tuple[int, str]:
+    return (int(slot["resid"]), slot.get("icode") or "")
+
+
+def _chains_from_pdb(
+    text: str,
+    *,
+    polymer_keys: Optional[Set[ResidueKey]] = None,
+    missing_residues: Optional[Dict[str, List[Tuple[int, str, str]]]] = None,
+) -> List[Dict]:
+    """Build the template residue-slot model for each protein chain.
+
+    ``polymer_keys`` / ``missing_residues`` may be computed on the original upload
+    (before standardization strips CONECT/MODRES/SEQRES/REMARK records) and applied
+    to the standardized text; residue identifiers are preserved by Bio.PDB.PDBIO.
+    """
+    st = _read_structure(text)
+    if len(st) == 0:
+        return []
+    model = st[0]
+    if polymer_keys is None:
+        polymer_keys = _classify_polymer_residues(text, structure=st)
+    if missing_residues is None:
+        missing_residues = _parse_missing_residues(text)
+    declared_links = _covalent_backbone_links(st)
+    has_remark465 = any(missing_residues.values())
+
+    # Group observed amino-acid-like polymer residues by chain id (preserving file order).
+    observed_by_chain: Dict[str, List[Tuple[Dict[str, Any], gemmi.Residue]]] = {}
+    chain_order: List[str] = []
+    for chain in model:
+        for res in chain:
+            key = _res_key(chain.name, res)
+            if key not in polymer_keys or not _is_amino_acid_like(res):
+                continue
+            cid = key[0]
+            if cid not in observed_by_chain:
+                observed_by_chain[cid] = []
+                chain_order.append(cid)
+            observed_by_chain[cid].append(
+                (
+                    _slot(
+                        resid=key[1], icode=key[2], resname=res.name,
+                        observed=True, is_het=res.het_flag == "H",
+                    ),
+                    res,
+                )
+            )
+
+    chains_out: List[Dict] = []
+    for chain_id in chain_order:
+        observed = observed_by_chain[chain_id]
+        slots: List[Dict[str, Any]] = [s for s, _ in observed]
+        residue_of = {id(s): r for s, r in observed}
+
+        # Insert REMARK 465 residues when author numbering is monotonic (merge is unambiguous).
+        monotonic = all(
+            _slot_sort_key(a) <= _slot_sort_key(b) for a, b in zip(slots, slots[1:])
+        )
+        chain_missing = missing_residues.get(chain_id, [])
+        if chain_missing and monotonic:
+            present = {_slot_sort_key(s) for s in slots}
+            extra = [
+                _slot(resid=n, icode=i, resname=name, observed=False, missing_source="remark465")
+                for (n, i, name) in chain_missing
+                if (n, i) not in present
+            ]
+            slots = sorted(slots + extra, key=_slot_sort_key)
+        elif chain_missing:
+            logger.warning(
+                "Chain %s: non-monotonic residue numbering; REMARK 465 residues not inserted.",
+                chain_id,
+            )
+
+        # Flag backbone breaks between consecutive observed residues.
+        final: List[Dict[str, Any]] = []
+        for slot in slots:
+            prev = final[-1] if final else None
+            if prev is not None and prev["observed"] and slot["observed"]:
+                r_prev, r_cur = residue_of[id(prev)], residue_of[id(slot)]
+                k_prev = (chain_id, prev["resid"], prev["icode"])
+                k_cur = (chain_id, slot["resid"], slot["icode"])
+                linked = (
+                    _peptide_linked_by_distance(r_prev, r_cur)
+                    or (k_prev, k_cur) in declared_links
+                )
+                c = _pick_atom(r_prev, ("C",), "C")
+                n = _pick_atom(r_cur, ("N",), "N")
+                if not linked and c is not None and n is not None:
+                    jump = slot["resid"] - prev["resid"]
+                    if (
+                        not has_remark465
+                        and monotonic
+                        and not prev["icode"]
+                        and not slot["icode"]
+                        and 1 < jump <= _MAX_INFERRED_GAP
+                    ):
+                        final.extend(
+                            _slot(resid=n_, icode="", resname="UNK", observed=False, missing_source="inferred")
+                            for n_ in range(prev["resid"] + 1, slot["resid"])
+                        )
+                    else:
+                        slot["break_before"] = True
+            final.append(slot)
 
         chains_out.append(
             {
-                "id": chain.id.strip() or "_",
-                "length": len(seq_chars),
-                "sequence": "".join(seq_chars),
-                "residues": residues,
+                "id": chain_id,
+                "length": len(final),
+                "observed_length": sum(1 for s in final if s["observed"]),
+                "sequence": "".join(s["resn"] if s["observed"] else "-" for s in final),
+                "residues": final,
             }
         )
     return chains_out
+
+
+def _format_resids(slots: List[Dict[str, Any]]) -> str:
+    labels = [f"{s['resid']}{s.get('icode') or ''}" for s in slots]
+    return ", ".join(labels) if len(labels) <= 8 else ", ".join(labels[:8]) + f", … (+{len(labels) - 8})"
+
+
+def _template_chain_warnings(chains: List[Dict]) -> List[str]:
+    """Human-readable summary of unresolved / non-standard residues and breaks."""
+    out: List[str] = []
+    for chain in chains:
+        cid = chain.get("id")
+        residues = chain.get("residues") or []
+        missing = [r for r in residues if not r.get("observed", True)]
+        if missing:
+            inferred = any(r.get("missing_source") == "inferred" for r in missing)
+            out.append(
+                f"Chain {cid}: {len(missing)} unresolved residue(s) without coordinates "
+                f"({_format_resids(missing)})"
+                + (" inferred from a numbering jump at a backbone break" if inferred else "")
+                + ". They are kept as unmapped slots: designed residues placed there are sampled freely."
+            )
+        modified = [r for r in residues if r.get("observed", True) and r.get("is_modified")]
+        if modified:
+            names = sorted({r["resname"] for r in modified})
+            out.append(
+                f"Chain {cid}: {len(modified)} non-standard residue(s) ({', '.join(names)}) "
+                "included; only their backbone N/CA/C/O coordinates are used for threading."
+            )
+        breaks = [r for r in residues if r.get("break_before")]
+        if breaks:
+            out.append(
+                f"Chain {cid}: backbone break(s) before residue(s) {_format_resids(breaks)} "
+                "(no peptide bond in the template). Avoid mapping consecutive designed residues across them."
+            )
+    return out
+
+
+def _residue_index(st: gemmi.Structure) -> Dict[ResidueKey, gemmi.Residue]:
+    index: Dict[ResidueKey, gemmi.Residue] = {}
+    if len(st) == 0:
+        return index
+    for chain in st[0]:
+        for res in chain:
+            index.setdefault(_res_key(chain.name, res), res)
+    return index
+
+
+def resolve_slot_slice(
+    residues: List[Dict[str, Any]],
+    start: Optional[int],
+    end: Optional[int],
+    *,
+    start_icode: Optional[str] = None,
+    end_icode: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Select template slots between author residue numbers ``start`` and ``end``.
+
+    Mirrors ``resolveTemplateSlice`` in the pp-editor frontend (useScaffoldMappings.js):
+    start/end are clamped to the chain; a boundary with an insertion code resolves to
+    that exact slot, otherwise the start resolves to the first slot with that number and
+    the end to the last one, or to the closest lower slot.
+    """
+    if not residues:
+        return []
+    first, last = residues[0]["resid"], residues[-1]["resid"]
+    s = first if start is None else int(start)
+    s = min(max(s, first), last)
+    e = last if end is None else int(end)
+    e = min(max(e, s), last)
+
+    def _resolve(target: int, *, prefer_last: bool, icode: Optional[str]) -> int:
+        if icode is not None:
+            ic = str(icode).strip()
+            for i, r in enumerate(residues):
+                if r["resid"] == target and (r.get("icode") or "") == ic:
+                    return i
+        exact = [i for i, r in enumerate(residues) if r["resid"] == target]
+        if exact:
+            return exact[-1] if prefer_last else exact[0]
+        for i in range(len(residues) - 1, -1, -1):
+            if residues[i]["resid"] <= target:
+                return i
+        return 0
+
+    i0 = _resolve(s, prefer_last=False, icode=start_icode)
+    i1 = _resolve(e, prefer_last=True, icode=end_icode)
+    if i1 < i0:
+        return []
+    return residues[i0:i1 + 1]
+
+
+def extract_slot_backbones(
+    pdb_text: str,
+    chain_id: str,
+    slots: List[Dict[str, Any]],
+) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """Read validated backbone coordinates for each template slot.
+
+    Atoms are located by PDB atom name and element (N, CA, C and O or its terminal
+    aliases), the highest-occupancy altloc is used, and bond lengths are checked
+    against ideal backbone geometry. Atoms failing a check are dropped and reported;
+    unresolved slots carry no atoms. Returns ``(backbones, warnings)`` where each
+    backbone is ``{"resid", "icode", "resname", "atoms": {name: (x, y, z)}}``.
+    """
+    st = _read_structure(pdb_text)
+    index = _residue_index(st)
+    chain_key = _chain_id(chain_id)
+    out: List[Dict[str, Any]] = []
+    warnings: List[str] = []
+
+    for slot in slots:
+        label = f"{chain_id}:{slot.get('resname', '?')}{slot['resid']}{slot.get('icode') or ''}"
+        entry = {
+            "resid": slot["resid"],
+            "icode": slot.get("icode") or "",
+            "resname": slot.get("resname"),
+            "observed": bool(slot.get("observed", True)),
+            "break_before": bool(slot.get("break_before")),
+            "atoms": {},
+        }
+        out.append(entry)
+        if not slot.get("observed", True):
+            continue
+        res = index.get((chain_key, int(slot["resid"]), slot.get("icode") or ""))
+        if res is None:
+            warnings.append(f"{label}: residue not found in template coordinates; left unmapped.")
+            continue
+
+        atoms = {
+            "N": _pick_atom(res, ("N",), "N"),
+            "CA": _pick_atom(res, ("CA",), "C"),
+            "C": _pick_atom(res, ("C",), "C"),
+            "O": _pick_atom(res, _O_ALIASES, "O"),
+        }
+        if atoms["CA"] is None:
+            warnings.append(f"{label}: no alpha carbon (CA); left unmapped.")
+            continue
+
+        kept = {"CA": atoms["CA"]}
+        for (a1, a2), (lo, hi) in _BACKBONE_BOND_RANGES.items():
+            anchor_name, other_name = (a1, a2) if a1 in kept else (a2, a1)
+            anchor, other = kept.get(anchor_name), atoms.get(other_name)
+            if anchor is None or other is None:
+                if other is None and other_name not in kept:
+                    warnings.append(f"{label}: missing backbone atom {other_name}; not constrained.")
+                continue
+            d = anchor.pos.dist(other.pos)
+            if lo <= d <= hi:
+                kept[other_name] = other
+            else:
+                warnings.append(
+                    f"{label}: {a1}-{a2} distance {d:.2f} Å outside [{lo:.2f}, {hi:.2f}]; "
+                    f"atom {other_name} not constrained."
+                )
+
+        entry["atoms"] = {
+            name: (float(a.pos.x), float(a.pos.y), float(a.pos.z)) for name, a in kept.items()
+        }
+
+    return out, warnings
 
 def handle_template_upload(
     pdb_text: str,
@@ -385,6 +918,7 @@ def handle_template_upload(
         ttl_days = Config.SCAFFOLD_TEMPLATES_TTL_DAYS
         doc = {
             "_id": template_id,
+            "schema_version": TEMPLATE_SCHEMA_VERSION,
             "source": source,
             "pdb_path": str(pdb_path),
             "chains": chains,
@@ -418,6 +952,11 @@ def parse_pdb_file(
     if biopython_warnings:
         warnings = list(warnings) + biopython_warnings
 
+    # Polymer membership and unresolved residues rely on records (CONECT, MODRES,
+    # SEQRES, REMARK 465) that Bio.PDB standardization drops: derive them first.
+    polymer_keys = _classify_polymer_residues(pdb_text)
+    missing_residues = _parse_missing_residues(pdb_text)
+
     did_standardize = False
     if standardize:
         standardized_text, std_warnings = _standardize_pdb_text_with_biopython(pdb_text)
@@ -437,7 +976,7 @@ def parse_pdb_file(
 
 
     if backbone_only:
-        backbone_text, bb_warnings = _filter_pdb_backbone_only(pdb_text)
+        backbone_text, bb_warnings = _filter_pdb_backbone_only(pdb_text, polymer_keys)
         if bb_warnings:
             warnings = list(warnings) + list(bb_warnings)
 
@@ -463,7 +1002,12 @@ def parse_pdb_file(
         if rdkit_warning:
             warnings = list(warnings) + [rdkit_warning]
 
-    chains = _chains_from_pdb(text=pdb_text)
+    chains = _chains_from_pdb(
+        text=pdb_text,
+        polymer_keys=polymer_keys,
+        missing_residues=missing_residues,
+    )
+    warnings = list(warnings) + _template_chain_warnings(chains)
 
     source = {
         "type": "upload" if file_storage else "pdb_id" if pdb_id else "unknown",
@@ -493,6 +1037,23 @@ def get_template_by_id(template_id: str, properties: Optional[dict] = None) -> t
         raise ValueError("Unknown template_id")
     pdb_text = Path(doc["pdb_path"]).read_text()
     return pdb_text, doc
+
+
+def get_template_chains(template_id: str) -> Tuple[str, List[Dict], dict]:
+    """Return ``(pdb_text, chains, doc)`` using the stored residue-slot model.
+
+    Templates stored before TEMPLATE_SCHEMA_VERSION 2 only listed ATOM residues;
+    their chains are rebuilt from the stored (standardized) PDB so that the mapping
+    UI and threading enumerate the same slots. REMARK 465 is not available for
+    those files, so unresolved residues can only be inferred from backbone breaks.
+    """
+    pdb_text, doc = get_template_by_id(
+        template_id, properties={"pdb_path": 1, "chains": 1, "schema_version": 1}
+    )
+    chains = doc.get("chains")
+    if doc.get("schema_version") != TEMPLATE_SCHEMA_VERSION or not isinstance(chains, list):
+        chains = _chains_from_pdb(pdb_text)
+    return pdb_text, chains, doc
 
 def delete_expired_templates() -> int:
     """Permanently delete templates whose expires_at has passed.

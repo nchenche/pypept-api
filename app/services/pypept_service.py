@@ -18,19 +18,22 @@ from rdkit.Chem.Draw import rdMolDraw2D, MolsToGridImage
 from rdkit.Geometry import Point3D
 
 from app.services.utils import modify_svg
-from app.services.structures import get_template_by_id
+from app.services.structures import (
+    get_template_chains,
+    resolve_slot_slice,
+    extract_slot_backbones,
+)
 from app.lib.molecules import handle_protonation, protonate_romol_for_ph
 from app.lib.conformer import (
     AtomMapping,
     ScaffoldMapping,
     Template,
-    _get_overlap_match_lengths,
-    _set_atom_mapping_with_masks,
+    assign_mapping_chains,
+    set_atom_mapping_from_slots,
+    align_conformers_to_points,
     get_backbones,
     get_molecule,
     set_offset_backbones,
-    specs_from_scaffold_mappings,
-    load_templates_from_specs,
     set_parameters,
     embed_with_iterative_coordmap,
     preset_backbone_dihedrals,
@@ -1186,7 +1189,13 @@ def generate_conformer_from_template(
         (0.5, 50),
     ],
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
+    report: Optional[dict] = None,
 ):
+    """Embed ``biln`` with backbone coordinates threaded from a stored template.
+
+    ``report`` (optional) is filled with ``template_warnings``: unresolved slots,
+    rejected backbone atoms and inconsistent breaks found while building the mapping.
+    """
     # Merge defaults + overrides without mutating caller input
     embed_params = update_parameters(embed_params)
     logger.info(f"Embedding parameters: {embed_params}")
@@ -1226,45 +1235,43 @@ def generate_conformer_from_template(
     if progress_callback is not None:
         progress_callback({"stage": "templates", "message": "Loading templates"})
 
-    # Retrieve template PDB and document from database
-    _pdb_text, doc = get_template_by_id(template_id, properties={"pdb_path": 1})
-    if not doc:
-        raise ValueError(f"Template with ID {template_id} not found.")
-    pdb_path = doc.get("pdb_path")
-    if not pdb_path:
-        raise ValueError(f"PDB path not found for template ID {template_id}.")
-    logger.debug("Template PDB path retrieved from database")
+    # Residue slots come from the stored template model: the same list the mapping UI
+    # used for start/end/manual_masks (incl. unresolved and non-standard residues).
+    pdb_text, template_chains, _doc = get_template_chains(template_id)
+    chains_by_id = {str(c.get("id")): c for c in template_chains or []}
+    logger.debug("Template PDB and residue slots retrieved")
 
-
-    # Instantiate ScaffoldMapping object
-    mapping_objs = get_mappings(scaffold_mappings)
+    mapping_objs = get_mappings(scaffold_mappings or [])
     logger.debug(f"Total scaffold mappings received: {len(mapping_objs)}")
 
-    # Convert scaffold mappings -> TemplateSpecifications
-    specs = specs_from_scaffold_mappings(
-        pdb_id=pdb_path, scaffold_mappings=mapping_objs
-    )
-
-    # Load templates from specifications
-    templates = load_templates_from_specs(specs)
-
-    # Map enabled mappings to chains (simple case: order == chain index)
     enabled = [sm for sm in mapping_objs if sm.enabled]
-    if len(enabled) != len(templates):
-        raise ValueError(
-            "Enabled scaffold count does not match loaded templates count."
-        )
-
     if len(enabled) > n_chains:
         raise ValueError("More enabled scaffold mappings than BILN chains.")
+    chain_indices = assign_mapping_chains(enabled, n_chains)
 
-    # Assume chain indices 0..len(enabled)-1
-    templates_by_chain: Dict[int, Template] = {}
+    template_warnings: List[str] = []
+    slots_by_chain: Dict[int, List[Dict[str, Any]]] = {}
     masks_by_chain: Dict[int, List[int]] = {}
     template_offsets: List[int] = [0] * n_chains
 
-    for chain_idx, (sm, tmpl) in enumerate(zip(enabled, templates)):
-        templates_by_chain[chain_idx] = tmpl
+    for chain_idx, sm in zip(chain_indices, enabled):
+        chain = chains_by_id.get(str(sm.chain_id))
+        if chain is None:
+            raise ValueError(f"Template chain '{sm.chain_id}' not found in template {template_id}.")
+        slots = resolve_slot_slice(
+            chain.get("residues") or [],
+            sm.start,
+            sm.end,
+            start_icode=sm.start_icode,
+            end_icode=sm.end_icode,
+        )
+        if not slots:
+            raise ValueError(
+                f"No template residues selected for chain '{sm.chain_id}' ({sm.start}-{sm.end})."
+            )
+        slot_backbones, slot_warnings = extract_slot_backbones(pdb_text, str(sm.chain_id), slots)
+        template_warnings.extend(slot_warnings)
+        slots_by_chain[chain_idx] = slot_backbones
         masks_by_chain[chain_idx] = sm.manual_masks or []
         template_offsets[chain_idx] = sm.offset
 
@@ -1278,28 +1285,27 @@ def generate_conformer_from_template(
         bb_by_chain=backbone_by_chain, offsets=template_offsets
     )
 
-    # Overlap match lengths
-    overlap_match_lengths: Dict[int, int] = {}
-    for chain_idx, tmpl in templates_by_chain.items():
-        bb_chain = backbone_by_chain.get(chain_idx, [])
-        match_len = _get_overlap_match_lengths(bb_chain, tmpl.bb_atoms)
-        overlap_match_lengths[chain_idx] = match_len
-
-    # Atom mappings with masks
     atom_mappings_by_chain: Dict[int, AtomMapping] = {}
-    for chain_idx, bb_chain in backbone_by_chain.items():
-        tmpl = templates_by_chain.get(chain_idx)
-        if tmpl is None:
-            continue
-        match_length = overlap_match_lengths[chain_idx]
-        masks = masks_by_chain.get(chain_idx, [])
-        atom_mapping = _set_atom_mapping_with_masks(
+    for chain_idx, slot_backbones in slots_by_chain.items():
+        bb_chain = backbone_by_chain.get(chain_idx, [])
+        atom_mapping, mapping_warnings = set_atom_mapping_from_slots(
             backbone_chain=bb_chain,
-            template=tmpl,
-            match_length=match_length,
-            manual_masks=masks,
+            slot_backbones=slot_backbones,
+            manual_masks=masks_by_chain.get(chain_idx, []),
         )
+        template_warnings.extend(mapping_warnings)
         atom_mappings_by_chain[chain_idx] = atom_mapping
+
+    for msg in template_warnings:
+        logger.warning(f"Template threading: {msg}")
+    if report is not None:
+        report["template_warnings"] = list(template_warnings)
+    if progress_callback is not None and template_warnings:
+        progress_callback({
+            "stage": "mapping",
+            "message": f"Template mapping built with {len(template_warnings)} warning(s)",
+            "warnings": list(template_warnings),
+        })
 
     ####### EMBEDDING ########
     logger.info("Starting embedding process")
@@ -1337,18 +1343,13 @@ def generate_conformer_from_template(
         return None, None
 
     # Optional alignment if not using random coords
-    if not parameters.useRandomCoords and templates_by_chain:
-        first_chain = sorted(templates_by_chain.keys())[0]
-        index_map = atom_mappings_by_chain[first_chain].index_map
-        tmpl = templates_by_chain[first_chain]
-        for conf_id in range(rd_mol.GetNumConformers()):
-            rms = AllChem.AlignMol(
-                rd_mol,
-                tmpl.rdmol,
-                atomMap=index_map,
-                prbCid=conf_id,
-                refCid=0,
-            )
+    if not parameters.useRandomCoords and atom_mappings_by_chain:
+        ref_points = [
+            pair
+            for chain_idx in sorted(atom_mappings_by_chain)
+            for pair in atom_mappings_by_chain[chain_idx].ref_points
+        ]
+        for conf_id, rms in enumerate(align_conformers_to_points(rd_mol, ref_points)):
             logger.info(f"RMSD after alignment (confId={conf_id}): {rms:.3f} Å")
 
     if no_hydrogens:

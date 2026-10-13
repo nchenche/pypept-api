@@ -1,7 +1,7 @@
 import click
 import matplotlib.pyplot as plt
 from pathlib import Path
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import List, Dict, Tuple, Optional, Callable, Any
 import threading
@@ -37,15 +37,21 @@ pdb_ref = ROOT_PATH / "data"
 class AtomMapping:
     position_map: Dict[int, Point3D]
     index_map: List[Tuple[int, int]]
+    # (designed atom index, template coordinates) pairs used for superposition when
+    # the template is described by coordinates only (slot-based threading).
+    ref_points: List[Tuple[int, Point3D]] = field(default_factory=list)
     
 @dataclass
 class ScaffoldMapping:
     enabled: bool
     chain_id: str                # template PDB chain ID
-    start: int                  # 1-based template residue index (inclusive)
-    end: int                    # 1-based template residue index (inclusive)
+    start: int                  # template author residue number (inclusive)
+    end: int                    # template author residue number (inclusive)
     offset: int                 # BILN/pypept residue offset (same semantic as before)
     manual_masks: List[int]      # 0-based indices into templateResidues to *skip*
+    seq_idx: Optional[int] = None  # 0-based BILN chain index this mapping applies to
+    start_icode: Optional[str] = None  # insertion code of the start slot (None: first slot with `start`)
+    end_icode: Optional[str] = None    # insertion code of the end slot (None: last slot with `end`)
 
 @dataclass
 class Template:
@@ -802,6 +808,7 @@ def preset_backbone_dihedrals(mol: Chem.Mol, backbone: Dict, dssp: List[str]):
 def get_mappings(scaffold_mappings: List) -> List[ScaffoldMapping]:
     mapping_objs = []
     for mapping in scaffold_mappings:
+        seq_idx = mapping.get("seq_idx", mapping.get("seqIdx"))
         scaffold_mapping_obj = ScaffoldMapping(
             enabled=mapping["enabled"],
             chain_id=mapping["chain_id"],
@@ -809,9 +816,114 @@ def get_mappings(scaffold_mappings: List) -> List[ScaffoldMapping]:
             end=mapping["end"],
             offset=mapping["offset"],
             manual_masks=mapping["manual_masks"],
+            seq_idx=int(seq_idx) if seq_idx is not None else None,
+            start_icode=mapping.get("start_icode"),
+            end_icode=mapping.get("end_icode"),
         )
         mapping_objs.append(scaffold_mapping_obj)
     return mapping_objs
+
+
+def assign_mapping_chains(enabled: List[ScaffoldMapping], n_chains: int) -> List[int]:
+    """BILN chain index for each enabled mapping.
+
+    Uses ``seq_idx`` when every enabled mapping provides it; payloads without it
+    (older clients/jobs) keep the historical behaviour: k-th enabled mapping -> chain k.
+    """
+    if enabled and all(sm.seq_idx is not None for sm in enabled):
+        indices = [int(sm.seq_idx) for sm in enabled]
+        if len(set(indices)) != len(indices):
+            raise ValueError("Several scaffold mappings target the same BILN chain.")
+        for idx in indices:
+            if not 0 <= idx < n_chains:
+                raise ValueError(
+                    f"Scaffold mapping targets BILN chain {idx}, but the sequence has {n_chains} chain(s)."
+                )
+        return indices
+    return list(range(len(enabled)))
+
+
+def set_atom_mapping_from_slots(
+    backbone_chain: List[Dict[str, int]],
+    slot_backbones: List[Dict[str, Any]],
+    manual_masks: List[int],
+) -> Tuple[AtomMapping, List[str]]:
+    """Pair designed backbone atoms with template slot coordinates by position.
+
+    Position ``j`` pairs the j-th designed monomer (after offset) with the j-th
+    template slot. Masked positions, non-amino-acid monomers and template slots
+    without validated coordinates (unresolved residues) are left unconstrained.
+    """
+    cmap: Dict[int, Point3D] = {}
+    ref_points: List[Tuple[int, Point3D]] = []
+    warnings: List[str] = []
+    masks = set(manual_masks or [])
+
+    L = min(len(backbone_chain), len(slot_backbones))
+    mapped_positions: List[int] = []
+    for j in range(L):
+        if j in masks:
+            continue
+        bb_atom = backbone_chain[j]
+        if not bb_atom:
+            continue
+        slot = slot_backbones[j]
+        atoms = slot.get("atoms") or {}
+        if not atoms:
+            continue
+        constrained = False
+        for name in ("N", "CA", "C", "O"):
+            atom_idx = bb_atom.get(name)
+            xyz = atoms.get(name)
+            if atom_idx is None or xyz is None:
+                continue
+            p = Point3D(*xyz)
+            cmap[int(atom_idx)] = p
+            ref_points.append((int(atom_idx), p))
+            constrained = True
+        if constrained:
+            mapped_positions.append(j)
+
+    mapped = set(mapped_positions)
+    for j in mapped_positions:
+        if j - 1 in mapped and slot_backbones[j].get("break_before"):
+            prev, cur = slot_backbones[j - 1], slot_backbones[j]
+            warnings.append(
+                f"Template backbone break between residues {prev['resid']}{prev.get('icode') or ''} "
+                f"and {cur['resid']}{cur.get('icode') or ''} while the designed residues are bonded; "
+                "the constraints are geometrically inconsistent (consider masking one of them)."
+            )
+
+    return AtomMapping(position_map=cmap, index_map=[], ref_points=ref_points), warnings
+
+
+def align_conformers_to_points(
+    mol: Chem.Mol,
+    ref_points: List[Tuple[int, Point3D]],
+) -> List[float]:
+    """Rigidly superimpose every conformer onto template coordinates.
+
+    Equivalent to ``AlignMol`` with an atom map, but the reference is a list of
+    coordinates, so the template never needs to be an RDKit molecule.
+    Returns the RMSD (Å) per conformer.
+    """
+    from rdkit.Numerics import rdAlignment
+
+    if len(ref_points) < 3:
+        return []
+    ref = np.array([[p.x, p.y, p.z] for _, p in ref_points], dtype=float)
+    rmsds: List[float] = []
+    for conf in mol.GetConformers():
+        probe = np.array(
+            [list(conf.GetAtomPosition(idx)) for idx, _ in ref_points], dtype=float
+        )
+        _ssd, transform = rdAlignment.GetAlignmentTransform(ref, probe)
+        rdMolTransforms.TransformConformer(conf, transform)
+        moved = np.array(
+            [list(conf.GetAtomPosition(idx)) for idx, _ in ref_points], dtype=float
+        )
+        rmsds.append(float(np.sqrt(((moved - ref) ** 2).sum(axis=1).mean())))
+    return rmsds
 
 def get_molecule(
     biln: str,
