@@ -347,17 +347,82 @@ def allocate_template_path() -> tuple[str, Path]:
     path = Config.SCAFFOLD_FOLDER / f"{template_id}.pdb"
     return template_id, path
 
-def _load_pdb_text(file_storage, pdb_id: str | None) -> str:
+def _looks_like_mmcif(text: str) -> bool:
+    if not isinstance(text, str):
+        return False
+    return text.lstrip().startswith("data_") or "_atom_site." in text
+
+
+def _mmcif_to_pdb(text: str) -> str:
+    """Convert mmCIF text to PDB text with gemmi, keeping SEQRES/LINK records and
+    writing REMARK 465 from ``_pdbx_unobs_or_zero_occ_residues`` so unresolved
+    residues are handled exactly as for PDB uploads.
+
+    Raises ValueError when the structure cannot be represented in PDB format.
+    """
+    try:
+        block = gemmi.cif.read_string(text).sole_block()
+        st = gemmi.make_structure_from_block(block)
+    except Exception as exc:
+        raise ValueError(f"Failed to read mmCIF: {exc}") from exc
+    if len(st) == 0:
+        raise ValueError("mmCIF contains no model.")
+
+    st.setup_entities()
+    st.merge_chain_parts()
+    model = st[0]
+    long_names = sorted({ch.name for ch in model if len(ch.name) > 1})
+    if long_names:
+        raise ValueError(
+            "mmCIF chain identifiers longer than one character cannot be represented in PDB format "
+            f"({', '.join(long_names[:5])}{'…' if len(long_names) > 5 else ''}). "
+            "Please extract the chains of interest before uploading."
+        )
+    if model.count_atom_sites() > 99999:
+        raise ValueError("Structure too large for PDB format (more than 99,999 atoms).")
+
+    pdb_text = st.make_pdb_string()
+
+    first_model = str(model.num)
+    remark465: List[str] = []
+    table = block.find(
+        "_pdbx_unobs_or_zero_occ_residues.",
+        ["PDB_model_num", "polymer_flag", "occupancy_flag", "auth_asym_id",
+         "auth_comp_id", "auth_seq_id", "?PDB_ins_code"],
+    )
+    for row in table:
+        if row.str(0) != first_model or row.str(1) != "Y" or row.str(2) != "1":
+            continue
+        icode = row.str(6) if row.has(6) else ""
+        icode = "" if icode in ("?", ".") else icode
+        remark465.append(
+            f"REMARK 465     {row.str(4):>3} {row.str(3)} {row.str(5):>5}{icode[:1]}"
+        )
+    if remark465:
+        header = ["REMARK 465 MISSING RESIDUES", "REMARK 465   M RES C SSSEQI"] + remark465
+        pdb_text = "\n".join(header) + "\n" + pdb_text
+    return pdb_text
+
+
+def _load_pdb_text(file_storage, pdb_id: str | None) -> Tuple[str, str]:
+    """Return ``(text, input_format)`` where input_format is "pdb" or "mmcif"."""
     if file_storage:
         raw = file_storage.read()
-        return raw.decode("utf-8", errors="ignore")
-    if pdb_id:
+        text = raw.decode("utf-8", errors="ignore")
+    elif pdb_id:
         pdb_id = pdb_id.strip().upper()
-        url = f"https://files.rcsb.org/download/{pdb_id}.pdb"
-        resp = requests.get(url, timeout=15)
+        resp = requests.get(f"https://files.rcsb.org/download/{pdb_id}.pdb", timeout=15)
+        if resp.status_code == 404:
+            # Large entries are only distributed as mmCIF.
+            resp = requests.get(f"https://files.rcsb.org/download/{pdb_id}.cif", timeout=30)
         resp.raise_for_status()
-        return resp.text
-    raise ValueError("No file or pdb_id provided.")
+        text = resp.text
+    else:
+        raise ValueError("No file or pdb_id provided.")
+
+    if _looks_like_mmcif(text):
+        return _mmcif_to_pdb(text), "mmcif"
+    return text, "pdb"
 
 # ---------------------------------------------------------------------------
 # Template residue model
@@ -830,6 +895,37 @@ def resolve_slot_slice(
     return residues[i0:i1 + 1]
 
 
+def _template_chirality(res: gemmi.Residue) -> Optional[str]:
+    """Handedness of a template residue from its coordinates: "L", "D", "achiral"
+    or None (undetermined). Positive (N-CA).((C-CA)x(CB-CA)) is L."""
+    n = _pick_atom(res, ("N",), "N")
+    ca = _pick_atom(res, ("CA",), "C")
+    c = _pick_atom(res, ("C",), "C")
+    cb = _pick_atom(res, ("CB",), "C")
+    if ca is None:
+        return None
+    if cb is None:
+        # Glycine, or alpha,alpha-disubstituted residues such as AIB (CB1/CB2).
+        if res.name.upper() == "GLY" or (
+            _pick_atom(res, ("CB1",), "C") and _pick_atom(res, ("CB2",), "C")
+        ):
+            return "achiral"
+        return None
+    if n is None or c is None:
+        return None
+    v1 = n.pos - ca.pos
+    v2 = c.pos - ca.pos
+    v3 = cb.pos - ca.pos
+    volume = v1.dot(v2.cross(v3))
+    if abs(volume) < 0.5:
+        return None
+    return "L" if volume > 0 else "D"
+
+
+def _issue(code: str, severity: str, message: str) -> Dict[str, str]:
+    return {"code": code, "severity": severity, "message": message}
+
+
 def extract_slot_backbones(
     pdb_text: str,
     chain_id: str,
@@ -840,33 +936,47 @@ def extract_slot_backbones(
     Atoms are located by PDB atom name and element (N, CA, C and O or its terminal
     aliases), the highest-occupancy altloc is used, and bond lengths are checked
     against ideal backbone geometry. Atoms failing a check are dropped and reported;
-    unresolved slots carry no atoms. Returns ``(backbones, warnings)`` where each
-    backbone is ``{"resid", "icode", "resname", "atoms": {name: (x, y, z)}}``.
+    unresolved slots carry no atoms.
+
+    Returns ``(backbones, warnings)``. Each backbone is ``{"resid", "icode",
+    "resname", "observed", "break_before", "chirality", "atoms": {name: (x, y, z)},
+    "issues": [{"code", "severity", "message"}]}``; ``warnings`` lists the messages
+    of warning-level issues.
     """
     st = _read_structure(pdb_text)
     index = _residue_index(st)
     chain_key = _chain_id(chain_id)
     out: List[Dict[str, Any]] = []
-    warnings: List[str] = []
 
     for slot in slots:
         label = f"{chain_id}:{slot.get('resname', '?')}{slot['resid']}{slot.get('icode') or ''}"
+        issues: List[Dict[str, str]] = []
         entry = {
             "resid": slot["resid"],
             "icode": slot.get("icode") or "",
             "resname": slot.get("resname"),
             "observed": bool(slot.get("observed", True)),
             "break_before": bool(slot.get("break_before")),
+            "chirality": None,
             "atoms": {},
+            "issues": issues,
         }
         out.append(entry)
         if not slot.get("observed", True):
+            issues.append(_issue(
+                "unresolved", "info",
+                f"{label}: unresolved in the template (no coordinates); the designed residue is sampled freely.",
+            ))
             continue
         res = index.get((chain_key, int(slot["resid"]), slot.get("icode") or ""))
         if res is None:
-            warnings.append(f"{label}: residue not found in template coordinates; left unmapped.")
+            issues.append(_issue(
+                "residue_not_found", "warning",
+                f"{label}: residue not found in template coordinates; left unmapped.",
+            ))
             continue
 
+        entry["chirality"] = _template_chirality(res)
         atoms = {
             "N": _pick_atom(res, ("N",), "N"),
             "CA": _pick_atom(res, ("CA",), "C"),
@@ -874,7 +984,7 @@ def extract_slot_backbones(
             "O": _pick_atom(res, _O_ALIASES, "O"),
         }
         if atoms["CA"] is None:
-            warnings.append(f"{label}: no alpha carbon (CA); left unmapped.")
+            issues.append(_issue("no_alpha_carbon", "warning", f"{label}: no alpha carbon (CA); left unmapped."))
             continue
 
         kept = {"CA": atoms["CA"]}
@@ -883,21 +993,26 @@ def extract_slot_backbones(
             anchor, other = kept.get(anchor_name), atoms.get(other_name)
             if anchor is None or other is None:
                 if other is None and other_name not in kept:
-                    warnings.append(f"{label}: missing backbone atom {other_name}; not constrained.")
+                    issues.append(_issue(
+                        "missing_atom", "warning",
+                        f"{label}: missing backbone atom {other_name}; not constrained.",
+                    ))
                 continue
             d = anchor.pos.dist(other.pos)
             if lo <= d <= hi:
                 kept[other_name] = other
             else:
-                warnings.append(
+                issues.append(_issue(
+                    "bond_length", "warning",
                     f"{label}: {a1}-{a2} distance {d:.2f} Å outside [{lo:.2f}, {hi:.2f}]; "
-                    f"atom {other_name} not constrained."
-                )
+                    f"atom {other_name} not constrained.",
+                ))
 
         entry["atoms"] = {
             name: (float(a.pos.x), float(a.pos.y), float(a.pos.z)) for name, a in kept.items()
         }
 
+    warnings = [i["message"] for e in out for i in e["issues"] if i["severity"] != "info"]
     return out, warnings
 
 def handle_template_upload(
@@ -941,7 +1056,7 @@ def parse_pdb_file(
     sanitize: bool = True,
     rdkit_validate: bool = True,
 ) -> Dict:
-    pdb_text = _load_pdb_text(file_storage, pdb_id)
+    pdb_text, input_format = _load_pdb_text(file_storage, pdb_id)
     logger.debug(f"Loaded PDB text ({len(pdb_text)} chars) for pdb_id={pdb_id or 'uploaded_file'}")
 
     warnings, errors = _validate_pdb_text(pdb_text)
@@ -1020,6 +1135,7 @@ def parse_pdb_file(
         "standardized": bool(did_standardize),
         "backbone_only_requested": bool(backbone_only),
         "backbone_only": bool(backbone_only),
+        "input_format": input_format,
         "rdkit_validate_requested": bool(rdkit_validate),
     }
     if did_standardize:

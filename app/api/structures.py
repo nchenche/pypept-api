@@ -72,6 +72,8 @@ def parse_pdb():
         client_messages = list(warnings or [])
         if standardization_message:
             client_messages.append(standardization_message)
+        if (source or {}).get("input_format") == "mmcif":
+            client_messages.append("Input mmCIF was converted to PDB format by pypept-api (gemmi).")
 
         logger.info(f"PDB parsing successful for pdb_id={pdb_id or 'uploaded_file'}")
 

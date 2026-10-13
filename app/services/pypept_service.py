@@ -29,7 +29,7 @@ from app.lib.conformer import (
     ScaffoldMapping,
     Template,
     assign_mapping_chains,
-    set_atom_mapping_from_slots,
+    build_slot_mapping,
     align_conformers_to_points,
     get_backbones,
     get_molecule,
@@ -1171,6 +1171,116 @@ def generate_conformer(
     return result, rd_mol
 
 
+def build_template_mapping(
+    *,
+    pp_mol: Molecule,
+    n_chains: int,
+    template_id: str,
+    scaffold_mappings: list | None,
+) -> Tuple[Dict[int, AtomMapping], Dict[str, Any]]:
+    """Build template coordinate constraints and a per-position report.
+
+    Shared by conformer generation and the mapping dry-run endpoint so that the
+    editor shows exactly what the job will apply. Raises ValueError for invalid
+    mappings (unknown chain, empty selection, chain pairing errors).
+
+    Report shape::
+
+        {"chains": [{"seq_idx", "chain_id", "start", "end", "start_icode", "end_icode",
+                     "positions": [...], "summary": {...}}],
+         "issues": [{"seq_idx", "index", "code", "severity", "message"}],
+         "warnings": [str], "blocking": bool, "anchors_total": int}
+    """
+    pdb_text, template_chains, _doc = get_template_chains(template_id)
+    chains_by_id = {str(c.get("id")): c for c in template_chains or []}
+
+    mapping_objs = get_mappings(scaffold_mappings or [])
+    enabled = [sm for sm in mapping_objs if sm.enabled]
+    if len(enabled) > n_chains:
+        raise ValueError("More enabled scaffold mappings than BILN chains.")
+    chain_indices = assign_mapping_chains(enabled, n_chains)
+
+    backbone_by_chain = get_backbones(molecule=pp_mol, add_chirality=True)
+    offsets: List[int] = [0] * n_chains
+    for chain_idx, sm in zip(chain_indices, enabled):
+        offsets[chain_idx] = sm.offset
+    backbone_by_chain = set_offset_backbones(bb_by_chain=backbone_by_chain, offsets=offsets)
+
+    atom_mappings_by_chain: Dict[int, AtomMapping] = {}
+    report_chains: List[Dict[str, Any]] = []
+    flat_issues: List[Dict[str, Any]] = []
+
+    for chain_idx, sm in zip(chain_indices, enabled):
+        chain = chains_by_id.get(str(sm.chain_id))
+        if chain is None:
+            raise ValueError(f"Template chain '{sm.chain_id}' not found in template {template_id}.")
+        slots = resolve_slot_slice(
+            chain.get("residues") or [],
+            sm.start,
+            sm.end,
+            start_icode=sm.start_icode,
+            end_icode=sm.end_icode,
+        )
+        if not slots:
+            raise ValueError(
+                f"No template residues selected for chain '{sm.chain_id}' ({sm.start}-{sm.end})."
+            )
+        slot_backbones, _slot_warnings = extract_slot_backbones(pdb_text, str(sm.chain_id), slots)
+        atom_mapping, positions = build_slot_mapping(
+            backbone_chain=backbone_by_chain.get(chain_idx, []),
+            slot_backbones=slot_backbones,
+            manual_masks=sm.manual_masks or [],
+        )
+        atom_mappings_by_chain[chain_idx] = atom_mapping
+
+        summary: Dict[str, int] = {}
+        for pos in positions:
+            summary[pos["status"]] = summary.get(pos["status"], 0) + 1
+            for issue in pos["issues"]:
+                summary[issue["severity"]] = summary.get(issue["severity"], 0) + 1
+                flat_issues.append({"seq_idx": chain_idx, "index": pos["index"], **issue})
+        report_chains.append({
+            "seq_idx": chain_idx,
+            "chain_id": str(sm.chain_id),
+            "start": sm.start,
+            "end": sm.end,
+            "start_icode": sm.start_icode,
+            "end_icode": sm.end_icode,
+            "anchors": len(atom_mapping.position_map),
+            "positions": positions,
+            "summary": summary,
+        })
+
+    report = {
+        "chains": report_chains,
+        "issues": flat_issues,
+        "warnings": [i["message"] for i in flat_issues if i["severity"] in ("warning", "error")],
+        "blocking": any(i["severity"] == "error" for i in flat_issues),
+        "anchors_total": sum(len(m.position_map) for m in atom_mappings_by_chain.values()),
+    }
+    return atom_mappings_by_chain, report
+
+
+def template_mapping_report(
+    biln: str,
+    template_id: str,
+    scaffold_mappings: list | None,
+    *,
+    db_name: str = "pepedit",
+    owner_id: str | None = None,
+) -> Dict[str, Any]:
+    """Dry run of the template mapping (no embedding) for the editor pre-flight check."""
+    _rd_mol, pp_mol, pp_seq = get_molecule(biln, db_name=db_name, owner_id=owner_id)
+    n_chains = pp_seq.s_chains["s_nChains"]
+    _mappings, report = build_template_mapping(
+        pp_mol=pp_mol,
+        n_chains=n_chains,
+        template_id=template_id,
+        scaffold_mappings=scaffold_mappings,
+    )
+    return report
+
+
 def generate_conformer_from_template(
     biln: str,
     template_id: str = None,
@@ -1229,77 +1339,24 @@ def generate_conformer_from_template(
     rd_mol = Chem.AddHs(rd_mol)
     Conformer.fix_hydrogen_atom_names(rd_mol)
 
-    ####### SETTING UP TEMPLATES ########
-    logger.info("Setting up templates from scaffold mappings")
-
+    ####### SETTING UP TEMPLATES AND ATOM MAPPING ########
+    logger.info("Setting up template atom mappings")
     if progress_callback is not None:
-        progress_callback({"stage": "templates", "message": "Loading templates"})
+        progress_callback({"stage": "mapping", "message": "Building template atom mappings"})
 
-    # Residue slots come from the stored template model: the same list the mapping UI
-    # used for start/end/manual_masks (incl. unresolved and non-standard residues).
-    pdb_text, template_chains, _doc = get_template_chains(template_id)
-    chains_by_id = {str(c.get("id")): c for c in template_chains or []}
-    logger.debug("Template PDB and residue slots retrieved")
-
-    mapping_objs = get_mappings(scaffold_mappings or [])
-    logger.debug(f"Total scaffold mappings received: {len(mapping_objs)}")
-
-    enabled = [sm for sm in mapping_objs if sm.enabled]
-    if len(enabled) > n_chains:
-        raise ValueError("More enabled scaffold mappings than BILN chains.")
-    chain_indices = assign_mapping_chains(enabled, n_chains)
-
-    template_warnings: List[str] = []
-    slots_by_chain: Dict[int, List[Dict[str, Any]]] = {}
-    masks_by_chain: Dict[int, List[int]] = {}
-    template_offsets: List[int] = [0] * n_chains
-
-    for chain_idx, sm in zip(chain_indices, enabled):
-        chain = chains_by_id.get(str(sm.chain_id))
-        if chain is None:
-            raise ValueError(f"Template chain '{sm.chain_id}' not found in template {template_id}.")
-        slots = resolve_slot_slice(
-            chain.get("residues") or [],
-            sm.start,
-            sm.end,
-            start_icode=sm.start_icode,
-            end_icode=sm.end_icode,
-        )
-        if not slots:
-            raise ValueError(
-                f"No template residues selected for chain '{sm.chain_id}' ({sm.start}-{sm.end})."
-            )
-        slot_backbones, slot_warnings = extract_slot_backbones(pdb_text, str(sm.chain_id), slots)
-        template_warnings.extend(slot_warnings)
-        slots_by_chain[chain_idx] = slot_backbones
-        masks_by_chain[chain_idx] = sm.manual_masks or []
-        template_offsets[chain_idx] = sm.offset
-
-    ####### SETTING UP ATOM MAPPING ########
-    logger.info("Setting up atom mappings for embedding")
-
-    if progress_callback is not None:
-        progress_callback({"stage": "mapping", "message": "Building atom mappings"})
-    backbone_by_chain = get_backbones(molecule=pp_mol)
-    backbone_by_chain = set_offset_backbones(
-        bb_by_chain=backbone_by_chain, offsets=template_offsets
+    atom_mappings_by_chain, mapping_report = build_template_mapping(
+        pp_mol=pp_mol,
+        n_chains=n_chains,
+        template_id=template_id,
+        scaffold_mappings=scaffold_mappings,
     )
-
-    atom_mappings_by_chain: Dict[int, AtomMapping] = {}
-    for chain_idx, slot_backbones in slots_by_chain.items():
-        bb_chain = backbone_by_chain.get(chain_idx, [])
-        atom_mapping, mapping_warnings = set_atom_mapping_from_slots(
-            backbone_chain=bb_chain,
-            slot_backbones=slot_backbones,
-            manual_masks=masks_by_chain.get(chain_idx, []),
-        )
-        template_warnings.extend(mapping_warnings)
-        atom_mappings_by_chain[chain_idx] = atom_mapping
+    template_warnings = mapping_report["warnings"]
 
     for msg in template_warnings:
         logger.warning(f"Template threading: {msg}")
     if report is not None:
         report["template_warnings"] = list(template_warnings)
+        report["template_report"] = mapping_report
     if progress_callback is not None and template_warnings:
         progress_callback({
             "stage": "mapping",
@@ -1325,16 +1382,27 @@ def generate_conformer_from_template(
     )
 
     # coord_maps list to drive iterative embedding
-    coord_maps = [m.position_map for m in atom_mappings_by_chain.values()]
+    coord_maps = [m.position_map for m in atom_mappings_by_chain.values() if m.position_map]
 
-    result = embed_with_iterative_coordmap(
-        rd_mol,
-        coord_maps,
-        parameters=parameters,
-        mapping_ratios=mapping_ratios,
-        numConfs=num_confs,
-        progress_callback=progress_callback,
-    )
+    if coord_maps:
+        result = embed_with_iterative_coordmap(
+            rd_mol,
+            coord_maps,
+            parameters=parameters,
+            mapping_ratios=mapping_ratios,
+            numConfs=num_confs,
+            progress_callback=progress_callback,
+        )
+    else:
+        # Every template position is masked/unresolved: plain (unguided) embedding.
+        logger.info("No template anchors; embedding without coordinate constraints.")
+        result = iterative_embed(
+            rd_mol,
+            None,
+            parameters=parameters,
+            numConfs=num_confs,
+            progress_callback=progress_callback,
+        )
 
     if not result:
         logger.error("Embedding failed for all conformers.")
@@ -1342,8 +1410,8 @@ def generate_conformer_from_template(
             progress_callback({"stage": "failed", "message": "Embedding failed"})
         return None, None
 
-    # Optional alignment if not using random coords
-    if not parameters.useRandomCoords and atom_mappings_by_chain:
+    # Superpose the result on the template frame (no-op without anchors).
+    if atom_mappings_by_chain:
         ref_points = [
             pair
             for chain_idx in sorted(atom_mappings_by_chain)

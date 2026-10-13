@@ -310,3 +310,150 @@ def test_align_conformers_to_points_recovers_rigid_motion():
     rmsds = align_conformers_to_points(mol, ref)
     assert len(rmsds) == 1 and rmsds[0] < 1e-3
     assert align_conformers_to_points(mol, ref[:2]) == []
+
+
+# --------------------------------------------------------------------------
+# Chirality, per-position report and dry-run endpoint
+# --------------------------------------------------------------------------
+
+def _mirror(lines):
+    """Invert x: turns L residues into D (mirror image)."""
+    return [ln[:30] + f"{-float(ln[30:38]):8.3f}" + ln[38:] for ln in lines]
+
+
+def test_template_chirality_from_coordinates():
+    lines = _peptide_atom_lines("AGAAAAAA")
+    lines = _set_residue(lines, 4, resname="AIB", het=True)
+    lines = [ln.replace(" CB  AIB", " CB1 AIB") for ln in lines]
+    # Add a second beta carbon to AIB (copy of CB1 shifted) to make it achiral by name.
+    cb1 = next(ln for ln in lines if ln[17:20] == "AIB" and ln[12:16] == " CB1")
+    lines.append(cb1[:12] + " CB2" + cb1[16:30] + f"{float(cb1[30:38]) + 1.0:8.3f}" + cb1[38:])
+    text = _pdb(lines)
+    chain = _chain(_chains_from_pdb(text))
+    backbones, _ = extract_slot_backbones(text, "A", chain["residues"])
+    chir = {b["resid"]: b["chirality"] for b in backbones}
+    assert chir[1] == "L" and chir[2] == "achiral" and chir[4] == "achiral"
+
+    mirrored = _pdb(_mirror(_peptide_atom_lines("AAAA")))
+    chain = _chain(_chains_from_pdb(mirrored))
+    backbones, _ = extract_slot_backbones(mirrored, "A", chain["residues"])
+    assert {b["chirality"] for b in backbones} == {"D"}
+
+
+def test_build_slot_mapping_statuses_and_issues():
+    from app.lib.conformer import build_slot_mapping
+
+    slots = [_slot_bb(1), _slot_bb(2), _slot_bb(3, atoms=False), _slot_bb(4), _slot_bb(5), _slot_bb(6)]
+    for s in slots:
+        s["chirality"] = "L"
+    slots[2]["issues"] = [{"code": "unresolved", "severity": "info", "message": "unresolved"}]
+    slots[3]["atoms"] = {"CA": (1.0, 0.0, 4.0)}  # partial
+    backbone_chain = [
+        {**_design_bb(0), "chirality": "D"},  # mismatch
+        {},                                   # non-amino-acid monomer
+        _design_bb(2),
+        _design_bb(3),
+        _design_bb(4),
+    ]
+    _mapping, positions = build_slot_mapping(backbone_chain, slots, manual_masks=[4])
+    assert [p["status"] for p in positions] == [
+        "constrained", "not_amino_acid", "unresolved", "partial", "masked", "beyond_design",
+    ]
+    assert [i["code"] for i in positions[0]["issues"]] == ["chirality_mismatch"]
+    assert positions[2]["issues"][0]["severity"] == "info"
+    assert positions[3]["anchors"] == 1
+
+
+def test_build_slot_mapping_flags_break_between_constrained_positions():
+    from app.lib.conformer import build_slot_mapping
+
+    _m, positions = build_slot_mapping(
+        [_design_bb(0), _design_bb(1)], [_slot_bb(1), _slot_bb(9, break_before=True)], []
+    )
+    issue = positions[1]["issues"][0]
+    assert issue["code"] == "break_between_mapped" and issue["severity"] == "error"
+
+
+def test_template_mapping_report_endpoint_contract(client, monkeypatch):
+    from app.services import pypept_service
+
+    calls = {}
+
+    def fake_report(biln, template_id, scaffold_mappings, *, db_name, owner_id):
+        calls.update(biln=biln, template_id=template_id, owner_id=owner_id)
+        if template_id == "bad":
+            raise ValueError("Template chain 'Z' not found")
+        return {"chains": [], "issues": [], "warnings": [], "blocking": False, "anchors_total": 0}
+
+    monkeypatch.setattr(pypept_service, "template_mapping_report", fake_report)
+    url = "/api/core/molecules/template_mapping_report"
+
+    r = client.post(url, json={"biln": "A-A", "template_id": "t1", "scaffold_mappings": [], "owner_id": "o1"})
+    assert r.status_code == 200 and r.get_json()["data"]["blocking"] is False
+    assert calls == {"biln": "A-A", "template_id": "t1", "owner_id": "o1"}
+
+    assert client.post(url, json={"template_id": "t1"}).status_code == 400
+    r = client.post(url, json={"biln": "A", "template_id": "bad"})
+    assert r.status_code == 400 and "not found" in r.get_json()["message"]
+
+
+# --------------------------------------------------------------------------
+# mmCIF input
+# --------------------------------------------------------------------------
+
+def _mmcif_from_pdb(pdb_text, unobs_rows=()):
+    import gemmi
+
+    st = gemmi.read_pdb_string(pdb_text)
+    st.setup_entities()
+    text = st.make_mmcif_document().as_string()
+    if unobs_rows:
+        loop = [
+            "loop_",
+            "_pdbx_unobs_or_zero_occ_residues.id",
+            "_pdbx_unobs_or_zero_occ_residues.PDB_model_num",
+            "_pdbx_unobs_or_zero_occ_residues.polymer_flag",
+            "_pdbx_unobs_or_zero_occ_residues.occupancy_flag",
+            "_pdbx_unobs_or_zero_occ_residues.auth_asym_id",
+            "_pdbx_unobs_or_zero_occ_residues.auth_comp_id",
+            "_pdbx_unobs_or_zero_occ_residues.auth_seq_id",
+            "_pdbx_unobs_or_zero_occ_residues.PDB_ins_code",
+        ]
+        loop += [f"{i + 1} 1 Y 1 {c} {n} {s} ?" for i, (c, n, s) in enumerate(unobs_rows)]
+        text = text.rstrip() + "\n" + "\n".join(loop) + "\n"
+    return text
+
+
+def test_mmcif_is_converted_with_unresolved_residues():
+    from app.services.structures import _load_pdb_text, _looks_like_mmcif
+
+    class _Upload:
+        def __init__(self, text):
+            self._b = text.encode()
+            self.filename = "t.cif"
+
+        def read(self):
+            return self._b
+
+    lines = _drop_residues(_set_residue(_peptide_atom_lines(), 3, resname="AIB", het=True), [5])
+    cif = _mmcif_from_pdb(_pdb(lines), unobs_rows=[("A", "ALA", 5)])
+    assert _looks_like_mmcif(cif)
+
+    text, fmt = _load_pdb_text(_Upload(cif), None)
+    assert fmt == "mmcif"
+    assert "REMARK 465     ALA A     5" in text
+    chain = _chain(_chains_from_pdb(text))
+    assert [r["resid"] for r in chain["residues"]] == list(range(1, 9))
+    assert chain["residues"][2]["resname"] == "AIB" and chain["residues"][2]["is_het"]
+    assert chain["residues"][4]["observed"] is False
+
+
+def test_mmcif_with_long_chain_ids_is_rejected():
+    import gemmi
+    from app.services.structures import _mmcif_to_pdb
+
+    st = gemmi.read_pdb_string(_pdb(_peptide_atom_lines("AAA")))
+    st[0]["A"].name = "AAA"
+    st.setup_entities()
+    with pytest.raises(ValueError, match="longer than one character"):
+        _mmcif_to_pdb(st.make_mmcif_document().as_string())

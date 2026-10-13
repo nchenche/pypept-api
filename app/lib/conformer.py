@@ -843,35 +843,66 @@ def assign_mapping_chains(enabled: List[ScaffoldMapping], n_chains: int) -> List
     return list(range(len(enabled)))
 
 
-def set_atom_mapping_from_slots(
-    backbone_chain: List[Dict[str, int]],
+def build_slot_mapping(
+    backbone_chain: List[Dict[str, Any]],
     slot_backbones: List[Dict[str, Any]],
     manual_masks: List[int],
-) -> Tuple[AtomMapping, List[str]]:
+) -> Tuple[AtomMapping, List[Dict[str, Any]]]:
     """Pair designed backbone atoms with template slot coordinates by position.
 
     Position ``j`` pairs the j-th designed monomer (after offset) with the j-th
     template slot. Masked positions, non-amino-acid monomers and template slots
     without validated coordinates (unresolved residues) are left unconstrained.
+
+    Returns the atom mapping and one record per template slot::
+
+        {"index", "resid", "icode", "resname", "status", "anchors",
+         "template_chirality", "designed_chirality", "issues": [{code, severity, message}]}
+
+    ``status`` is one of ``constrained``, ``partial`` (some backbone atoms dropped),
+    ``unconstrained`` (no usable coordinates), ``unresolved``, ``masked``,
+    ``not_amino_acid`` (designed monomer without alpha backbone) or ``beyond_design``.
     """
     cmap: Dict[int, Point3D] = {}
     ref_points: List[Tuple[int, Point3D]] = []
-    warnings: List[str] = []
     masks = set(manual_masks or [])
+    positions: List[Dict[str, Any]] = []
 
-    L = min(len(backbone_chain), len(slot_backbones))
-    mapped_positions: List[int] = []
-    for j in range(L):
+    for j, slot in enumerate(slot_backbones):
+        label = f"{slot.get('resname') or '?'}{slot['resid']}{slot.get('icode') or ''}"
+        bb_atom = backbone_chain[j] if j < len(backbone_chain) else None
+        record: Dict[str, Any] = {
+            "index": j,
+            "resid": slot["resid"],
+            "icode": slot.get("icode") or "",
+            "resname": slot.get("resname"),
+            "status": "constrained",
+            "anchors": 0,
+            "template_chirality": slot.get("chirality"),
+            "designed_chirality": (bb_atom or {}).get("chirality"),
+            "issues": [],
+        }
+        positions.append(record)
+
+        if bb_atom is None:
+            record["status"] = "beyond_design"
+            continue
         if j in masks:
+            record["status"] = "masked"
             continue
-        bb_atom = backbone_chain[j]
         if not bb_atom:
+            record["status"] = "not_amino_acid"
+            record["issues"].append({
+                "code": "designed_not_amino_acid", "severity": "info",
+                "message": f"Template {label}: the designed monomer here has no alpha-amino-acid backbone; not constrained.",
+            })
             continue
-        slot = slot_backbones[j]
+
+        record["issues"].extend(slot.get("issues") or [])
+        if not slot.get("observed", True):
+            record["status"] = "unresolved"
+            continue
         atoms = slot.get("atoms") or {}
-        if not atoms:
-            continue
-        constrained = False
         for name in ("N", "CA", "C", "O"):
             atom_idx = bb_atom.get(name)
             xyz = atoms.get(name)
@@ -880,21 +911,51 @@ def set_atom_mapping_from_slots(
             p = Point3D(*xyz)
             cmap[int(atom_idx)] = p
             ref_points.append((int(atom_idx), p))
-            constrained = True
-        if constrained:
-            mapped_positions.append(j)
+            record["anchors"] += 1
+        if record["anchors"] == 0:
+            record["status"] = "unconstrained"
+            continue
+        if record["anchors"] < 4:
+            record["status"] = "partial"
 
-    mapped = set(mapped_positions)
-    for j in mapped_positions:
-        if j - 1 in mapped and slot_backbones[j].get("break_before"):
-            prev, cur = slot_backbones[j - 1], slot_backbones[j]
-            warnings.append(
-                f"Template backbone break between residues {prev['resid']}{prev.get('icode') or ''} "
-                f"and {cur['resid']}{cur.get('icode') or ''} while the designed residues are bonded; "
-                "the constraints are geometrically inconsistent (consider masking one of them)."
-            )
+        t_chir, d_chir = record["template_chirality"], record["designed_chirality"]
+        if t_chir in ("L", "D") and d_chir in ("L", "D") and t_chir != d_chir:
+            record["issues"].append({
+                "code": "chirality_mismatch", "severity": "warning",
+                "message": (
+                    f"Template {label} is {t_chir} but the designed residue is {d_chir}: "
+                    f"its backbone is constrained to a {t_chir}-residue geometry."
+                ),
+            })
 
-    return AtomMapping(position_map=cmap, index_map=[], ref_points=ref_points), warnings
+    constrained = {r["index"] for r in positions if r["anchors"] > 0}
+    for r in positions:
+        j = r["index"]
+        if j in constrained and j - 1 in constrained and slot_backbones[j].get("break_before"):
+            prev = slot_backbones[j - 1]
+            r["issues"].append({
+                "code": "break_between_mapped", "severity": "error",
+                "message": (
+                    f"Template backbone break between residues {prev['resid']}{prev.get('icode') or ''} "
+                    f"and {r['resid']}{r['icode']} while the designed residues are bonded; "
+                    "the constraints are geometrically inconsistent (mask one of them)."
+                ),
+            })
+
+    return AtomMapping(position_map=cmap, index_map=[], ref_points=ref_points), positions
+
+
+def set_atom_mapping_from_slots(
+    backbone_chain: List[Dict[str, Any]],
+    slot_backbones: List[Dict[str, Any]],
+    manual_masks: List[int],
+) -> Tuple[AtomMapping, List[str]]:
+    """``build_slot_mapping`` returning only the warning/error messages."""
+    mapping, positions = build_slot_mapping(backbone_chain, slot_backbones, manual_masks)
+    warnings = [
+        i["message"] for r in positions for i in r["issues"] if i["severity"] in ("warning", "error")
+    ]
+    return mapping, warnings
 
 
 def align_conformers_to_points(

@@ -933,6 +933,62 @@ def update_conformer_job(job_id: str):
     )
 
 
+@bp.route("/molecules/template_mapping_report", methods=["POST"])
+def template_mapping_report():
+    """Dry run of a template mapping (no embedding).
+
+    Returns, per mapped designed chain, the status of every template position
+    (constrained, partial, unresolved, masked...) with issues such as rejected
+    backbone atoms, chirality mismatches or backbone breaks between bonded
+    designed residues. Same body as ``/molecules/generate_3d_from_template``.
+
+    HTTPIE example:
+        http POST :5000/api/core/molecules/template_mapping_report biln="A-A-A" \
+            template_id=<id> scaffold_mappings:='[{"enabled": true, "chain_id": "A",
+            "start": 1, "end": 3, "offset": 0, "manual_masks": [], "seq_idx": 0}]'
+    """
+    payload = request.get_json(silent=True) or {}
+
+    biln = payload.get("biln")
+    if not biln:
+        return _error_response("Missing 'biln'", 400)
+    template_id = payload.get("template_id")
+    if not template_id:
+        return _error_response("Missing 'template_id'", 400)
+
+    db_name = payload.get("db_name") or request.args.get("db_name") or "pepedit"
+    owner_id = (
+        payload.get("owner_id")
+        or request.args.get("owner_id")
+        or _get_session_id_from_request(payload)
+    )
+
+    try:
+        report = pypept_service.template_mapping_report(
+            biln,
+            template_id,
+            payload.get("scaffold_mappings"),
+            db_name=db_name,
+            owner_id=owner_id,
+        )
+    except ValueError as exc:
+        return _error_response(str(exc), 400)
+    except Exception as exc:
+        logger.exception("Template mapping report failed")
+        return _error_response(f"Template mapping report failed: {exc}", 500)
+
+    return (
+        jsonify(
+            {
+                "status": "success",
+                "data": report,
+                "meta": {"timestamp": datetime.now().isoformat() + "Z"},
+            }
+        ),
+        200,
+    )
+
+
 @bp.route("/molecules/generate_3d_from_template", methods=["POST"])
 def generate_conformer_from_template():
     payload = request.get_json(silent=True) or {}
