@@ -264,29 +264,69 @@ def fetch_pdb(pdb_id: str) -> str:
     return text
 
 
-def ensure_templates(cases: List[Case], cache: Path) -> None:
+def _build_template_file(tpl: Dict[str, Any], path: str, attempt_timeout_s: float, max_attempts: int) -> Dict[str, Any]:
+    """Build one template and write it to ``path`` (runs in a worker process)."""
+    t0 = time.monotonic()
+    if tpl["source"] == "self":
+        pdb_text, meta = build_self_template(
+            tpl["parent_biln"], cis_pro=tpl["cis_pro"], pro_pos=tpl["pro_pos"],
+            attempt_timeout_s=attempt_timeout_s, max_attempts=max_attempts,
+        )
+    else:
+        pdb_text, meta = fetch_pdb(tpl["pdb_id"]), {"pdb_id": tpl["pdb_id"]}
+    parsed = parse_template_in_memory(pdb_text, tpl["key"])
+    Path(path).write_text(json.dumps({"key": tpl["key"], "meta": meta, **parsed}))
+    return {"key": tpl["key"], "build_s": round(time.monotonic() - t0, 1), **meta}
+
+
+def ensure_templates(
+    cases: List[Case], cache: Path, *, jobs: int = 4,
+    attempt_timeout_s: float = 300.0, max_attempts: int = 10,
+) -> Dict[str, str]:
+    """Build missing templates in parallel processes. Returns ``{key: error}`` for templates that failed."""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+
     tpl_dir = cache / "templates"
     tpl_dir.mkdir(parents=True, exist_ok=True)
-    seen: set[str] = set()
+    todo: Dict[str, Dict[str, Any]] = {}
     for case in cases:
         tpl = case.template
-        if not tpl or tpl["key"] in seen:
-            continue
-        seen.add(tpl["key"])
-        path = tpl_dir / f"{tpl['key']}.json"
-        if path.exists():
-            continue
-        print(f"[template] building {tpl['key']} ...", flush=True)
-        if tpl["source"] == "self":
-            pdb_text, meta = build_self_template(tpl["parent_biln"], cis_pro=tpl["cis_pro"], pro_pos=tpl["pro_pos"])
-        else:
-            pdb_text, meta = fetch_pdb(tpl["pdb_id"]), {"pdb_id": tpl["pdb_id"]}
-        parsed = parse_template_in_memory(pdb_text, tpl["key"])
-        path.write_text(json.dumps({"key": tpl["key"], "meta": meta, **parsed}))
+        if tpl and tpl["key"] not in todo and not (tpl_dir / f"{tpl['key']}.json").exists():
+            todo[tpl["key"]] = tpl
+    errors: Dict[str, str] = {}
+    if not todo:
+        return errors
+
+    print(f"[template] building {len(todo)} template(s): {', '.join(todo)}", flush=True)
+    ctx = multiprocessing.get_context("spawn")
+    with ProcessPoolExecutor(max_workers=max(1, min(jobs, len(todo))), mp_context=ctx) as pool:
+        futures = {
+            pool.submit(_build_template_file, tpl, str(tpl_dir / f"{key}.json"), attempt_timeout_s, max_attempts): key
+            for key, tpl in todo.items()
+        }
+        for fut in as_completed(futures):
+            key = futures[fut]
+            try:
+                info = fut.result()
+                print(f"[template] built {key}: {info}", flush=True)
+            except Exception as exc:  # noqa: BLE001 - reported, cases are skipped
+                errors[key] = f"{type(exc).__name__}: {exc}"
+                print(f"[template] FAILED {key}: {errors[key]}", flush=True)
+    return errors
 
 
 def load_template(cache: Path, key: str) -> Dict[str, Any]:
     return json.loads((cache / "templates" / f"{key}.json").read_text())
+
+
+def _template_meta(cache: Path, cases: List[Case]) -> Dict[str, Any]:
+    out: Dict[str, Any] = {}
+    for key in sorted({c.template["key"] for c in cases if c.template}):
+        path = cache / "templates" / f"{key}.json"
+        if path.exists():
+            out[key] = json.loads(path.read_text()).get("meta", {})
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -649,14 +689,21 @@ def cmd_run(args: argparse.Namespace) -> int:
         print("no case matches the filter", file=sys.stderr)
         return 2
     cache = Path(args.cache)
-    ensure_templates(cases, cache)
+    template_errors = ensure_templates(
+        cases, cache, jobs=args.jobs, attempt_timeout_s=args.template_timeout, max_attempts=args.template_attempts,
+    )
 
     seeds = list(range(args.seed_base, args.seed_base + args.seeds))
-    jobs = [(c, s) for c in cases for s in seeds]
-    print(f"[run] {len(cases)} cases x {len(seeds)} seeds = {len(jobs)} runs, {args.jobs} parallel, "
+    runnable = [c for c in cases if not (c.template and c.template["key"] in template_errors)]
+    jobs = [(c, s) for c in runnable for s in seeds]
+    print(f"[run] {len(runnable)} cases x {len(seeds)} seeds = {len(jobs)} runs, {args.jobs} parallel, "
           f"wall limit {args.max_wall} s", flush=True)
 
-    runs: List[Dict[str, Any]] = []
+    runs: List[Dict[str, Any]] = [
+        {"case_id": c.id, "seed": s, "outcome": "template_unavailable", "wall_s": None, "process_s": None,
+         "error": template_errors[c.template["key"]], "calls": summarise_calls([])}
+        for c in cases if c not in runnable for s in seeds
+    ]
     date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     out = Path(args.out) if args.out else DEFAULT_OUT_DIR / f"{args.label}-{date}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -665,6 +712,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         "git_commit": _git_commit(), "rdkit": rdkit.__version__, "python": platform.python_version(),
         "cpu_count": os.cpu_count(), "jobs": args.jobs, "seeds": seeds, "max_wall_s": args.max_wall,
         "embed_params": JOB_DEFAULT_EMBED_PARAMS, "filter": args.filter, "planned_runs": len(jobs),
+        "template_errors": template_errors,
+        "templates": _template_meta(cache, cases),
     }
     order = {c.id: i for i, c in enumerate(cases)}
 
@@ -722,6 +771,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_run.add_argument("--seed-base", type=int, default=1)
     p_run.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))
     p_run.add_argument("--max-wall", type=float, default=CELERY_SOFT_TIME_LIMIT_S)
+    p_run.add_argument("--template-timeout", type=float, default=300.0,
+                       help="per-attempt timeout (s) when building self-templates")
+    p_run.add_argument("--template-attempts", type=int, default=10,
+                       help="seeds tried per self-template before giving up")
     p_run.add_argument("--cache", default=str(DEFAULT_CACHE))
     p_run.add_argument("--out", default=None)
     p_run.set_defaults(func=cmd_run)
