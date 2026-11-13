@@ -48,6 +48,19 @@ Development and test interpreter: `/home/nche/.virtualenvs/pypept-api/bin/python
 | 2 — benchmark harness + baseline | same branch @ `1d66270`, `6704d87`, results `88db06d` | done. Results: [`bench/baseline-2026-11-13.md`](bench/baseline-2026-11-13.md) |
 | 2b — centre template coordMap | same branch @ `a666be8` (also `improvement/embedding-pr2b-center-coordmap`) | done. 8FLQ: 0/2 → 4/4 successes |
 | 3 — options + factory + legacy adapter | same branch @ `9583229` (also `improvement/embedding-pr3-options`) | done (42 tests); full suite 369 tests, only the 2 known stereo-endpoint failures |
+| 4 — failure tracking + log storage | same branch (see `git log`) | done (29 tests). Service output is bit-identical to PR 3 (no-template ± SS, template path) |
+
+PR 4 notes:
+
+- **New modules.** `failures.py` holds the log, glossary and hints; `runner.py` wraps one RDKit call;
+  `schedule.py` ports both attempt loops with the same random-draw order.
+  `iterative_embed` / `embed_with_iterative_coordmap` are now thin wrappers with unchanged signatures.
+- **Storage.** Logs go to the `conformer_job_logs` collection (TTL, throttled `$push`). The job document
+  gets `embed_log_summary`, and deleting jobs also deletes their logs.
+- **Celery tasks.** The log is flushed on success, failure, error and the Celery soft time limit
+  (outcome `timeout`).
+- **Progress events.** The former progress key `mode` (`coordmap`/`no_coordmap`) is kept; the pipeline
+  mode is exposed as `pipeline_mode`.
 
 **Baseline highlights** (current code at job defaults, 3 seeds, 1800 s limit, 16 runs in parallel):
 
@@ -258,6 +271,15 @@ POST /api/core/molecules/template_mapping_report  → build_template_mapping (dr
       template distances (plus H(N)···O lower bound 1.6 Å) shortened the successful embed from ~69 s to
       ~53–61 s.
     - Kept as the *template-consistent bounds* step (§4.4, §5), enabled by default in modes A and B.
+18. **Why 40-mers fail without a template: one attempt is longer than the 50 s per-call timeout.**
+    Measured in PR 4, on an unloaded host.
+    - A single ETKDG attempt takes ~15 s for the 20-mer (328 atoms) and ~38 s for the 30-mer
+      (500 atoms), roughly ∝ n_atoms^2.2.
+    - Extrapolated to a 40-mer (~670 atoms) that is ~70 s, more than the 50 s default. Every call is
+      therefore cut by `EXCEEDED_TIMEOUT`, matching the baseline (26 of 27 40-mer runs timed out).
+    - Mode C keeps 50 s by default (behaviour preserved). A client can now pass a larger
+      `embedding.timeout_s`, exposed in PR 5. Whether mode C should get the size-aware default of
+      mode B is an open question (§15).
 
 ### 1.4 What the progress event looks like today
 
@@ -565,7 +587,7 @@ class MinimizationOptions:
 class LoggingOptions:
     track_failures: bool = True
     debug_per_attempt: bool = False
-    debug_max_calls: int = 200
+    debug_max_calls: int = 20
 
 @dataclass
 class ConformerOptions:
@@ -1112,13 +1134,20 @@ checked between calls, and the record carries `timeout_enforced=false`.
 
 ### 7.4 Debug mode (`debug_per_attempt`)
 
-- **What it does.** Each call runs with `maxIterations=1` and `seed = base + k`, for up to
-  `debug_max_calls` calls. Each record then carries the single failure cause of that attempt.
-- **Cost.**
-  - Every call rebuilds the bounds matrix and redoes triangle smoothing (O(n³)), plus Python overhead.
-  - For a 40-residue peptide (about 600 atoms with H), this is expected to dominate the per-attempt time.
-    It will be measured in the benchmark (PR 2).
-  - The option is therefore meant for diagnostics only, and sits in the Advanced section with a warning.
+- **What it does.** Each attempt is replaced by single-iteration calls (`maxIterations=1`, seeds
+  `seed, seed+1, …`), up to `debug_max_calls` calls per job. Then the normal calls resume. Each record
+  carries the single failure cause of that attempt (`stage = "debug_attempt"`). Only used when one
+  conformer is requested.
+- **Cost (measured in PR 4, unloaded host).** The bounds matrix is not the problem; each attempt is.
+
+  | Molecule | One single-iteration call | Bounds matrix alone |
+  |---|---|---|
+  | 20-mer, 328 atoms | ~15 s | 0.47 s |
+  | 30-mer, 500 atoms | ~38 s | 1.6 s |
+
+  - Rebuilding the bounds matrix (and smoothing it) is only about 3–4% of a call.
+  - Every debug call is a full ETKDG attempt, so the default `debug_max_calls` is **20**, not 200.
+  - The option sits in the Advanced section with a warning.
 - **It does not replay a production run.** RDKit's internal random stream differs from a single call with
   `maxIterations=N`. Debug runs explain failure modes; they do not reproduce a given run.
 - **No progress callback.** The Python API has none (§1.6), so the ticker thread remains the live
@@ -1139,7 +1168,7 @@ options use the defaults.
 | **New** `GET /api/core/molecules/embedding_options/schema` | Returns `{schema_version, json_schema, defaults: {no_template, global_restrained, local_rebuild}, presets, failure_causes: [{code, label, explanation, hint}], rdkit: {version, has_timeout, has_exceeded_timeout_cause}}`. Cacheable, with ETag = schema_version + RDKit version. |
 | **New, optional** `POST /api/core/molecules/embedding_options/validate` (Q10) | Returns the resolved options, `sources` and any errors, without starting a job. |
 | **New** `GET /api/core/molecules/conformer_jobs/<job_id>/embed_log` | Returns the full log as JSON. `?since_seq=N` returns only newer entries (for live polling). `?download=1` adds `Content-Disposition: attachment; filename=pepedit-embed-log-<job_id>.json`. Same session ownership check as `get_conformer_job` (404 on mismatch). |
-| `GET /api/core/molecules/conformer_jobs/<job_id>` | `serialize_job` adds `embed_log_summary` and `embedding_options` (resolved). `progress.raw` gains `mode`, `fragment_id`, `iteration` and `failure_counts_last`. |
+| `GET /api/core/molecules/conformer_jobs/<job_id>` | `serialize_job` adds `embed_log_summary` (PR 4) and `embedding_options` (resolved). `progress.raw` keeps every former key (including `mode` = `coordmap`/`no_coordmap`) and gains `pipeline_mode`, `fragment_id`, `iteration`, `call_seq`, `outcome`, `synthetic_cause` and `failure_counts_last` (PR 4). |
 | `DELETE …/conformer_jobs[/<id>]` | Also deletes the matching `conformer_job_logs` documents. |
 
 **Celery tasks:**
@@ -1436,3 +1465,11 @@ shared `scaffolds` collection or the scaffold folder.
 ## 15. Open questions
 
 None: every question from rounds 1 and 2 is resolved (see the decision tables at the top).
+
+New after PR 4:
+
+16. **Mode C default timeout.** Should the no-template path also get the size-aware default timeout of
+    mode B, i.e. `clamp(0.2 s × n_atoms, 30, 300)` (§1.3 #18)?
+    - It would make 40-mers feasible without a template.
+    - But it changes mode C's behaviour, which the constraints currently forbid; hence the question.
+    - Until then, a larger timeout can be requested per job through `embedding_options`.

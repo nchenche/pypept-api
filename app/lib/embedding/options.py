@@ -145,7 +145,8 @@ class LoggingOptions:
     track_failures: bool = opt(True, kind="boolean", advanced=True)
     debug_per_attempt: bool = opt(False, kind="boolean", advanced=True,
                                   help="One RDKit call per attempt to report each failure cause (slow).")
-    debug_max_calls: int = opt(200, kind="integer", minimum=1, maximum=5000, advanced=True)
+    debug_max_calls: int = opt(20, kind="integer", minimum=1, maximum=5000, advanced=True,
+                               help="Each call is a full attempt (15-40 s for 20-30-mers): keep this small.")
 
 
 @dataclass

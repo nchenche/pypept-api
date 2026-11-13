@@ -43,8 +43,10 @@ from app.lib.conformer import (
     get_mappings,
     pdb_ref,
 )
-from app.lib.embedding.options import resolve_options, to_dict
+from app.lib.embedding.failures import EmbedLog
+from app.lib.embedding.options import ResolvedOptions, resolve_options, to_dict
 from app.lib.embedding.params import build_embed_params
+from app.lib.embedding.schedule import DebugSettings, fixed_seeds, legacy_seed
 
 from pypeptdb.log import get_logger
 
@@ -1030,6 +1032,42 @@ def generate_pdb(
     return pdb_string, smiles, sdf_string
 
 
+def _start_embed_log(embed_log: EmbedLog | None, resolved: ResolvedOptions) -> None:
+    if embed_log is not None:
+        embed_log.start(
+            mode=resolved.mode,
+            options=to_dict(resolved.options),
+            fingerprint=resolved.fingerprint,
+            sources=resolved.sources,
+            notices=list(resolved.notices),
+        )
+
+
+def _embedding_runtime(resolved: ResolvedOptions, embed_log: EmbedLog | None) -> Dict[str, Any]:
+    """Keyword arguments for the attempt loops: a fresh parameter object per call, seeds,
+    time budget, optional per-attempt debug mode and the log."""
+    emb = resolved.options.embedding
+    logging_opts = resolved.options.logging
+
+    def make_params(seed: int, coord_map, separately: bool):
+        return build_embed_params(
+            emb,
+            seed=seed,
+            coord_map=coord_map,
+            embed_fragments_separately=separately,
+            track_failures=logging_opts.track_failures,
+        )
+
+    return {
+        "params_factory": make_params,
+        "embed_log": embed_log,
+        "pipeline_mode": resolved.mode,
+        "seed_source": legacy_seed if emb.random_seed < 0 else fixed_seeds(emb.random_seed),
+        "time_budget_s": emb.time_budget_s,
+        "debug": DebugSettings(max_calls=logging_opts.debug_max_calls) if logging_opts.debug_per_attempt else None,
+    }
+
+
 def generate_conformer(
     biln: str,
     constraints: List[str] = [],
@@ -1043,12 +1081,14 @@ def generate_conformer(
     progress_callback=None,
     mapping_ratios: List[Tuple[float, int]] | None = None,
     embedding_options: dict | None = None,
+    embed_log: EmbedLog | None = None,
 ):
     """Embed ``biln`` without template (iterative ETKDG, optional SS constraints).
 
     Options are resolved by :func:`app.lib.embedding.options.resolve_options` (mode
     ``no_template``): the defaults reproduce the former behaviour. ``embed_params``,
     ``num_confs`` and ``mapping_ratios`` are legacy inputs mapped onto those options.
+    Every embedding call is recorded in ``embed_log`` when given.
     """
     resolved = resolve_options(
         embedding_options,
@@ -1059,6 +1099,7 @@ def generate_conformer(
     )
     emb = resolved.options.embedding
     logger.info(f"Embedding options ({resolved.fingerprint}): {to_dict(resolved.options)['embedding']}")
+    _start_embed_log(embed_log, resolved)
 
     if progress_callback is not None:
         progress_callback({"stage": "setup", "message": "Setting up BILN molecule"})
@@ -1108,7 +1149,7 @@ def generate_conformer(
                 f"Processing chain {chain_idx} for SS constraints {constraints[chain_idx]}"
             )
             preset_backbone_dihedrals(
-                mol=rd_mol, backbone=bb_chain, dssp=constraints[chain_idx]
+                mol=rd_mol, backbone=bb_chain, dssp=constraints[chain_idx], embed_log=embed_log
             )
 
         # 3. Get 3D positions mapping of backbone atoms from current conformer
@@ -1129,16 +1170,13 @@ def generate_conformer(
     if progress_callback is not None:
         progress_callback({"stage": "embedding", "message": "Starting iterative embedding"})
 
-    # Embedding parameters
-    parameters = build_embed_params(emb)
-
     result = iterative_embed(
         rd_mol,
         coord_maps,
-        parameters=parameters,
         mapping_ratios=[tuple(pair) for pair in emb.attempt_schedule],
         numConfs=emb.num_conformers,
         progress_callback=progress_callback,
+        **_embedding_runtime(resolved, embed_log),
     )
 
     if not result:
@@ -1295,13 +1333,15 @@ def generate_conformer_from_template(
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
     report: Optional[dict] = None,
     embedding_options: dict | None = None,
+    embed_log: EmbedLog | None = None,
 ):
     """Embed ``biln`` with backbone coordinates threaded from a stored template.
 
     ``report`` (optional) is filled with ``template_warnings``: unresolved slots,
     rejected backbone atoms and inconsistent breaks found while building the mapping.
     Options are resolved in mode ``global_restrained``; ``embed_params``, ``num_confs`` and
-    ``mapping_ratios`` are legacy inputs mapped onto them.
+    ``mapping_ratios`` are legacy inputs mapped onto them. Every embedding call is recorded
+    in ``embed_log`` when given.
     """
     resolved = resolve_options(
         embedding_options,
@@ -1312,6 +1352,7 @@ def generate_conformer_from_template(
     )
     emb = resolved.options.embedding
     logger.info(f"Embedding options ({resolved.fingerprint}): {to_dict(resolved.options)['embedding']}")
+    _start_embed_log(embed_log, resolved)
 
     if progress_callback is not None:
         progress_callback({"stage": "setup", "message": "Setting up inputs"})
@@ -1371,9 +1412,8 @@ def generate_conformer_from_template(
     logger.info("Starting embedding process")
     if progress_callback is not None:
         progress_callback({"stage": "embedding", "message": "Starting iterative embedding"})
-    # Embedding parameters
-    parameters = build_embed_params(emb)
     schedule = [tuple(pair) for pair in emb.attempt_schedule]
+    runtime = _embedding_runtime(resolved, embed_log)
 
     # coord_maps list to drive iterative embedding, centred at the origin (the result is
     # superposed back onto the template frame below).
@@ -1385,10 +1425,10 @@ def generate_conformer_from_template(
         result = embed_with_iterative_coordmap(
             rd_mol,
             coord_maps,
-            parameters=parameters,
             mapping_ratios=schedule,
             numConfs=emb.num_conformers,
             progress_callback=progress_callback,
+            **runtime,
         )
     else:
         # Every template position is masked/unresolved: plain (unguided) embedding. Unless the
@@ -1398,10 +1438,10 @@ def generate_conformer_from_template(
         result = iterative_embed(
             rd_mol,
             None,
-            parameters=parameters,
             mapping_ratios=schedule if user_schedule else None,
             numConfs=emb.num_conformers,
             progress_callback=progress_callback,
+            **runtime,
         )
 
     if not result:

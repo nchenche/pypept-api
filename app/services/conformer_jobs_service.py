@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -123,6 +124,7 @@ def update_job(
     file_paths: list[str] | None = None,
     started_at: datetime | None = None,
     finished_at: datetime | None = None,
+    embed_log_summary: dict[str, Any] | None = None,
 ) -> None:
     db = get_db(name=db_name, silent=True)
     coll = db[CONFORMER_JOBS_COLLECTION]
@@ -146,6 +148,8 @@ def update_job(
         updates["started_at"] = started_at
     if finished_at is not None:
         updates["finished_at"] = finished_at
+    if embed_log_summary is not None:
+        updates["embed_log_summary"] = embed_log_summary
 
     coll.update_one({"_id": job_id}, {"$set": updates})
 
@@ -210,6 +214,7 @@ def serialize_job(doc: dict[str, Any]) -> dict[str, Any]:
         "progress": doc.get("progress"),
         "result_ref": doc.get("result_ref"),
         "error": doc.get("error"),
+        "embed_log_summary": doc.get("embed_log_summary"),
         "file_paths": doc.get("file_paths", []),
         "inputs": doc.get("inputs"),
         "created_at": _iso(doc.get("created_at")),
@@ -355,6 +360,7 @@ def delete_jobs(
         except Exception as exc:
             for jid in ids_to_delete:
                 errors[jid] = str(exc)
+        delete_job_logs(job_ids=ids_to_delete, db_name=db_name)
 
     return {"deleted": deleted, "not_found": not_found, "errors": errors}
 
@@ -368,3 +374,169 @@ def update_job_name(
 ) -> Optional[dict[str, Any]]:
     """Update a job's display name. (Alias for update_job_metadata with name only.)"""
     return update_job_metadata(job_id=job_id, db_name=db_name, name=name)
+
+
+# ---------------------------------------------------------------------------
+# Embedding logs (one document per job, see app/lib/embedding/failures.py)
+# ---------------------------------------------------------------------------
+
+CONFORMER_JOB_LOGS_COLLECTION = "conformer_job_logs"
+
+
+def ensure_conformer_job_logs_indexes(*, db_name: str = "pepedit") -> None:
+    """TTL index on `expires_at` (best-effort)."""
+    try:
+        db = get_db(name=db_name, silent=True)
+        db[CONFORMER_JOB_LOGS_COLLECTION].create_index("expires_at", expireAfterSeconds=0)
+    except Exception:
+        pass
+
+
+def init_job_log(
+    *,
+    job_id: str,
+    db_name: str = "pepedit",
+    header: dict[str, Any],
+    ttl_days: int = 30,
+) -> None:
+    ensure_conformer_job_logs_indexes(db_name=db_name)
+    now = _utcnow()
+    db = get_db(name=db_name, silent=True)
+    db[CONFORMER_JOB_LOGS_COLLECTION].update_one(
+        {"_id": job_id},
+        {
+            "$set": {"header": header, "updated_at": now, "expires_at": _default_expires_at(ttl_days=ttl_days)},
+            "$setOnInsert": {
+                "job_id": job_id, "created_at": now, "entries": [], "total_entries": 0,
+                "truncated": False, "summary": None, "outcome": None,
+            },
+        },
+        upsert=True,
+    )
+
+
+def append_job_log_entries(
+    *,
+    job_id: str,
+    db_name: str = "pepedit",
+    entries: list[dict[str, Any]],
+    total_entries: int,
+    truncated: bool,
+) -> None:
+    db = get_db(name=db_name, silent=True)
+    update: dict[str, Any] = {
+        "$set": {"updated_at": _utcnow(), "total_entries": int(total_entries), "truncated": bool(truncated)},
+    }
+    if entries:
+        update["$push"] = {"entries": {"$each": list(entries)}}
+    db[CONFORMER_JOB_LOGS_COLLECTION].update_one({"_id": job_id}, update, upsert=True)
+
+
+def finish_job_log(
+    *,
+    job_id: str,
+    db_name: str = "pepedit",
+    summary: dict[str, Any],
+    outcome: str,
+) -> None:
+    db = get_db(name=db_name, silent=True)
+    db[CONFORMER_JOB_LOGS_COLLECTION].update_one(
+        {"_id": job_id},
+        {"$set": {"summary": summary, "outcome": outcome, "finished_at": _utcnow(), "updated_at": _utcnow()}},
+        upsert=True,
+    )
+
+
+def get_job_log(
+    *,
+    job_id: str,
+    db_name: str = "pepedit",
+    since_seq: int | None = None,
+) -> Optional[dict[str, Any]]:
+    """Log document of a job; with ``since_seq``, only entries with a greater ``seq``."""
+    db = get_db(name=db_name, silent=True)
+    doc = db[CONFORMER_JOB_LOGS_COLLECTION].find_one({"_id": job_id})
+    if not doc:
+        return None
+    doc = dict(doc)
+    if since_seq is not None:
+        doc["entries"] = [e for e in doc.get("entries") or [] if int(e.get("seq", 0)) > int(since_seq)]
+    return doc
+
+
+def delete_job_logs(*, job_ids: list[str], db_name: str = "pepedit") -> None:
+    """Best-effort: logs also expire through their TTL index."""
+    if not job_ids:
+        return
+    try:
+        db = get_db(name=db_name, silent=True)
+        db[CONFORMER_JOB_LOGS_COLLECTION].delete_many({"_id": {"$in": list(job_ids)}})
+    except Exception:
+        pass
+
+
+def serialize_job_log(doc: dict[str, Any]) -> dict[str, Any]:
+    def _iso(value: Any) -> Any:
+        if isinstance(value, datetime):
+            if value.tzinfo is None:
+                return value.isoformat() + "Z"
+            return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+        return value
+
+    return {
+        "job_id": doc.get("job_id") or doc.get("_id"),
+        **(doc.get("header") or {}),
+        "outcome": doc.get("outcome"),
+        "summary": doc.get("summary"),
+        "total_entries": doc.get("total_entries", 0),
+        "truncated": doc.get("truncated", False),
+        "entries": doc.get("entries") or [],
+        "created_at": _iso(doc.get("created_at")),
+        "updated_at": _iso(doc.get("updated_at")),
+        "finished_at": _iso(doc.get("finished_at")),
+    }
+
+
+class MongoEmbedLogSink:
+    """``EmbedLog`` sink writing to ``conformer_job_logs``.
+
+    Entries are buffered and pushed at most every ``min_interval_s`` (live polling sees them
+    with a short delay); ``finish`` flushes everything. Errors propagate to ``EmbedLog``, which
+    counts them without interrupting embedding.
+    """
+
+    def __init__(self, *, job_id: str, db_name: str = "pepedit", ttl_days: int = 30,
+                 min_interval_s: float = 0.25):
+        self.job_id = job_id
+        self.db_name = db_name
+        self.ttl_days = ttl_days
+        self.min_interval_s = min_interval_s
+        self._buffer: list[dict[str, Any]] = []
+        self._last_flush = 0.0
+        self._total_entries = 0
+        self._truncated = False
+
+    def header(self, header: dict[str, Any]) -> None:
+        init_job_log(job_id=self.job_id, db_name=self.db_name, header=header, ttl_days=self.ttl_days)
+
+    def append(self, entry: dict[str, Any]) -> None:
+        self._buffer.append(entry)
+        self._total_entries = max(self._total_entries, int(entry.get("seq", 0)))
+        if time.monotonic() - self._last_flush >= self.min_interval_s:
+            self.flush()
+
+    def flush(self, *, truncated: bool | None = None, total_entries: int | None = None) -> None:
+        if truncated is not None:
+            self._truncated = truncated
+        if total_entries is not None:
+            self._total_entries = total_entries
+        entries, self._buffer = self._buffer, []
+        self._last_flush = time.monotonic()
+        append_job_log_entries(
+            job_id=self.job_id, db_name=self.db_name, entries=entries,
+            total_entries=self._total_entries, truncated=self._truncated,
+        )
+
+    def finish(self, summary: dict[str, Any], outcome: str) -> None:
+        self.flush(truncated=bool(summary.get("truncated")), total_entries=int(summary.get("total_entries", 0)))
+        finish_job_log(job_id=self.job_id, db_name=self.db_name, summary=summary, outcome=outcome)

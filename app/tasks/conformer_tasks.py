@@ -5,11 +5,14 @@ import traceback
 from datetime import datetime, timezone
 from typing import Any
 
+from celery.exceptions import SoftTimeLimitExceeded
 from pypeptdb.log import get_logger
 
+from app.config import Config
+from app.lib.embedding.failures import EmbedLog
 from app.services import pypept_service
 from app.services import analytics_service
-from app.services.conformer_jobs_service import update_job
+from app.services.conformer_jobs_service import MongoEmbedLogSink, update_job
 from app.tasks.celery_app import celery_app
 
 logger = get_logger(__name__)
@@ -76,6 +79,7 @@ def generate_conformer_task(self, job_id: str, payload: dict[str, Any]) -> None:
             },
         )
 
+    embed_log = _new_embed_log(job_id, db_name)
     try:
         result, rd_mol = pypept_service.generate_conformer(
             biln=biln,
@@ -86,7 +90,9 @@ def generate_conformer_task(self, job_id: str, payload: dict[str, Any]) -> None:
             db_name=db_name,
             owner_id=owner_id,
             embed_params=embed_params,
+            embedding_options=payload.get("embedding_options"),
             progress_callback=progress_cb,
+            embed_log=embed_log,
         )
 
         if not result or rd_mol is None:
@@ -97,6 +103,7 @@ def generate_conformer_task(self, job_id: str, payload: dict[str, Any]) -> None:
                 finished_at=datetime.now(timezone.utc),
                 error={"type": "ConformerGenerationError", "message": "Embedding failed"},
                 progress={"stage": "failed", "message": "Embedding failed"},
+                embed_log_summary=_finish_embed_log(embed_log, "failed"),
             )
             _record_conformer_completed(db_name, owner_id, biln, _t_start, "failed",
                                         constraint_type="ss_constraints" if constraints else "none")
@@ -110,6 +117,7 @@ def generate_conformer_task(self, job_id: str, payload: dict[str, Any]) -> None:
             finished_at=datetime.now(timezone.utc),
             result_ref={"properties": props},
             progress={"stage": "success", "message": "Done"},
+            embed_log_summary=_finish_embed_log(embed_log, "success"),
         )
         _record_conformer_completed(db_name, owner_id, biln, _t_start, "success",
                                     constraint_type="ss_constraints" if constraints else "none")
@@ -129,6 +137,9 @@ def generate_conformer_task(self, job_id: str, payload: dict[str, Any]) -> None:
                 "traceback": tb[-8000:],
             },
             progress={"stage": "failed", "message": "Unhandled exception"},
+            embed_log_summary=_finish_embed_log(
+                embed_log, "timeout" if isinstance(exc, SoftTimeLimitExceeded) else "error"
+            ),
         )
         _record_conformer_completed(db_name, owner_id, biln, _t_start, "failed",
                                     constraint_type="ss_constraints" if constraints else "none")
@@ -190,6 +201,7 @@ def generate_conformer_from_template_task(self, job_id: str, payload: dict[str, 
             },
         )
 
+    embed_log = _new_embed_log(job_id, db_name)
     try:
         report: dict[str, Any] = {}
         success, rd_mol = pypept_service.generate_conformer_from_template(
@@ -202,8 +214,10 @@ def generate_conformer_from_template_task(self, job_id: str, payload: dict[str, 
             db_name=db_name,
             owner_id=owner_id,
             embed_params=embed_params,
+            embedding_options=payload.get("embedding_options"),
             progress_callback=progress_cb,
             report=report,
+            embed_log=embed_log,
         )
 
         if not success or rd_mol is None:
@@ -217,6 +231,7 @@ def generate_conformer_from_template_task(self, job_id: str, payload: dict[str, 
                     "message": "Conformer generation from template failed",
                 },
                 progress={"stage": "failed", "message": "Failed"},
+                embed_log_summary=_finish_embed_log(embed_log, "failed"),
             )
             _record_conformer_completed(db_name, owner_id, biln, _t_start, "failed",
                                         constraint_type="template")
@@ -235,6 +250,7 @@ def generate_conformer_from_template_task(self, job_id: str, payload: dict[str, 
             finished_at=datetime.now(timezone.utc),
             result_ref=result_ref,
             progress={"stage": "success", "message": "Done"},
+            embed_log_summary=_finish_embed_log(embed_log, "success"),
         )
         _record_conformer_completed(db_name, owner_id, biln, _t_start, "success",
                                     constraint_type="template")
@@ -252,10 +268,32 @@ def generate_conformer_from_template_task(self, job_id: str, payload: dict[str, 
                 "traceback": tb[-8000:],
             },
             progress={"stage": "failed", "message": "Unhandled exception"},
+            embed_log_summary=_finish_embed_log(
+                embed_log, "timeout" if isinstance(exc, SoftTimeLimitExceeded) else "error"
+            ),
         )
         _record_conformer_completed(db_name, owner_id, biln, _t_start, "failed",
                                     constraint_type="template")
         raise
+
+
+# ---------------------------------------------------------------------------
+# Embedding log helpers (shared by both conformer task variants)
+# ---------------------------------------------------------------------------
+
+
+def _new_embed_log(job_id: str, db_name: str) -> EmbedLog:
+    ttl_days = int(getattr(Config, "CONFORMER_JOBS_TTL_DAYS", 30) or 30)
+    return EmbedLog(job_id=job_id, sink=MongoEmbedLogSink(job_id=job_id, db_name=db_name, ttl_days=ttl_days))
+
+
+def _finish_embed_log(embed_log: EmbedLog, outcome: str) -> dict[str, Any] | None:
+    """Flush the log and return its summary for the job document (never raises)."""
+    try:
+        return embed_log.finish(outcome)
+    except Exception:
+        logger.debug("Failed to finish the embedding log", exc_info=True)
+        return None
 
 
 # ---------------------------------------------------------------------------

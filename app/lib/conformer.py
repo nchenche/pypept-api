@@ -22,7 +22,20 @@ from pypeptdb.core.molecule import Molecule
 from pypeptdb.core.conformer import Conformer
 
 from app.config import Config
+from app.lib.embedding.failures import EmbedLog
 from app.lib.embedding.params import build_embed_params, etkdgv3_defaults
+from app.lib.embedding.runner import EmbedCallContext, run_embed_call
+from app.lib.embedding.schedule import (
+    DEFAULT_COORDMAP_SCHEDULE,
+    DEFAULT_ITERATIVE_SCHEDULE,
+    DebugSettings,
+    ParamsFactory,
+    SeedSource,
+    embed_with_coord_maps,
+    embed_without_coord_map,
+    legacy_seed,
+    mutating_params_factory,
+)
 from app.prototypes import ROOT_PATH
 from app.prototypes.lib.pdb_template import load_template_fragment_as_rdkit
 from app.prototypes.map_pdbmol2res import compute_mcs_match
@@ -151,11 +164,21 @@ def embed_with_iterative_coordmap(
     mapping_ratios: List[Tuple[float, int]] | None = None,
     numConfs: int = 1,
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
+    params_factory: ParamsFactory | None = None,
+    embed_log: EmbedLog | None = None,
+    pipeline_mode: str = "global_restrained",
+    seed_source: SeedSource = legacy_seed,
+    time_budget_s: float | None = None,
+    debug: DebugSettings | None = None,
 ) -> bool:
     """
     Iteratively try to embed `rd_mol` using partial coordMaps.
     When `numConfs > 1`, EmbedMultipleConfs is used and success is determined
     by the number of conformers returned.
+
+    ``params_factory`` builds a fresh parameter object per call; without it, ``parameters``
+    (or ``default_params``) is mutated per attempt as before. Every call is recorded in
+    ``embed_log`` when given. See :mod:`app.lib.embedding.schedule`.
 
     Returns True on the first successful embedding, False otherwise.
     """
@@ -171,172 +194,24 @@ def embed_with_iterative_coordmap(
 
     if not coord_maps or not all(len(cmap) for cmap in coord_maps):
         raise ValueError("coord_maps must contain at least one non-empty mapping")
-    
-    # Get number of fragments in the molecule
-    fragments = Chem.GetMolFrags(rd_mol, asMols=False, sanitizeFrags=False)
-    n_fragments = len(fragments)
 
-    mapping_ratios = mapping_ratios or [(0.8, 10), (0.6, 10), (0.5, 30)]
-    base_params = parameters or default_params or build_embed_params(etkdgv3_defaults())
+    make_params = params_factory or mutating_params_factory(
+        parameters or default_params or build_embed_params(etkdgv3_defaults())
+    )
+    return embed_with_coord_maps(
+        rd_mol,
+        coord_maps,
+        make_params=make_params,
+        schedule=mapping_ratios or DEFAULT_COORDMAP_SCHEDULE,
+        num_confs=numConfs,
+        ctx_base=EmbedCallContext(mode=pipeline_mode),
+        log=embed_log,
+        progress=progress_callback,
+        seed_source=seed_source,
+        time_budget_s=time_budget_s,
+        debug=debug,
+    )
 
-    embedding_start_t = time.monotonic()
-
-    # Total available anchors across all coord maps (union of keys).
-    anchors_total_all = len(set().union(*(set(cmap.keys()) for cmap in coord_maps)))
-
-    total_attempts = sum(attempts for _, attempts in mapping_ratios) or 0
-    attempt_index = 0
-
-    def _safe_progress(evt: dict[str, Any]) -> None:
-        if progress_callback is None:
-            return
-        try:
-            progress_callback(evt)
-        except Exception:
-            # Never let UI/reporting failures break embedding.
-            pass
-    
-    for mapping_ratio, attempts in mapping_ratios:
-        if not (0.0 < mapping_ratio <= 1.0):
-            continue
-
-        for attempt in range(attempts):
-            attempt_index += 1
-            combined_cmap: Dict[int, Point3D] = {}
-            for cmap in coord_maps:
-                n_select = max(1, int(len(cmap) * mapping_ratio))
-                selected_keys = random.sample(list(cmap.keys()), k=min(n_select, len(cmap)))
-                for key in selected_keys:
-                    combined_cmap[key] = cmap[key]
-
-            anchors_used = len(combined_cmap)
-            anchors_total = int(anchors_total_all)
-            anchors_kept_pct = (
-                (float(anchors_used) / float(anchors_total)) if anchors_total > 0 else None
-            )
-            mapping_ratio_pct = int(round(float(mapping_ratio) * 100.0))
-
-            params = base_params
-            params.SetCoordMap(combined_cmap)
-            if not hasattr(params, "trackFailures"):
-                params.trackFailures = True
-            params.randomSeed = random.randrange(1, 2 ** 31)
-            params.embedFragmentsSeparately = not (n_fragments > 1)
-
-            timeout_s = getattr(params, "timeout", None)
-            if timeout_s is not None:
-                try:
-                    timeout_s = float(timeout_s)
-                except Exception:
-                    timeout_s = None
-
-            _safe_progress(
-                {
-                    "stage": "embedding",
-                    "mode": "coordmap",
-                    "state": "starting",
-                    "current": int(attempt_index),
-                    "total": int(total_attempts),
-                    "attempt_index": int(attempt_index),
-                    "total_attempts": int(total_attempts),
-                    "mapping_ratio": float(mapping_ratio),
-                    "mapping_ratio_pct": int(mapping_ratio_pct),
-                    "anchors_used": int(anchors_used),
-                    "anchors_total": int(anchors_total),
-                    "anchors_kept_pct": float(anchors_kept_pct) if anchors_kept_pct is not None else None,
-                    "seed": int(params.randomSeed),
-                    "timeout_s": timeout_s,
-                    "elapsed_s": 0.0,
-                    "attempt_elapsed_s": 0.0,
-                    "attempt_timeout_s": timeout_s,
-                    "embedding_elapsed_total_s": float(time.monotonic() - embedding_start_t),
-                }
-            )
-
-            stop_evt = threading.Event()
-            start_t = time.monotonic()
-
-            def _ticker() -> None:
-                if timeout_s is None or timeout_s <= 0:
-                    return
-                # Keep this relatively low-frequency to avoid excessive DB writes.
-                interval_s = 1.0
-                while not stop_evt.wait(interval_s):
-                    elapsed = time.monotonic() - start_t
-                    remaining = max(0.0, timeout_s - elapsed)
-                    pct = min(1.0, elapsed / timeout_s) if timeout_s else None
-                    _safe_progress(
-                        {
-                            "stage": "embedding",
-                            "mode": "coordmap",
-                            "state": "running",
-                            "current": int(attempt_index),
-                            "total": int(total_attempts),
-                            "attempt_index": int(attempt_index),
-                            "total_attempts": int(total_attempts),
-                            "mapping_ratio": float(mapping_ratio),
-                            "mapping_ratio_pct": int(mapping_ratio_pct),
-                            "anchors_used": int(anchors_used),
-                            "anchors_total": int(anchors_total),
-                            "anchors_kept_pct": float(anchors_kept_pct) if anchors_kept_pct is not None else None,
-                            "seed": int(params.randomSeed),
-                            "timeout_s": timeout_s,
-                            "elapsed_s": float(elapsed),
-                            "attempt_elapsed_s": float(elapsed),
-                            "attempt_timeout_s": timeout_s,
-                            "remaining_s": float(remaining),
-                            "timeout_ratio": float(pct) if pct is not None else None,
-                            "embedding_elapsed_total_s": float(time.monotonic() - embedding_start_t),
-                        }
-                    )
-
-            ticker_thread = None
-            if progress_callback is not None and timeout_s is not None and timeout_s > 0:
-                ticker_thread = threading.Thread(target=_ticker, daemon=True)
-                ticker_thread.start()
-
-            logger.info(f"Embedding attempt {attempt+1} with mapping ratio {mapping_ratio}...")
-
-            try:
-                if numConfs > 1:
-                    conf_ids = list(AllChem.EmbedMultipleConfs(rd_mol, numConfs=numConfs, params=params))
-                    success = len(conf_ids) >= numConfs
-                else:
-                    success = AllChem.EmbedMolecule(rd_mol, params) == 0
-            finally:
-                stop_evt.set()
-                if ticker_thread is not None:
-                    ticker_thread.join(timeout=0.2)
-                elapsed = time.monotonic() - start_t
-                _safe_progress(
-                    {
-                        "stage": "embedding",
-                        "mode": "coordmap",
-                        "state": "finished",
-                        "current": int(attempt_index),
-                        "total": int(total_attempts),
-                        "attempt_index": int(attempt_index),
-                        "total_attempts": int(total_attempts),
-                        "mapping_ratio": float(mapping_ratio),
-                        "mapping_ratio_pct": int(mapping_ratio_pct),
-                        "anchors_used": int(anchors_used),
-                        "anchors_total": int(anchors_total),
-                        "anchors_kept_pct": float(anchors_kept_pct) if anchors_kept_pct is not None else None,
-                        "seed": int(params.randomSeed),
-                        "timeout_s": timeout_s,
-                        "elapsed_s": float(elapsed),
-                        "attempt_elapsed_s": float(elapsed),
-                        "attempt_timeout_s": timeout_s,
-                        "embedding_elapsed_total_s": float(time.monotonic() - embedding_start_t),
-                        "success": bool(success) if "success" in locals() else None,
-                    }
-                )
-
-            if success:
-                return True
-            else:
-                logger.info(f"Embedding failed (seed={params.randomSeed}; mapping_ratio={mapping_ratio}), retrying...")
-    return False
 
 def iterative_embed(
     rd_mol: Chem.Mol,
@@ -347,6 +222,12 @@ def iterative_embed(
     mapping_ratios: List[Tuple[float, int]] | None = None,
     numConfs: int = 1,
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
+    params_factory: ParamsFactory | None = None,
+    embed_log: EmbedLog | None = None,
+    pipeline_mode: str = "no_template",
+    seed_source: SeedSource = legacy_seed,
+    time_budget_s: float | None = None,
+    debug: DebugSettings | None = None,
 ) -> bool:
     """
     Try to embed `rd_mol`.
@@ -357,211 +238,35 @@ def iterative_embed(
     If `coord_maps` is None or empty, embed without coordMap, retrying with random seeds.
 
     When `numConfs > 1`, EmbedMultipleConfs is used and success is determined by the
-    number of conformers returned.
+    number of conformers returned. Extra keyword arguments as in
+    :func:`embed_with_iterative_coordmap`.
     """
     if rd_mol is None:
         raise ValueError("rd_mol is required")
 
-    def _safe_progress(evt: dict[str, Any]) -> None:
-        if progress_callback is None:
-            return
-        try:
-            progress_callback(evt)
-        except Exception:
-            # Never let UI/reporting failures break embedding.
-            pass
-
-    # fragments handling
-    fragments = Chem.GetMolFrags(rd_mol, asMols=False, sanitizeFrags=False)
-    n_fragments = len(fragments)
-
-    mapping_ratios = mapping_ratios or [(1.0, 10), (0.8, 10), (0.6, 10), (0.5, 30)]
-    base_params = parameters or default_params or build_embed_params(etkdgv3_defaults())
-
-    embedding_start_t = time.monotonic()
-
-    # Normalize coord_maps into a list (or None)
+    # Normalize coord_maps into a list (or None); empty dicts/lists mean "no coord map".
     if isinstance(coord_maps, dict):
         coord_maps = [coord_maps]
     if coord_maps is not None:
-        # treat empty dicts/lists as "no coord map"
-        coord_maps = [c for c in coord_maps if c]
-        if len(coord_maps) == 0:
-            coord_maps = None
+        coord_maps = [c for c in coord_maps if c] or None
 
-    anchors_total_all: int | None = None
-    if coord_maps is not None:
-        anchors_total_all = len(set().union(*(set(cmap.keys()) for cmap in coord_maps)))
-
-    def _try_embed(params: Chem.rdDistGeom.EmbedParameters) -> bool:
-        # embedFragmentsSeparately should be False only when there are multiple fragments
-        params.embedFragmentsSeparately = not (n_fragments > 1)
-
-        if numConfs > 1:
-            conf_ids = list(AllChem.EmbedMultipleConfs(rd_mol, numConfs=numConfs, params=params))
-            return len(conf_ids) >= numConfs
-        return AllChem.EmbedMolecule(rd_mol, params) != -1
-
-    params = base_params
-
-    def _run_with_timeout_progress(
-        *,
-        mode: str,
-        payload: dict[str, Any],
-        fn: Callable[[], bool],
-    ) -> bool:
-        timeout_s = getattr(params, "timeout", None)
-        if timeout_s is not None:
-            try:
-                timeout_s = float(timeout_s)
-            except Exception:
-                timeout_s = None
-
-        # initial event
-        _safe_progress(
-            {
-                "stage": "embedding",
-                "mode": mode,
-                "state": "starting",
-                **payload,
-                "timeout_s": timeout_s,
-                "elapsed_s": 0.0,
-                "attempt_elapsed_s": 0.0,
-                "attempt_timeout_s": timeout_s,
-                "embedding_elapsed_total_s": float(time.monotonic() - embedding_start_t),
-            }
-        )
-
-        stop_evt = threading.Event()
-        start_t = time.monotonic()
-
-        def _ticker() -> None:
-            if timeout_s is None or timeout_s <= 0:
-                return
-            interval_s = 1.0
-            while not stop_evt.wait(interval_s):
-                elapsed = time.monotonic() - start_t
-                remaining = max(0.0, timeout_s - elapsed)
-                pct = min(1.0, elapsed / timeout_s) if timeout_s else None
-                _safe_progress(
-                    {
-                        "stage": "embedding",
-                        "mode": mode,
-                        "state": "running",
-                        **payload,
-                        "timeout_s": timeout_s,
-                        "elapsed_s": float(elapsed),
-                        "attempt_elapsed_s": float(elapsed),
-                        "attempt_timeout_s": timeout_s,
-                        "remaining_s": float(remaining),
-                        "timeout_ratio": float(pct) if pct is not None else None,
-                        "embedding_elapsed_total_s": float(time.monotonic() - embedding_start_t),
-                    }
-                )
-
-        ticker_thread = None
-        if progress_callback is not None and timeout_s is not None and timeout_s > 0:
-            ticker_thread = threading.Thread(target=_ticker, daemon=True)
-            ticker_thread.start()
-
-        try:
-            success = fn()
-            return success
-        finally:
-            stop_evt.set()
-            if ticker_thread is not None:
-                ticker_thread.join(timeout=0.2)
-            elapsed = time.monotonic() - start_t
-            _safe_progress(
-                {
-                    "stage": "embedding",
-                    "mode": mode,
-                    "state": "finished",
-                    **payload,
-                    "timeout_s": timeout_s,
-                    "elapsed_s": float(elapsed),
-                    "attempt_elapsed_s": float(elapsed),
-                    "attempt_timeout_s": timeout_s,
-                    "embedding_elapsed_total_s": float(time.monotonic() - embedding_start_t),
-                    "success": bool(success) if "success" in locals() else None,
-                }
-            )
-
-    # ---- Case A: no coord map provided -> just retry with seeds ----
+    make_params = params_factory or mutating_params_factory(
+        parameters or default_params or build_embed_params(etkdgv3_defaults())
+    )
+    common = dict(
+        make_params=make_params,
+        schedule=mapping_ratios or DEFAULT_ITERATIVE_SCHEDULE,
+        num_confs=numConfs,
+        ctx_base=EmbedCallContext(mode=pipeline_mode),
+        log=embed_log,
+        progress=progress_callback,
+        seed_source=seed_source,
+        time_budget_s=time_budget_s,
+        debug=debug,
+    )
     if coord_maps is None:
-        total_attempts = sum(attempts for _, attempts in mapping_ratios) or 10
-        for attempt in range(total_attempts):
-            # params = base_params  # deepcopy(base_params)
-            params.randomSeed = random.randrange(1, 2**31)
-
-            logger.info(f"Embedding attempt {attempt+1} (no coordMap)...")
-
-            payload = {
-                "current": attempt + 1,
-                "total": int(total_attempts),
-                "attempt_index": attempt + 1,
-                "total_attempts": int(total_attempts),
-                "seed": int(params.randomSeed),
-            }
-            if _run_with_timeout_progress(
-                mode="no_coordmap",
-                payload=payload,
-                fn=lambda: _try_embed(params),
-            ):
-                return True
-            logger.info(f"Embedding failed (seed={params.randomSeed}), retrying...")
-        return False
-
-    # ---- Case B: coord map(s) provided -> iterative partial coordMap embedding ----
-    total_attempts = sum(attempts for _, attempts in mapping_ratios) or 0
-    attempt_index = 0
-    for mapping_ratio, attempts in mapping_ratios:
-        if not (0.0 < mapping_ratio <= 1.0):
-            continue
-
-        for attempt in range(attempts):
-            attempt_index += 1
-            combined_cmap: Dict[int, Point3D] = {}
-            for cmap in coord_maps:
-                n_select = max(1, int(len(cmap) * mapping_ratio))
-                selected_keys = random.sample(list(cmap.keys()), k=min(n_select, len(cmap)))
-                for key in selected_keys:
-                    combined_cmap[key] = cmap[key]
-
-            anchors_used = len(combined_cmap)
-            anchors_total = int(anchors_total_all or 0)
-            anchors_kept_pct = (
-                (float(anchors_used) / float(anchors_total)) if anchors_total > 0 else None
-            )
-            mapping_ratio_pct = int(round(float(mapping_ratio) * 100.0))
-
-            # params = base_params  # deepcopy(base_params)
-            params.SetCoordMap(combined_cmap)
-            params.randomSeed = random.randrange(1, 2**31)
-
-            logger.info(f"Embedding attempt {attempt+1} with mapping ratio {mapping_ratio}...")
-
-            payload = {
-                "current": int(attempt_index),
-                "total": int(total_attempts),
-                "attempt_index": int(attempt_index),
-                "total_attempts": int(total_attempts),
-                "mapping_ratio": float(mapping_ratio),
-                "mapping_ratio_pct": int(mapping_ratio_pct),
-                "anchors_used": int(anchors_used),
-                "anchors_total": int(anchors_total),
-                "anchors_kept_pct": float(anchors_kept_pct) if anchors_kept_pct is not None else None,
-                "seed": int(params.randomSeed),
-            }
-            if _run_with_timeout_progress(
-                mode="coordmap",
-                payload=payload,
-                fn=lambda: _try_embed(params),
-            ):
-                return True
-            logger.info(f"Embedding failed (seed={params.randomSeed}; mapping_ratio={mapping_ratio}), retrying...")
-
-    return False
+        return embed_without_coord_map(rd_mol, **common)
+    return embed_with_coord_maps(rd_mol, coord_maps, **common)
 
 def _find_backbone_indices(mol: Chem.Mol, offset: int=0) -> Dict[str, Optional[int]]:
     """
@@ -648,7 +353,7 @@ def get_phi_psi(label: str, chirality: str):
         # unknown/other: treat as coil
         return (None, None)
 
-def preset_backbone_dihedrals(mol: Chem.Mol, backbone: Dict, dssp: List[str]):
+def preset_backbone_dihedrals(mol: Chem.Mol, backbone: Dict, dssp: List[str], *, embed_log: EmbedLog | None = None):
     try:
         logger.info("Accessing existing conformer...")
         conf = mol.GetConformer()
@@ -659,7 +364,7 @@ def preset_backbone_dihedrals(mol: Chem.Mol, backbone: Dict, dssp: List[str]):
         params = build_embed_params(
             etkdgv3_defaults(use_random_coords=True), seed=random.randrange(1, 2**31)
         )
-        AllChem.EmbedMolecule(mol, params)
+        run_embed_call(mol, params, ctx=EmbedCallContext(mode="no_template", stage="ss_preset"), log=embed_log)
         try:
             conf = mol.GetConformer()
             logger.info(f"New conformer generated: ID {conf.GetId()}")
