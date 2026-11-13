@@ -19,6 +19,8 @@ Anchors = Dict[int, Point3D]
 
 WIDEN_EPS = 0.05          # Å, margin kept around template distances when widening
 HBOND_NO_MAX = 3.5        # Å, N···O anchor pairs closer than this are treated as H-bonds
+HBOND_NO_MIN = 2.5        # Å, closer N···O pairs are clashes, not H-bonds
+BOND_LENGTH_TOLERANCE = 0.15  # Å, bonded-pair deviations below this are force-field length differences
 HBOND_H_O_LOWER = 1.6     # Å, lower bound for H(N)···O of those H-bonds
 CIS_THRESHOLD_DEG = 30.0
 
@@ -33,6 +35,11 @@ class BoundsConflict:
     lower: float
     upper: float
     violation: float
+    # "bond_length": bonded atoms (e.g. RDKit's amide C-N bounds are 1.41-1.43 Å while experimental
+    # peptide bonds are ~1.33 Å); "hbond": backbone N···O closer than the default lower bound
+    # (normal in helices and sheets). Both are expected with experimental templates and handled by
+    # the template-consistent bounds; "geometry": any other conflict.
+    kind: str = "geometry"
 
     def to_dict(self) -> Dict[str, Any]:
         return {k: (round(v, 3) if isinstance(v, float) else v) for k, v in asdict(self).items()}
@@ -68,15 +75,25 @@ def preflight_conflicts(
     mol: Chem.Mol, anchors: Anchors, *, slack: float = WIDEN_EPS, bounds: Optional[np.ndarray] = None,
     use_macrocycle_14config: bool = True,
 ) -> List[BoundsConflict]:
-    """Anchor pairs whose template distance lies outside the default bounds by more than ``slack``."""
+    """Anchor pairs whose template distance lies outside the default bounds by more than ``slack``.
+
+    Sorted with ``geometry`` conflicts first, then by decreasing violation.
+    """
     bm = bounds if bounds is not None else default_bounds(mol, use_macrocycle_14config=use_macrocycle_14config)
     conflicts = []
     for i, j, d in _pairs(anchors):
         upper, lower = float(bm[i, j]), float(bm[j, i])
         violation = max(lower - d, d - upper)
         if violation > slack:
-            conflicts.append(BoundsConflict(i, j, atom_label(mol, i), atom_label(mol, j), d, lower, upper, violation))
-    return sorted(conflicts, key=lambda c: -c.violation)
+            symbols = {mol.GetAtomWithIdx(i).GetSymbol(), mol.GetAtomWithIdx(j).GetSymbol()}
+            is_hbond = symbols == {"N", "O"} and HBOND_NO_MIN <= d < min(lower, HBOND_NO_MAX)
+            if mol.GetBondBetweenAtoms(int(i), int(j)) is not None and violation < BOND_LENGTH_TOLERANCE:
+                kind = "bond_length"
+            else:
+                kind = "hbond" if is_hbond else "geometry"
+            conflicts.append(
+                BoundsConflict(i, j, atom_label(mol, i), atom_label(mol, j), d, lower, upper, violation, kind))
+    return sorted(conflicts, key=lambda c: (c.kind != "geometry", -c.violation))
 
 
 def _hbond_hydrogen_pairs(mol: Chem.Mol, i: int, j: int, d: float) -> List[Tuple[int, int]]:

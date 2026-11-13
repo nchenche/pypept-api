@@ -1126,9 +1126,17 @@ def template_preflight(
         force_trans = not cis
     else:
         force_trans = resolve_force_trans_amides(emb.force_trans_amides)
+    by_kind = {kind: [c for c in conflicts if c.kind == kind] for kind in ("geometry", "hbond", "bond_length")}
     return {
         "anchors": len(anchors),
         "n_conflicts": len(conflicts),
+        # bond_length (force-field vs experimental bond lengths) and hbond (helix/sheet H-bonds) are
+        # expected with experimental templates and handled by the template-consistent bounds;
+        # only "geometry" conflicts point at a real problem (mapping, chirality, cis/trans, clash).
+        "n_geometry_conflicts": len(by_kind["geometry"]),
+        "n_hbond_conflicts": len(by_kind["hbond"]),
+        "n_bond_length_conflicts": len(by_kind["bond_length"]),
+        "max_geometry_violation": round(max((c.violation for c in by_kind["geometry"]), default=0.0), 3),
         "conflicts": [c.to_dict() for c in conflicts[:MAX_REPORTED_CONFLICTS]],
         "cis_bonds": cis,
         "force_trans_amides": force_trans,

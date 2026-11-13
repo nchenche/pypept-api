@@ -106,6 +106,8 @@ def test_far_template_embeds_with_template_bounds_and_auto_timeout(monkeypatch, 
 
     pre = report["preflight"]
     assert pre["force_trans_amides"] is True and pre["cis_bonds"] == []
+    assert pre["n_conflicts"] == pre["n_hbond_conflicts"] + pre["n_geometry_conflicts"] + pre["n_bond_length_conflicts"]
+    assert pre["max_geometry_violation"] < 0.3   # a template made from the design itself has no real conflict
     assert pre["template_distance_from_origin"] > 200
     assert [e for e in log.entries if e.get("type") == "preflight"]
 

@@ -71,9 +71,29 @@ def test_squeezed_pair_is_reported_as_conflict():
     i, j = sorted(anchors)[0], sorted(anchors)[-1]
     direction = anchors[j] - anchors[i]
     direction.Normalize()
-    anchors[j] = anchors[i] + direction * 2.6
+    anchors[j] = anchors[i] + direction * 2.2   # closer than any backbone H-bond
     conflicts = preflight_conflicts(mol, anchors)
-    assert any({c.i, c.j} == {i, j} for c in conflicts)
+    assert any({c.i, c.j} == {i, j} and c.kind == "geometry" for c in conflicts)
+
+
+def test_short_bonds_are_bond_length_conflicts():
+    mol = _mol()
+    res = _backbone(mol)
+    c, n = res[0]["C"], res[1]["N"]
+    anchors = {c: Point3D(0, 0, 0), n: Point3D(1.33, 0, 0)}   # experimental peptide bond length
+    conflicts = preflight_conflicts(mol, anchors)
+    assert [cf.kind for cf in conflicts] == ["bond_length"]
+
+
+def test_close_backbone_n_o_pairs_are_hbond_conflicts_listed_after_geometry_ones():
+    mol = _mol()
+    res = _backbone(mol)
+    anchors = {res[0]["O"]: Point3D(0, 0, 0), res[3]["N"]: Point3D(2.8, 0, 0),
+               res[0]["CA"]: Point3D(0, 0, 0.5)}
+    conflicts = preflight_conflicts(mol, anchors)
+    kinds = [c.kind for c in conflicts]
+    assert "hbond" in kinds and "geometry" in kinds
+    assert kinds == sorted(kinds, key=lambda k: k != "geometry")
 
 
 @pytest.mark.parametrize("seed", [3, 11, 23])
@@ -121,7 +141,7 @@ def test_conflicts_are_labelled_and_sorted():
     anchors[ids[-1]] = anchors[ids[0]] + Point3D(1.0, 0, 0)
     anchors[ids[-2]] = anchors[ids[0]] + Point3D(0, 2.0, 0)
     conflicts = preflight_conflicts(mol, anchors)
-    assert conflicts and conflicts == sorted(conflicts, key=lambda c: -c.violation)
+    assert conflicts and conflicts == sorted(conflicts, key=lambda c: (c.kind != "geometry", -c.violation))
     assert conflicts[0].label_i.startswith("A:ALA1:")
     assert set(conflicts[0].to_dict()) >= {"i", "j", "label_i", "label_j", "distance", "lower", "upper", "violation"}
     assert atom_label(Chem.MolFromSmiles("CO"), 1) == "O1"
