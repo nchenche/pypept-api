@@ -30,6 +30,12 @@ Context: written after a read-only exploration of both repositories and a few RD
 | Q14 | Acceptance targets | Accepted as written in §13. |
 | Q15 | `pypept-db` RDKit floor | Safe to raise to `rdkit>=2025.09`. Its tests (`tests/{conformer,converter,molecule,sequence}_Test.py`, at the same commit `dc9b616` as the copy in the API venv) give identical results under 2024.09.5 and 2025.09.1: 12 passed, and the same 2 tests failing on both, so those failures predate the upgrade. The API venv already runs `pypeptdb` on 2025.09.1. The change goes into a separate one-line PR in the `pypept-db` repo (PR 1b). |
 
+### Decision taken (round 3)
+
+| # | Topic | Decision |
+|---|---|---|
+| Q16 | No-template default timeout | **Size-aware**, as in mode B: `clamp(0.2 s × n_atoms, 30, 300)` s (finding §1.3 #18). This deliberately changes the no-template behaviour for large peptides; small peptides keep ~30–50 s. It is implemented in PR 6 together with mode B's size-aware timeout (same mechanism). A client that sends an explicit `timeout` / `embedding.timeout_s` keeps it. Prerequisite (PR 5): the endpoints and tasks stop injecting `{"timeout": 50}` when the client sends no `embed_params`. |
+
 ### Related unmerged branches (found during implementation)
 
 | Branch | Content | How this plan handles it |
@@ -613,7 +619,7 @@ class ResolvedOptions:          # every None replaced by the mode default; what 
 |---|---|---|---|
 | method | ETKDGv3 | ETKDGv3 | ETKDGv3 |
 | max_iterations | 0 | 200 | 0 (small fragments) |
-| timeout_s | 50 | auto: clamp(0.2 s × n_atoms, 30, 300) | 10 |
+| timeout_s | 50 until PR 6, then auto: clamp(0.2 s × n_atoms, 30, 300) (Q16) | auto: clamp(0.2 s × n_atoms, 30, 300) | 10 |
 | use_random_coords | true | true | true |
 | force_trans_amides | `true` (RDKit default) | `auto` | `auto` |
 | enforce_chirality | false | true | true |
@@ -1274,8 +1280,8 @@ Each PR is self-contained, keeps the API backward compatible, and passes the exi
 | 2b | api | **Hotfix: centre the template coordMap** | In `generate_conformer_from_template` only: translate the coordMap to its centroid before `embed_with_iterative_coordmap` (realignment already exists). Regression test on a template placed far from the origin; benchmark the template cases again. The no-template path is untouched. | template jobs: fixes the far-from-origin failure (§1.3 #15) |
 | 3 | api | Options model + factory + legacy adapter | `options.py`, `params.py`; `set_parameters`/`update_parameters` become thin wrappers; equivalence tests (§6); grep test "no EmbedParameters outside params.py" | none (current values preserved) |
 | 4 | api | Failure tracking + log storage | `failures.py`, `runner.py`, `schedule.py` (port of the loops); `conformer_job_logs` collection; task wiring, including log flush on failure and soft limit; `embed_log_summary` in `serialize_job` | logging only |
-| 5 | api | Options and log endpoints | schema endpoint; `embed_log` endpoint (download, `since_seq`); `embedding_options` accepted on job endpoints; resolved options stored | additive API |
-| 6 | api | Mode B improvements | `bounds.py`; `force_trans_amides=auto`; finite `max_iterations`/`timeout`/`time_budget_s` for template jobs; pre-flight in `template_mapping_report` | template jobs fail faster (B is still the default at this point) |
+| 5 | api | Options and log endpoints | schema endpoint; `embed_log` endpoint (download, `since_seq`); `embedding_options` accepted on job endpoints; resolved options stored; endpoints and tasks stop injecting `{"timeout": 50}` when no `embed_params` is sent (prerequisite of Q16) | additive API |
+| 6 | api | Mode B improvements + size-aware timeouts | `bounds.py`; `force_trans_amides=auto`; finite `max_iterations`/`time_budget_s` for template jobs; size-aware `timeout_s` for modes B **and C** (Q16); pre-flight in `template_mapping_report` | template jobs fail faster; large no-template jobs get longer per-call timeouts |
 | 7 | api | Template full-residue model + rebuild plan | `template_model.py`, `rebuild_plan.py` (classification, windows, merge, boundary atoms, crosslinks); `rebuild_plan` in the mapping report; no embedding yet | additive report |
 | 8 | api | Fragment extraction + embedding + grafting | `fragments.py`, `graft.py`; mode A available as opt-in via `template_mode="local_rebuild"` | opt-in |
 | 9 | api | Minimisation + validation | `minimize.py`, `validate.py`; validation in `result_ref`; A↔B fallbacks | opt-in |
@@ -1466,10 +1472,4 @@ shared `scaffolds` collection or the scaffold folder.
 
 None: every question from rounds 1 and 2 is resolved (see the decision tables at the top).
 
-New after PR 4:
-
-16. **Mode C default timeout.** Should the no-template path also get the size-aware default timeout of
-    mode B, i.e. `clamp(0.2 s × n_atoms, 30, 300)` (§1.3 #18)?
-    - It would make 40-mers feasible without a template.
-    - But it changes mode C's behaviour, which the constraints currently forbid; hence the question.
-    - Until then, a larger timeout can be requested per job through `embedding_options`.
+Q16 (no-template default timeout) is resolved: size-aware, implemented in PR 6 (see *Decision taken (round 3)*).
