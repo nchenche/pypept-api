@@ -54,7 +54,8 @@ Development and test interpreter: `/home/nche/.virtualenvs/pypept-api/bin/python
 | 2 — benchmark harness + baseline | same branch @ `1d66270`, `6704d87`, results `88db06d` | done. Results: [`bench/baseline-2026-11-13.md`](bench/baseline-2026-11-13.md) |
 | 2b — centre template coordMap | same branch @ `a666be8` (also `improvement/embedding-pr2b-center-coordmap`) | done. 8FLQ: 0/2 → 4/4 successes |
 | 3 — options + factory + legacy adapter | same branch @ `9583229` (also `improvement/embedding-pr3-options`) | done (42 tests); full suite 369 tests, only the 2 known stereo-endpoint failures |
-| 4 — failure tracking + log storage | same branch (see `git log`) | done (29 tests). Service output is bit-identical to PR 3 (no-template ± SS, template path) |
+| 4 — failure tracking + log storage | same branch @ `4b3e258` | done (29 tests). Service output is bit-identical to PR 3 (no-template ± SS, template path) |
+| 5 — options and log endpoints | same branch (see `git log`) | done (21 new tests); README and `docs/architecture-and-lifecycle.md` updated |
 
 PR 4 notes:
 
@@ -1111,7 +1112,7 @@ checked between calls, and the record carries `timeout_enforced=false`.
 - **Job document:** gets a small `embed_log_summary` (the `summary` block above), returned by
   `serialize_job`.
 - **`result_ref`:** gains `validation` (final checks) and keeps `template_warnings`.
-- **`inputs.embedding_options_resolved`:** stores the `ResolvedOptions`, for reproducibility.
+- **`embedding_options`** (job document): the options actually used by the worker (mode, values, value sources, fingerprint), for reproducibility. Job creation only validates; the worker resolves again, so CPU-dependent values (e.g. `num_threads` in local rebuild) reflect the worker host.
 
 ### 7.3 Cause glossary (served to the frontend, §8)
 
@@ -1168,13 +1169,13 @@ options use the defaults.
 
 | Endpoint | Change |
 |---|---|
-| `POST /api/core/molecules/generate_conformer` | Accepts an optional `embedding_options` object (§3) and `preset`. The legacy `embed_params` is still accepted, through the adapter. Invalid options → 400 with `data.errors`. The resolved options are stored in `inputs.embedding_options_resolved`. |
+| `POST /api/core/molecules/generate_conformer` | Accepts an optional `embedding_options` object (§3) and `preset`. The legacy `embed_params` is still accepted, through the adapter. Invalid options → 400 with `data.errors`, before any session or job is created. No `embed_params` default is injected any more (prerequisite of Q16). |
 | `POST /api/core/molecules/generate_3d_from_template` | Same as above, plus `embedding_options.template.*`. |
 | `POST /api/core/molecules/template_mapping_report` | Accepts an optional `embedding_options`. The response gains `rebuild_plan` (residue actions and reasons; fragments with ranges, anchors, caps and crosslinks; the mode that will be used) and `preflight` (bounds conflicts, cis bonds, resolved `force_trans_amides`). Existing keys are unchanged. |
 | **New** `GET /api/core/molecules/embedding_options/schema` | Returns `{schema_version, json_schema, defaults: {no_template, global_restrained, local_rebuild}, presets, failure_causes: [{code, label, explanation, hint}], rdkit: {version, has_timeout, has_exceeded_timeout_cause}}`. Cacheable, with ETag = schema_version + RDKit version. |
 | **New, optional** `POST /api/core/molecules/embedding_options/validate` (Q10) | Returns the resolved options, `sources` and any errors, without starting a job. |
 | **New** `GET /api/core/molecules/conformer_jobs/<job_id>/embed_log` | Returns the full log as JSON. `?since_seq=N` returns only newer entries (for live polling). `?download=1` adds `Content-Disposition: attachment; filename=pepedit-embed-log-<job_id>.json`. Same session ownership check as `get_conformer_job` (404 on mismatch). |
-| `GET /api/core/molecules/conformer_jobs/<job_id>` | `serialize_job` adds `embed_log_summary` (PR 4) and `embedding_options` (resolved). `progress.raw` keeps every former key (including `mode` = `coordmap`/`no_coordmap`) and gains `pipeline_mode`, `fragment_id`, `iteration`, `call_seq`, `outcome`, `synthetic_cause` and `failure_counts_last` (PR 4). |
+| `GET /api/core/molecules/conformer_jobs/<job_id>` | `serialize_job` adds `embed_log_summary` (PR 4) and `embedding_options` = the options **actually used by the worker** (`{mode, options, fingerprint, sources}`, from the log header; PR 5). `progress.raw` keeps every former key (including `mode` = `coordmap`/`no_coordmap`) and gains `pipeline_mode`, `fragment_id`, `iteration`, `call_seq`, `outcome`, `synthetic_cause` and `failure_counts_last` (PR 4). |
 | `DELETE …/conformer_jobs[/<id>]` | Also deletes the matching `conformer_job_logs` documents. |
 
 **Celery tasks:**

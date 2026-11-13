@@ -125,6 +125,7 @@ def update_job(
     started_at: datetime | None = None,
     finished_at: datetime | None = None,
     embed_log_summary: dict[str, Any] | None = None,
+    embedding_options: dict[str, Any] | None = None,
 ) -> None:
     db = get_db(name=db_name, silent=True)
     coll = db[CONFORMER_JOBS_COLLECTION]
@@ -150,6 +151,8 @@ def update_job(
         updates["finished_at"] = finished_at
     if embed_log_summary is not None:
         updates["embed_log_summary"] = embed_log_summary
+    if embedding_options is not None:
+        updates["embedding_options"] = embedding_options
 
     coll.update_one({"_id": job_id}, {"$set": updates})
 
@@ -215,6 +218,7 @@ def serialize_job(doc: dict[str, Any]) -> dict[str, Any]:
         "result_ref": doc.get("result_ref"),
         "error": doc.get("error"),
         "embed_log_summary": doc.get("embed_log_summary"),
+        "embedding_options": doc.get("embedding_options"),
         "file_paths": doc.get("file_paths", []),
         "inputs": doc.get("inputs"),
         "created_at": _iso(doc.get("created_at")),

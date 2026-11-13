@@ -11,57 +11,9 @@ from app.lib.embedding.failures import EmbedCallRecord, EmbedLog
 from app.services import conformer_jobs_service as svc
 
 
-class _Coll:
-    def __init__(self):
-        self.docs = {}
-
-    def create_index(self, *args, **kwargs):
-        return None
-
-    def insert_one(self, doc):
-        self.docs[doc["_id"]] = dict(doc)
-
-    def find_one(self, query, projection=None):
-        return self.docs.get(query.get("_id"))
-
-    def find(self, query, projection=None):
-        ids = query.get("_id", {}).get("$in")
-        return [d for k, d in self.docs.items() if ids is None or k in ids]
-
-    def update_one(self, query, update, upsert=False):
-        doc = self.docs.get(query["_id"])
-        if doc is None:
-            if not upsert:
-                return
-            doc = self.docs[query["_id"]] = {"_id": query["_id"], **update.get("$setOnInsert", {})}
-        doc.update(update.get("$set", {}))
-        for key, spec in update.get("$push", {}).items():
-            doc.setdefault(key, []).extend(spec["$each"])
-
-    def delete_many(self, query):
-        ids = query["_id"]["$in"]
-        for i in ids:
-            self.docs.pop(i, None)
-
-        class _R:
-            deleted_count = len(ids)
-
-        return _R()
-
-
-class _DB:
-    def __init__(self):
-        self.colls = {}
-
-    def __getitem__(self, name):
-        return self.colls.setdefault(name, _Coll())
-
-
 @pytest.fixture()
-def db(monkeypatch):
-    fake = _DB()
-    monkeypatch.setattr(svc, "get_db", lambda name=None, **kwargs: fake)
-    return fake
+def db(fake_db):
+    return fake_db
 
 
 def _record(seq_hint=0, **kw):

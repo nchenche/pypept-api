@@ -27,7 +27,7 @@ def generate_conformer_task(self, job_id: str, payload: dict[str, Any]) -> None:
 
     biln = payload.get("biln")
     constraints = payload.get("ss_constraints")
-    embed_params = payload.get("embed_params") or {"use_random_coords": True, "timeout": 50}
+    embed_params = payload.get("embed_params")
 
     no_hydrogens = bool(payload.get("no_hydrogens", True))
     ph_value = float(payload.get("ph_value", 7.4))
@@ -91,6 +91,8 @@ def generate_conformer_task(self, job_id: str, payload: dict[str, Any]) -> None:
             owner_id=owner_id,
             embed_params=embed_params,
             embedding_options=payload.get("embedding_options"),
+            mapping_ratios=payload.get("mapping_ratios"),
+            num_confs=payload.get("num_confs"),
             progress_callback=progress_cb,
             embed_log=embed_log,
         )
@@ -103,6 +105,7 @@ def generate_conformer_task(self, job_id: str, payload: dict[str, Any]) -> None:
                 finished_at=datetime.now(timezone.utc),
                 error={"type": "ConformerGenerationError", "message": "Embedding failed"},
                 progress={"stage": "failed", "message": "Embedding failed"},
+                embedding_options=_used_options(embed_log),
                 embed_log_summary=_finish_embed_log(embed_log, "failed"),
             )
             _record_conformer_completed(db_name, owner_id, biln, _t_start, "failed",
@@ -117,6 +120,7 @@ def generate_conformer_task(self, job_id: str, payload: dict[str, Any]) -> None:
             finished_at=datetime.now(timezone.utc),
             result_ref={"properties": props},
             progress={"stage": "success", "message": "Done"},
+            embedding_options=_used_options(embed_log),
             embed_log_summary=_finish_embed_log(embed_log, "success"),
         )
         _record_conformer_completed(db_name, owner_id, biln, _t_start, "success",
@@ -137,6 +141,7 @@ def generate_conformer_task(self, job_id: str, payload: dict[str, Any]) -> None:
                 "traceback": tb[-8000:],
             },
             progress={"stage": "failed", "message": "Unhandled exception"},
+            embedding_options=_used_options(embed_log),
             embed_log_summary=_finish_embed_log(
                 embed_log, "timeout" if isinstance(exc, SoftTimeLimitExceeded) else "error"
             ),
@@ -156,7 +161,7 @@ def generate_conformer_from_template_task(self, job_id: str, payload: dict[str, 
     biln = payload.get("biln")
     template_id = payload.get("template_id")
     scaffold_mappings = payload.get("scaffold_mappings")
-    embed_params = payload.get("embed_params") or {"use_random_coords": True, "timeout": 50}
+    embed_params = payload.get("embed_params")
 
     no_hydrogens = bool(payload.get("no_hydrogens", True))
     ph_value = float(payload.get("ph_value", 7.4))
@@ -215,6 +220,8 @@ def generate_conformer_from_template_task(self, job_id: str, payload: dict[str, 
             owner_id=owner_id,
             embed_params=embed_params,
             embedding_options=payload.get("embedding_options"),
+            mapping_ratios=payload.get("mapping_ratios"),
+            num_confs=payload.get("num_confs"),
             progress_callback=progress_cb,
             report=report,
             embed_log=embed_log,
@@ -231,6 +238,7 @@ def generate_conformer_from_template_task(self, job_id: str, payload: dict[str, 
                     "message": "Conformer generation from template failed",
                 },
                 progress={"stage": "failed", "message": "Failed"},
+                embedding_options=_used_options(embed_log),
                 embed_log_summary=_finish_embed_log(embed_log, "failed"),
             )
             _record_conformer_completed(db_name, owner_id, biln, _t_start, "failed",
@@ -250,6 +258,7 @@ def generate_conformer_from_template_task(self, job_id: str, payload: dict[str, 
             finished_at=datetime.now(timezone.utc),
             result_ref=result_ref,
             progress={"stage": "success", "message": "Done"},
+            embedding_options=_used_options(embed_log),
             embed_log_summary=_finish_embed_log(embed_log, "success"),
         )
         _record_conformer_completed(db_name, owner_id, biln, _t_start, "success",
@@ -268,6 +277,7 @@ def generate_conformer_from_template_task(self, job_id: str, payload: dict[str, 
                 "traceback": tb[-8000:],
             },
             progress={"stage": "failed", "message": "Unhandled exception"},
+            embedding_options=_used_options(embed_log),
             embed_log_summary=_finish_embed_log(
                 embed_log, "timeout" if isinstance(exc, SoftTimeLimitExceeded) else "error"
             ),
@@ -285,6 +295,19 @@ def generate_conformer_from_template_task(self, job_id: str, payload: dict[str, 
 def _new_embed_log(job_id: str, db_name: str) -> EmbedLog:
     ttl_days = int(getattr(Config, "CONFORMER_JOBS_TTL_DAYS", 30) or 30)
     return EmbedLog(job_id=job_id, sink=MongoEmbedLogSink(job_id=job_id, db_name=db_name, ttl_days=ttl_days))
+
+
+def _used_options(embed_log: EmbedLog) -> dict[str, Any] | None:
+    """Options actually used by the worker (from the log header), stored with the job."""
+    header = embed_log.header or {}
+    if not header.get("options"):
+        return None
+    return {
+        "mode": header.get("mode"),
+        "options": header.get("options"),
+        "fingerprint": header.get("options_fingerprint"),
+        "sources": header.get("option_sources"),
+    }
 
 
 def _finish_embed_log(embed_log: EmbedLog, outcome: str) -> dict[str, Any] | None:
