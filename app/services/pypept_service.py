@@ -35,17 +35,16 @@ from app.lib.conformer import (
     get_backbones,
     get_molecule,
     set_offset_backbones,
-    set_parameters,
     embed_with_iterative_coordmap,
     preset_backbone_dihedrals,
     translate_fragment_inplace,
     translate_fragments,
-    assign_chirality_geometric,
     iterative_embed,
-    update_parameters,
     get_mappings,
     pdb_ref,
 )
+from app.lib.embedding.options import resolve_options, to_dict
+from app.lib.embedding.params import build_embed_params
 
 from pypeptdb.log import get_logger
 
@@ -1039,20 +1038,27 @@ def generate_conformer(
     ph_value: float = 7.4,
     db_name: str = "pepedit",
     owner_id: str | None = None,
-    embed_params: dict = {},
-    num_confs: int = 1,
+    embed_params: dict | None = None,
+    num_confs: int | None = None,
     progress_callback=None,
-    mapping_ratios: List[Tuple[float, float]] = [
-        (1.0, 10),
-        (0.9, 10),
-        (0.8, 20),
-        (0.5, 50),
-    ],
+    mapping_ratios: List[Tuple[float, int]] | None = None,
+    embedding_options: dict | None = None,
 ):
-    # Merge defaults + overrides without mutating caller input
-    embed_params = update_parameters(embed_params)
+    """Embed ``biln`` without template (iterative ETKDG, optional SS constraints).
 
-    logger.info(f"Embedding parameters: {embed_params}")
+    Options are resolved by :func:`app.lib.embedding.options.resolve_options` (mode
+    ``no_template``): the defaults reproduce the former behaviour. ``embed_params``,
+    ``num_confs`` and ``mapping_ratios`` are legacy inputs mapped onto those options.
+    """
+    resolved = resolve_options(
+        embedding_options,
+        mode="no_template",
+        embed_params=embed_params,
+        mapping_ratios=mapping_ratios,
+        num_confs=num_confs,
+    )
+    emb = resolved.options.embedding
+    logger.info(f"Embedding options ({resolved.fingerprint}): {to_dict(resolved.options)['embedding']}")
 
     if progress_callback is not None:
         progress_callback({"stage": "setup", "message": "Setting up BILN molecule"})
@@ -1124,22 +1130,14 @@ def generate_conformer(
         progress_callback({"stage": "embedding", "message": "Starting iterative embedding"})
 
     # Embedding parameters
-    parameters = set_parameters(
-        method=embed_params["method"](),
-        useRandomCoords=embed_params["use_random_coords"],
-        trackFailures=embed_params["track_failures"],
-        enforceChirality=embed_params["enforce_chirality"],
-        ignoreSmoothingFailures=embed_params["ignore_smoothing_failures"],
-        timeout=embed_params["timeout"],
-        numThreads=embed_params["num_threads"],
-    )
+    parameters = build_embed_params(emb)
 
     result = iterative_embed(
         rd_mol,
         coord_maps,
         parameters=parameters,
-        mapping_ratios=mapping_ratios,
-        numConfs=num_confs,
+        mapping_ratios=[tuple(pair) for pair in emb.attempt_schedule],
+        numConfs=emb.num_conformers,
         progress_callback=progress_callback,
     )
 
@@ -1291,25 +1289,29 @@ def generate_conformer_from_template(
     ph_value: float = 7.4,
     db_name: str = "pepedit",
     owner_id: str | None = None,
-    embed_params: dict = {},
-    num_confs: int = 1,
-    mapping_ratios: List[Tuple[float, float]] = [
-        (1.0, 10),
-        (0.9, 10),
-        (0.8, 20),
-        (0.5, 50),
-    ],
+    embed_params: dict | None = None,
+    num_confs: int | None = None,
+    mapping_ratios: List[Tuple[float, int]] | None = None,
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
     report: Optional[dict] = None,
+    embedding_options: dict | None = None,
 ):
     """Embed ``biln`` with backbone coordinates threaded from a stored template.
 
     ``report`` (optional) is filled with ``template_warnings``: unresolved slots,
     rejected backbone atoms and inconsistent breaks found while building the mapping.
+    Options are resolved in mode ``global_restrained``; ``embed_params``, ``num_confs`` and
+    ``mapping_ratios`` are legacy inputs mapped onto them.
     """
-    # Merge defaults + overrides without mutating caller input
-    embed_params = update_parameters(embed_params)
-    logger.info(f"Embedding parameters: {embed_params}")
+    resolved = resolve_options(
+        embedding_options,
+        mode="global_restrained",
+        embed_params=embed_params,
+        mapping_ratios=mapping_ratios,
+        num_confs=num_confs,
+    )
+    emb = resolved.options.embedding
+    logger.info(f"Embedding options ({resolved.fingerprint}): {to_dict(resolved.options)['embedding']}")
 
     if progress_callback is not None:
         progress_callback({"stage": "setup", "message": "Setting up inputs"})
@@ -1370,17 +1372,8 @@ def generate_conformer_from_template(
     if progress_callback is not None:
         progress_callback({"stage": "embedding", "message": "Starting iterative embedding"})
     # Embedding parameters
-    parameters = set_parameters(
-        method=embed_params["method"](),
-        useRandomCoords=embed_params["use_random_coords"],
-        trackFailures=embed_params["track_failures"],
-        enforceChirality=embed_params["enforce_chirality"],
-        ignoreSmoothingFailures=embed_params["ignore_smoothing_failures"],
-        useBasicKnowledge=embed_params["use_basic_knowledge"],
-        timeout=embed_params["timeout"],
-        numThreads=embed_params["num_threads"],
-        bounds=embed_params["custom_bounds"],
-    )
+    parameters = build_embed_params(emb)
+    schedule = [tuple(pair) for pair in emb.attempt_schedule]
 
     # coord_maps list to drive iterative embedding, centred at the origin (the result is
     # superposed back onto the template frame below).
@@ -1393,18 +1386,21 @@ def generate_conformer_from_template(
             rd_mol,
             coord_maps,
             parameters=parameters,
-            mapping_ratios=mapping_ratios,
-            numConfs=num_confs,
+            mapping_ratios=schedule,
+            numConfs=emb.num_conformers,
             progress_callback=progress_callback,
         )
     else:
-        # Every template position is masked/unresolved: plain (unguided) embedding.
+        # Every template position is masked/unresolved: plain (unguided) embedding. Unless the
+        # client set a schedule, keep iterative_embed's own default (former behaviour).
         logger.info("No template anchors; embedding without coordinate constraints.")
+        user_schedule = resolved.sources.get("embedding.attempt_schedule") != "default"
         result = iterative_embed(
             rd_mol,
             None,
             parameters=parameters,
-            numConfs=num_confs,
+            mapping_ratios=schedule if user_schedule else None,
+            numConfs=emb.num_conformers,
             progress_callback=progress_callback,
         )
 

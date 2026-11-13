@@ -22,6 +22,7 @@ from pypeptdb.core.molecule import Molecule
 from pypeptdb.core.conformer import Conformer
 
 from app.config import Config
+from app.lib.embedding.params import build_embed_params, etkdgv3_defaults
 from app.prototypes import ROOT_PATH
 from app.prototypes.lib.pdb_template import load_template_fragment_as_rdkit
 from app.prototypes.map_pdbmol2res import compute_mcs_match
@@ -76,66 +77,6 @@ PHI_PSI_DICT = {
     "E": (-120.0, 120.0),   # Beta Sheet (Antiparallel/Pleated)
     "-": (None,   None),    # Coil
 }
-
-
-def get_vector(conf, idx_from, idx_to):
-    p1 = conf.GetAtomPosition(idx_from)
-    p2 = conf.GetAtomPosition(idx_to)
-    return np.array([p2.x - p1.x, p2.y - p1.y, p2.z - p1.z])
-
-def assign_chirality_geometric(mol, backbone_indices: dict, volume_ref: float=2.0, tol: float = 0.5):
-    """
-    Determines L vs D based on vector geometry around CA.
-
-    .. deprecated::
-        Prefer :func:`assign_chirality_cip` which uses RDKit's CIP R/S
-        assignment and the standard CIP→L/D mapping rules.
-
-    Args:
-        mol: The RDKit molecule (with 3D conformer).
-        backbone_indices: Dict with keys 'N', 'CA', 'C'.
-        volume_ref: Scalar triple product value for a known L reference (same convention).
-        tol: Threshold below which we treat geometry as distorted/achiral.
-
-    Returns:
-        (label, volume):
-            label: 'L', 'D', 'Distorted', or 'NoSideChain'
-            volume: scalar triple product.
-    """
-    if mol.GetNumConformers() == 0:
-        res = AllChem.EmbedMolecule(mol, AllChem.ETKDGv2())
-        if res != 0:
-            return "NoConformer", 0.0
-
-    conf = mol.GetConformer()
-
-    idx_n = backbone_indices.get("N")
-    idx_ca = backbone_indices.get("CA")
-    idx_c = backbone_indices.get("C")
-
-    ca_atom = mol.GetAtomWithIdx(idx_ca)
-    idx_cb = None
-    for neighbor in ca_atom.GetNeighbors():
-        n_idx = neighbor.GetIdx()
-        if n_idx not in (idx_n, idx_c) and neighbor.GetAtomicNum() > 1:
-            idx_cb = n_idx
-            break
-
-    if idx_cb is None:
-        return "NoSideChain", 0.0  # gly/achiral
-
-    v_n  = get_vector(conf, idx_ca, idx_n)
-    v_c  = get_vector(conf, idx_ca, idx_c)
-    v_cb = get_vector(conf, idx_ca, idx_cb)
-
-    volume = float(np.dot(np.cross(v_n, v_c), v_cb))
-
-    if abs(volume) < tol:
-        return "Distorted", volume
-
-    same_hand = np.sign(volume) == np.sign(volume_ref)
-    label = "L" if same_hand else "D"
-    return label, volume
 
 
 # Cysteine is the only standard amino acid where the CIP→L/D mapping is
@@ -206,7 +147,7 @@ def embed_with_iterative_coordmap(
     coord_maps: dict | List[Dict[int, Point3D]],
     *,
     parameters: Chem.rdDistGeom.EmbedParameters | None = None,
-    default_params: Chem.rdDistGeom.EmbedParameters = AllChem.ETKDGv3(),
+    default_params: Chem.rdDistGeom.EmbedParameters | None = None,
     mapping_ratios: List[Tuple[float, int]] | None = None,
     numConfs: int = 1,
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
@@ -236,7 +177,7 @@ def embed_with_iterative_coordmap(
     n_fragments = len(fragments)
 
     mapping_ratios = mapping_ratios or [(0.8, 10), (0.6, 10), (0.5, 30)]
-    base_params = parameters or default_params
+    base_params = parameters or default_params or build_embed_params(etkdgv3_defaults())
 
     embedding_start_t = time.monotonic()
 
@@ -402,7 +343,7 @@ def iterative_embed(
     coord_maps: dict | List[Dict[int, Point3D]] | None = None,
     *,
     parameters: Chem.rdDistGeom.EmbedParameters | None = None,
-    default_params: Chem.rdDistGeom.EmbedParameters = AllChem.ETKDGv3(),
+    default_params: Chem.rdDistGeom.EmbedParameters | None = None,
     mapping_ratios: List[Tuple[float, int]] | None = None,
     numConfs: int = 1,
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
@@ -435,7 +376,7 @@ def iterative_embed(
     n_fragments = len(fragments)
 
     mapping_ratios = mapping_ratios or [(1.0, 10), (0.8, 10), (0.6, 10), (0.5, 30)]
-    base_params = parameters or default_params
+    base_params = parameters or default_params or build_embed_params(etkdgv3_defaults())
 
     embedding_start_t = time.monotonic()
 
@@ -715,9 +656,9 @@ def preset_backbone_dihedrals(mol: Chem.Mol, backbone: Dict, dssp: List[str]):
     except Exception:
         logger.info("No existing conformer found, generating a new one...")
         # Generate a starting conformation if none exists
-        params = AllChem.ETKDGv3()
-        params.randomSeed = random.randrange(1, 2**31)
-        params.useRandomCoords = True
+        params = build_embed_params(
+            etkdgv3_defaults(use_random_coords=True), seed=random.randrange(1, 2**31)
+        )
         AllChem.EmbedMolecule(mol, params)
         try:
             conf = mol.GetConformer()
@@ -1239,35 +1180,6 @@ def _set_atom_mapping_with_masks(
 
     return AtomMapping(position_map=cmap, index_map=index_map)
 
-def set_parameters(*args, **kwargs) -> Chem.rdDistGeom.EmbedParameters:
-    """ Set parameters for embedding
-    
-    Handles:
-        - distance geometry method
-        - randomSeed
-        - useRandomCoords
-        - enforceChirality
-        - verbose
-        - coordMap if exists
-        - bounds matrix if exists
-    """
-    cmap = kwargs.get('cmap', None)
-    bounds = kwargs.get('bounds', None)
-    
-    parameters = kwargs.get('method', AllChem.ETKDGv3())
-    parameters.randomSeed = kwargs.get('randomSeed', 0xF00D)
-    parameters.useRandomCoords = kwargs.get('useRandomCoords', True)  # True, False
-    parameters.enforceChirality = kwargs.get('enforceChirality', False)
-    parameters.verbose = kwargs.get('verbose', False)
-    parameters.trackFailures = kwargs.get('trackFailures', False)
-    parameters.timeout = kwargs.get('timeout', 10)  # seconds
-    if cmap:
-        parameters.SetCoordMap(cmap)
-    if bounds is not None:
-        DistanceGeometry.DoTriangleSmoothing(bounds)
-        parameters.SetBoundsMat(bounds)
-    return parameters
-
 def set_offset_backbones(bb_by_chain: Dict[int, List[Tuple[int,...]]], offsets: List[int]):
     """ 
     """
@@ -1409,209 +1321,7 @@ def update_bounds_matrix_from_templates(rd_mol, atom_mappings_by_chain, template
                         bounds_mat[q_idx_i, q_idx_j] = dist + slack[1]
     return bounds_mat
 
-def update_parameters(
-    override_params: dict,
-) -> dict:    
-    EMBED_METHOD = {
-        'ETDG': AllChem.ETDG,
-        'ETDGv2': AllChem.ETDGv2,
-        'ETKDG': AllChem.ETKDG,
-        'ETKDGv2': AllChem.ETKDGv2,
-        'ETKDGv3': AllChem.ETKDGv3,
-        'KDG': AllChem.KDG,
-        'srETKDGv3': AllChem.srETKDGv3,
-    }
-
-    default_embed_params = {
-        "custom_bounds": None,
-        "enforce_chirality": False,
-        "ignore_smoothing_failures": True,
-        "method": EMBED_METHOD["ETKDGv3"],
-        "num_threads": 4,
-        "timeout": 50,
-        "track_failures": False,
-        "use_basic_knowledge": False,
-        "use_random_coords": True,
-    }
-    # Merge defaults + overrides without mutating caller input
-    embed_params = {**default_embed_params, **(override_params or {})}
-    return embed_params
-
 def write_pdb(mol, filename):
     pdb_string = Chem.MolToPDBBlock(mol)
     with open(filename, "w") as f:
         f.write(pdb_string)
-        
-        
-
-def embed_from_scaffold_mappings(
-    biln: str,
-    pdb_id: str,
-    scaffold_mappings: List[ScaffoldMapping],
-    output_path: Path,
-    *,
-    mapping_ratios: List[Tuple[float, int]] = [(1.0, 5), (0.8, 10), (0.6, 10), (0.5, 30)],
-    num_confs: int = 1,
-    add_hs: bool = False,
-    default_params: Chem.rdDistGeom.EmbedParameters = AllChem.ETKDGv3(),
-    use_random_coords: bool = False,
-    enforce_chirality: bool = False,
-    ignore_smoothing_failures: bool = True,
-    use_basic_knowledge: bool = True,
-    timeout: int = 10,
-    num_threads: int = 4,
-    use_custom_bounds: bool = False,
-) -> Chem.Mol:
-    """
-    Generate a conformer using per-chain scaffold mappings and a single template PDB id.
-    """
-    output_path = Path(output_path)
-    output_path.mkdir(parents=True, exist_ok=True)
-
-    # 1. Build pyPept molecule
-    rd_mol, pp_mol, pp_seq = get_molecule(biln)
-    write_pdb(rd_mol, output_path / "prefit_initial.pdb")
-
-    n_chains = pp_seq.s_chains['s_nChains']
-
-    # 2. Convert scaffold mappings -> TemplateSpec
-    specs = specs_from_scaffold_mappings(pdb_id=pdb_id, scaffold_mappings=scaffold_mappings)
-
-    # 3. Load templates
-    templates = load_templates_from_specs(specs)
-    for i, tmpl in enumerate(templates):
-        write_pdb(tmpl.rdmol, output_path / f"prefit_template_chain_{i}.pdb")
-
-    # 4. Map enabled mappings to chains (simple case: order == chain index)
-    enabled = [sm for sm in scaffold_mappings if sm.enabled]
-    if len(enabled) != len(templates):
-        raise ValueError("Enabled scaffold count does not match loaded templates count.")
-
-    if len(enabled) > n_chains:
-        raise ValueError("More enabled scaffold mappings than BILN chains.")
-
-    # For now assume chain indices 0..len(enabled)-1
-    templates_by_chain: Dict[int, Template] = {}
-    masks_by_chain: Dict[int, List[int]] = {}
-    template_offsets: List[int] = [0] * n_chains
-
-    for chain_idx, (sm, tmpl) in enumerate(zip(enabled, templates)):
-        templates_by_chain[chain_idx] = tmpl
-        masks_by_chain[chain_idx] = sm.manual_masks or []
-        template_offsets[chain_idx] = sm.offset
-
-    # 5. Backbones per chain, apply offsets
-    backbone_by_chain = get_backbones(molecule=pp_mol, template_offsets=template_offsets)
-
-    # 6. Overlap match lengths
-    overlap_match_lengths: Dict[int, int] = {}
-    for chain_idx, tmpl in templates_by_chain.items():
-        bb_chain = backbone_by_chain.get(chain_idx, [])
-        match_len = _get_overlap_match_lengths(bb_chain, tmpl.bb_atoms)
-        overlap_match_lengths[chain_idx] = match_len
-
-    # 7. Atom mappings with masks
-    atom_mappings_by_chain: Dict[int, AtomMapping] = {}
-    for chain_idx, bb_chain in backbone_by_chain.items():
-        tmpl = templates_by_chain.get(chain_idx)
-        if tmpl is None:
-            continue
-        match_length = overlap_match_lengths[chain_idx]
-        masks = masks_by_chain.get(chain_idx, [])
-        atom_mapping = _set_atom_mapping_with_masks(
-            backbone_chain=bb_chain,
-            template=tmpl,
-            match_length=match_length,
-            manual_masks=masks,
-        )
-        atom_mappings_by_chain[chain_idx] = atom_mapping
-
-    # 8. Optional: custom bounds
-    custom_bounds = None
-    if use_custom_bounds and atom_mappings_by_chain:
-        custom_bounds = update_bounds_matrix_from_templates(rd_mol, atom_mappings_by_chain, templates_by_chain)
-        plot_bounds_matrix(
-            rd_mol,
-            custom_bounds,
-            title="Constraint Matrix: Template",
-            output_path=output_path / "bounds_matrix.png",
-        )
-
-    # 9. Embedding parameters
-    parameters = set_parameters(
-        method=default_params,
-        useRandomCoords=use_random_coords,
-        trackFailures=True,
-        enforceChirality=enforce_chirality,
-        ignoreSmoothingFailures=ignore_smoothing_failures,
-        useBasicKnowledge=use_basic_knowledge,
-        timeout=timeout,
-        numThreads=num_threads,
-        bounds=custom_bounds,
-    )
-
-    # 10. coord_maps list to drive iterative embedding
-    coord_maps = [m.position_map for m in atom_mappings_by_chain.values()]
-
-    if add_hs:
-        rd_mol = Chem.AddHs(rd_mol)
-
-    success = embed_with_iterative_coordmap(
-        rd_mol,
-        coord_maps,
-        parameters=parameters,
-        mapping_ratios=mapping_ratios,
-        numConfs=num_confs,
-    )
-
-    if not success:
-        print("All embedding attempts from scaffold mappings failed.")
-        return rd_mol
-
-    print("Embedding from scaffold mappings succeeded.")
-
-    # Optional alignment if not using random coords
-    if not parameters.useRandomCoords and templates_by_chain:
-        first_chain = sorted(templates_by_chain.keys())[0]
-        index_map = atom_mappings_by_chain[first_chain].index_map
-        tmpl = templates_by_chain[first_chain]
-        for conf_id in range(rd_mol.GetNumConformers()):
-            rms = AllChem.AlignMol(
-                rd_mol,
-                tmpl.rdmol,
-                atomMap=index_map,
-                prbCid=conf_id,
-                refCid=0,
-            )
-            print(f"RMSD after alignment (confId={conf_id}): {rms:.3f} Å")
-
-    write_pdb(rd_mol, output_path / "prefit_final_embedded.pdb")
-    return rd_mol
-
-
-
-
-scaffolds = [
-    ScaffoldMapping(
-        enabled=True,
-        chain_id="A",
-        start=1,
-        end=9,
-        offset=2,
-        manual_masks=[1],  # skip second residue in segment
-    ),
-    ScaffoldMapping(
-        enabled=False,
-        chain_id="A",
-        start=1,
-        end=2,
-        offset=0,
-        manual_masks=[],
-    ),
-]
-
-biln = "P-A-A-A-G-A-C(1,3)-D-R-G-E-T-A.S-N-F-N-V-C(1,3)-R-L-P-G-A-F-H-N-I-L-A"
-pdb_id = "1crn"
-output_path = ROOT_PATH / "data"
-
-scaffold_mappings = scaffolds
