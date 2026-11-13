@@ -45,9 +45,23 @@ Development and test interpreter: `/home/nche/.virtualenvs/pypept-api/bin/python
 |---|---|---|
 | Plan | `improvement/conformer-generation-for-longer-peptides` @ `498d2bf` | done |
 | 1 — capabilities + pin | same branch @ `188a021` | done (10 tests) |
-| 2 — benchmark harness | same branch @ `1d66270`, `6704d87` | harness done; **baseline running** (results go to `docs/dev/bench/`) |
-| 2b — centre template coordMap | `improvement/embedding-pr2b-center-coordmap` @ `6bfa4be` (worktree `../pypept-api-wt-pr2b`) | done. 8FLQ: 0/2 → 4/4 successes |
-| 3 — options + factory + legacy adapter | `improvement/embedding-pr3-options` @ `bcf5a97` (on top of 2b) | done (42 tests); full suite 369 tests, only the 2 known stereo-endpoint failures |
+| 2 — benchmark harness + baseline | same branch @ `1d66270`, `6704d87`, results `88db06d` | done. Results: [`bench/baseline-2026-11-13.md`](bench/baseline-2026-11-13.md) |
+| 2b — centre template coordMap | same branch @ `a666be8` (also `improvement/embedding-pr2b-center-coordmap`) | done. 8FLQ: 0/2 → 4/4 successes |
+| 3 — options + factory + legacy adapter | same branch @ `9583229` (also `improvement/embedding-pr3-options`) | done (42 tests); full suite 369 tests, only the 2 known stereo-endpoint failures |
+
+**Baseline highlights** (current code at job defaults, 3 seeds, 1800 s limit, 16 runs in parallel):
+
+- **10–30-mers:** always succeed. Median time is about 2 s, 15–45 s and 40–310 s respectively, with up
+  to 11 embedding calls per run.
+- **40-mers:** time out in 26 of 27 runs, both with and without template. The dominant causes are
+  `EXCEEDED_TIMEOUT` and `MINIMIZE_FOURTH_DIMENSION`.
+- **8FLQ chain P, template path:** times out in 12 of 12 runs, with about 80,000 `FIRST_MINIMIZATION`
+  failures each (the coordMap frame problem, finding §1.3 #15).
+- **8FLQ chain P, no template:** succeeds, but takes 108–1291 s.
+- **Unchanged residues with a template:** side-chain heavy atoms end up 0.9–2.7 Å from the template,
+  because only the backbone is restrained today.
+- **Building the self-templates:** plain ETKDGv3 needed up to 22 min for the 40-mer parent (20-residue
+  disulfide loop), whereas the 20-mer took between 36 s and 13 min depending on the template variant.
 
 PR 3 deviations from the text below:
 
