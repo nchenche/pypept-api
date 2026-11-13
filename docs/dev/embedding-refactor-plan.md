@@ -39,6 +39,24 @@ Context: written after a read-only exploration of both repositories and a few RD
 
 Development and test interpreter: `/home/nche/.virtualenvs/pypept-api/bin/python -m pytest`.
 
+### Progress
+
+| PR | Branch / commit | Status |
+|---|---|---|
+| Plan | `improvement/conformer-generation-for-longer-peptides` @ `498d2bf` | done |
+| 1 — capabilities + pin | same branch @ `188a021` | done (10 tests) |
+| 2 — benchmark harness | same branch @ `1d66270`, `6704d87` | harness done; **baseline running** (results go to `docs/dev/bench/`) |
+| 2b — centre template coordMap | `improvement/embedding-pr2b-center-coordmap` @ `6bfa4be` (worktree `../pypept-api-wt-pr2b`) | done. 8FLQ: 0/2 → 4/4 successes |
+| 3 — options + factory + legacy adapter | `improvement/embedding-pr3-options` @ `bcf5a97` (on top of 2b) | done (42 tests); full suite 369 tests, only the 2 known stereo-endpoint failures |
+
+PR 3 deviations from the text below:
+
+- `set_parameters` / `update_parameters` were **removed** rather than kept as thin wrappers, since nothing
+  else used them.
+- `global_restrained` keeps the legacy defaults until PR 6.
+- A `num_conformers` option was added, to carry the legacy `num_confs`.
+- The legacy `track_failures` / `verbose` keys are reported as notices and ignored.
+
 ---
 
 ## Table of contents
