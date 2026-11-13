@@ -958,6 +958,29 @@ def set_atom_mapping_from_slots(
     return mapping, warnings
 
 
+def center_coord_maps(
+    coord_maps: List[Dict[int, Point3D]],
+) -> List[Dict[int, Point3D]]:
+    """Translate coordMaps so that the centroid of all their anchors sits at the origin.
+
+    RDKit draws random starting coordinates in a box around the origin. Anchors far from
+    it (e.g. a peptide taken from a large complex, ~190 Å away for 8FLQ) make the first
+    minimization fail at every attempt. One translation is shared by all maps, so their
+    relative placement is kept; superpose the embedded conformers back onto the template
+    afterwards with :func:`align_conformers_to_points`.
+    """
+    points = [p for cmap in coord_maps for p in cmap.values()]
+    if not points:
+        return [dict(cmap) for cmap in coord_maps]
+    cx = sum(p.x for p in points) / len(points)
+    cy = sum(p.y for p in points) / len(points)
+    cz = sum(p.z for p in points) / len(points)
+    return [
+        {idx: Point3D(p.x - cx, p.y - cy, p.z - cz) for idx, p in cmap.items()}
+        for cmap in coord_maps
+    ]
+
+
 def align_conformers_to_points(
     mol: Chem.Mol,
     ref_points: List[Tuple[int, Point3D]],

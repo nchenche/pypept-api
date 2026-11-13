@@ -31,6 +31,7 @@ from app.lib.conformer import (
     assign_mapping_chains,
     build_slot_mapping,
     align_conformers_to_points,
+    center_coord_maps,
     get_backbones,
     get_molecule,
     set_offset_backbones,
@@ -1381,8 +1382,11 @@ def generate_conformer_from_template(
         bounds=embed_params["custom_bounds"],
     )
 
-    # coord_maps list to drive iterative embedding
-    coord_maps = [m.position_map for m in atom_mappings_by_chain.values() if m.position_map]
+    # coord_maps list to drive iterative embedding, centred at the origin (the result is
+    # superposed back onto the template frame below).
+    coord_maps = center_coord_maps(
+        [m.position_map for m in atom_mappings_by_chain.values() if m.position_map]
+    )
 
     if coord_maps:
         result = embed_with_iterative_coordmap(

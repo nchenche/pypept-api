@@ -16,6 +16,8 @@ from app.lib.conformer import (
     ScaffoldMapping,
     align_conformers_to_points,
     assign_mapping_chains,
+    center_coord_maps,
+    embed_with_iterative_coordmap,
     set_atom_mapping_from_slots,
 )
 from app.services.structures import (
@@ -310,6 +312,56 @@ def test_align_conformers_to_points_recovers_rigid_motion():
     rmsds = align_conformers_to_points(mol, ref)
     assert len(rmsds) == 1 and rmsds[0] < 1e-3
     assert align_conformers_to_points(mol, ref[:2]) == []
+
+
+def test_center_coord_maps_moves_shared_centroid_to_origin():
+    maps = [
+        {0: Point3D(100, 0, 0), 1: Point3D(102, 0, 0)},
+        {5: Point3D(100, 4, 0), 6: Point3D(102, 4, 6)},
+    ]
+    centred = center_coord_maps(maps)
+    pts = [p for m in centred for p in m.values()]
+    assert np.allclose([sum(p.x for p in pts), sum(p.y for p in pts), sum(p.z for p in pts)], 0.0)
+    assert [set(m) for m in centred] == [set(m) for m in maps]
+    # One translation for every map: inter-chain distances are preserved.
+    assert (centred[0][0] - centred[1][6]).Length() == pytest.approx((maps[0][0] - maps[1][6]).Length())
+    assert center_coord_maps([{}]) == [{}]
+
+
+def _ala10_far_from_origin(shift: float):
+    mol = Chem.AddHs(Chem.MolFromSmiles("N" + "[C@@H](C)C(=O)N" * 9 + "[C@@H](C)C(=O)O"))
+    ref = Chem.Mol(mol)
+    assert AllChem.EmbedMolecule(ref, randomSeed=7) == 0
+    conf = ref.GetConformer()
+    backbone = {i for m in ref.GetSubstructMatches(Chem.MolFromSmarts("[NX3][CX4][CX3](=O)")) for i in m}
+    offset = Point3D(shift, shift, shift)
+    return mol, {i: Point3D(*(conf.GetAtomPosition(i) + offset)) for i in backbone}
+
+
+def _template_params():
+    params = AllChem.ETKDGv3()
+    params.useRandomCoords = True
+    params.enforceChirality = False
+    params.maxIterations = 50
+    params.timeout = 10
+    return params
+
+
+def test_template_far_from_origin_fails_without_centring():
+    # Documents the 8FLQ failure mode (~190 Å from the origin): every attempt fails.
+    mol, cmap = _ala10_far_from_origin(150.0)
+    assert not embed_with_iterative_coordmap(
+        mol, [cmap], parameters=_template_params(), mapping_ratios=[(1.0, 2)]
+    )
+
+
+def test_template_far_from_origin_embeds_after_centring():
+    mol, cmap = _ala10_far_from_origin(150.0)
+    assert embed_with_iterative_coordmap(
+        mol, center_coord_maps([cmap]), parameters=_template_params(), mapping_ratios=[(1.0, 2)]
+    )
+    rmsds = align_conformers_to_points(mol, list(cmap.items()))
+    assert len(rmsds) == 1 and rmsds[0] < 0.05
 
 
 # --------------------------------------------------------------------------
