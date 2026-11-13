@@ -43,9 +43,18 @@ from app.lib.conformer import (
     get_mappings,
     pdb_ref,
 )
+from rdkit.Chem import rdDistGeom
+
+from app.lib.embedding.bounds import (
+    anchors_centroid_distance,
+    bounds_digest,
+    cis_peptide_bonds,
+    preflight_conflicts,
+    template_bounds,
+)
 from app.lib.embedding.failures import EmbedLog
-from app.lib.embedding.options import ResolvedOptions, resolve_options, to_dict
-from app.lib.embedding.params import build_embed_params
+from app.lib.embedding.options import ResolvedOptions, effective_timeout_s, resolve_options, to_dict
+from app.lib.embedding.params import build_embed_params, resolve_force_trans_amides
 from app.lib.embedding.schedule import DebugSettings, fixed_seeds, legacy_seed
 
 from pypeptdb.log import get_logger
@@ -1043,7 +1052,14 @@ def _start_embed_log(embed_log: EmbedLog | None, resolved: ResolvedOptions) -> N
         )
 
 
-def _embedding_runtime(resolved: ResolvedOptions, embed_log: EmbedLog | None) -> Dict[str, Any]:
+def _embedding_runtime(
+    resolved: ResolvedOptions,
+    embed_log: EmbedLog | None,
+    *,
+    timeout_s: float,
+    force_trans_amides: bool | None = None,
+    bounds_mat=None,
+) -> Dict[str, Any]:
     """Keyword arguments for the attempt loops: a fresh parameter object per call, seeds,
     time budget, optional per-attempt debug mode and the log."""
     emb = resolved.options.embedding
@@ -1054,7 +1070,10 @@ def _embedding_runtime(resolved: ResolvedOptions, embed_log: EmbedLog | None) ->
             emb,
             seed=seed,
             coord_map=coord_map,
+            bounds_mat=bounds_mat,
+            force_trans_amides=force_trans_amides,
             embed_fragments_separately=separately,
+            timeout_s=timeout_s,
             track_failures=logging_opts.track_failures,
         )
 
@@ -1065,6 +1084,57 @@ def _embedding_runtime(resolved: ResolvedOptions, embed_log: EmbedLog | None) ->
         "seed_source": legacy_seed if emb.random_seed < 0 else fixed_seeds(emb.random_seed),
         "time_budget_s": emb.time_budget_s,
         "debug": DebugSettings(max_calls=logging_opts.debug_max_calls) if logging_opts.debug_per_attempt else None,
+        "bounds_hash": bounds_digest(bounds_mat),
+    }
+
+
+def _resolve_timeout(resolved: ResolvedOptions, rd_mol: Mol, embed_log: EmbedLog | None) -> float:
+    emb = resolved.options.embedding
+    timeout_s = effective_timeout_s(emb, rd_mol.GetNumAtoms())
+    if embed_log is not None:
+        embed_log.notice(
+            "timeout_resolved", timeout_s=timeout_s, n_atoms=rd_mol.GetNumAtoms(),
+            automatic=emb.timeout_s is None, scale=emb.timeout_scale,
+        )
+    return timeout_s
+
+
+MAX_REPORTED_CONFLICTS = 50
+
+
+def template_preflight(
+    rd_mol_h: Mol,
+    pp_mol: Molecule,
+    anchors: Dict[int, Point3D],
+    resolved: ResolvedOptions,
+) -> Dict[str, Any]:
+    """Checks run before a template embedding (plan §5), shared with the mapping dry run.
+
+    - anchor pairs whose template distance violates RDKit's default bounds;
+    - cis peptide bonds of the template and the resolved ``forceTransAmides``;
+    - distance of the template from the origin (the coordMap is re-centred before embedding).
+    """
+    emb = resolved.options.embedding
+    use_macrocycle_14config = bool(getattr(rdDistGeom, emb.method)().useMacrocycle14config)
+    conflicts = preflight_conflicts(rd_mol_h, anchors, use_macrocycle_14config=use_macrocycle_14config)
+    cis = [
+        bond
+        for bb_chain in get_backbones(molecule=pp_mol).values()
+        for bond in cis_peptide_bonds(rd_mol_h, bb_chain, anchors)
+    ]
+    if emb.force_trans_amides == "auto":
+        force_trans = not cis
+    else:
+        force_trans = resolve_force_trans_amides(emb.force_trans_amides)
+    return {
+        "anchors": len(anchors),
+        "n_conflicts": len(conflicts),
+        "conflicts": [c.to_dict() for c in conflicts[:MAX_REPORTED_CONFLICTS]],
+        "cis_bonds": cis,
+        "force_trans_amides": force_trans,
+        "cis_template_vs_forced_trans": bool(cis) and force_trans,
+        "template_distance_from_origin": round(anchors_centroid_distance(anchors), 1),
+        "use_macrocycle_14config": use_macrocycle_14config,
     }
 
 
@@ -1176,7 +1246,7 @@ def generate_conformer(
         mapping_ratios=[tuple(pair) for pair in emb.attempt_schedule],
         numConfs=emb.num_conformers,
         progress_callback=progress_callback,
-        **_embedding_runtime(resolved, embed_log),
+        **_embedding_runtime(resolved, embed_log, timeout_s=_resolve_timeout(resolved, rd_mol, embed_log)),
     )
 
     if not result:
@@ -1305,16 +1375,28 @@ def template_mapping_report(
     *,
     db_name: str = "pepedit",
     owner_id: str | None = None,
+    embedding_options: dict | None = None,
+    include_preflight: bool = True,
 ) -> Dict[str, Any]:
-    """Dry run of the template mapping (no embedding) for the editor pre-flight check."""
-    _rd_mol, pp_mol, pp_seq = get_molecule(biln, db_name=db_name, owner_id=owner_id)
+    """Dry run of the template mapping (no embedding) for the editor pre-flight check.
+
+    With ``include_preflight`` the report also carries ``preflight`` (bounds conflicts, cis
+    peptide bonds, resolved ``force_trans_amides``), computed as the job will (plan §5).
+    """
+    rd_mol, pp_mol, pp_seq = get_molecule(biln, db_name=db_name, owner_id=owner_id)
     n_chains = pp_seq.s_chains["s_nChains"]
-    _mappings, report = build_template_mapping(
+    mappings, report = build_template_mapping(
         pp_mol=pp_mol,
         n_chains=n_chains,
         template_id=template_id,
         scaffold_mappings=scaffold_mappings,
     )
+    if include_preflight:
+        resolved = resolve_options(embedding_options, mode="global_restrained")
+        anchors = {idx: pt for m in mappings.values() for idx, pt in m.position_map.items()}
+        report["preflight"] = (
+            template_preflight(Chem.AddHs(rd_mol), pp_mol, anchors, resolved) if anchors else None
+        )
     return report
 
 
@@ -1413,7 +1495,51 @@ def generate_conformer_from_template(
     if progress_callback is not None:
         progress_callback({"stage": "embedding", "message": "Starting iterative embedding"})
     schedule = [tuple(pair) for pair in emb.attempt_schedule]
-    runtime = _embedding_runtime(resolved, embed_log)
+    tpl_opts = resolved.options.template
+    anchors: Dict[int, Point3D] = {
+        idx: p for m in atom_mappings_by_chain.values() for idx, p in m.position_map.items()
+    }
+
+    # Pre-flight checks (also returned by the mapping dry run) and resolved settings.
+    preflight = template_preflight(rd_mol, pp_mol, anchors, resolved)
+    force_trans = preflight["force_trans_amides"]
+    if report is not None:
+        report["preflight"] = preflight
+    if embed_log is not None:
+        embed_log.add({"type": "preflight", **preflight})
+    timeout_s = _resolve_timeout(resolved, rd_mol, embed_log)
+
+    # Template-consistent (or tolerance) bounds; RDKit's bounds API always forces trans
+    # amides, so they are skipped when the template has a cis peptide bond.
+    bounds_mat = None
+    use_tolerance = tpl_opts.restraint_mode == "bounds_tolerance"
+    if anchors and (tpl_opts.template_bounds or use_tolerance):
+        if not force_trans:
+            if embed_log is not None:
+                embed_log.notice("template_bounds_skipped", reason="cis peptide bond in the template")
+        else:
+            tolerances = (
+                [tpl_opts.bounds_tolerance * f for f in (1, 2, 4)] + [None] if use_tolerance else [None]
+            )
+            for tol in tolerances:
+                bounds_mat, info = template_bounds(
+                    rd_mol, anchors, tolerance=tol,
+                    use_macrocycle_14config=preflight["use_macrocycle_14config"],
+                )
+                if embed_log is not None:
+                    embed_log.notice("template_bounds", **info)
+                if bounds_mat is not None:
+                    break
+            use_tolerance = use_tolerance and bounds_mat is not None and info["tolerance"] is not None
+    elif use_tolerance and embed_log is not None:
+        embed_log.notice("restraint_mode_fallback", restraint_mode="coordmap", reason="no anchors")
+    if tpl_opts.restraint_mode == "bounds_tolerance" and not use_tolerance and embed_log is not None and anchors:
+        embed_log.notice("restraint_mode_fallback", restraint_mode="coordmap",
+                         reason="tolerance bounds unavailable (cis template or smoothing failure)")
+
+    runtime = _embedding_runtime(
+        resolved, embed_log, timeout_s=timeout_s, force_trans_amides=force_trans, bounds_mat=bounds_mat,
+    )
 
     # coord_maps list to drive iterative embedding, centred at the origin (the result is
     # superposed back onto the template frame below).
@@ -1421,7 +1547,7 @@ def generate_conformer_from_template(
         [m.position_map for m in atom_mappings_by_chain.values() if m.position_map]
     )
 
-    if coord_maps:
+    if coord_maps and not use_tolerance:
         result = embed_with_iterative_coordmap(
             rd_mol,
             coord_maps,
@@ -1431,18 +1557,22 @@ def generate_conformer_from_template(
             **runtime,
         )
     else:
-        # Every template position is masked/unresolved: plain (unguided) embedding. Unless the
-        # client set a schedule, keep iterative_embed's own default (former behaviour).
-        logger.info("No template anchors; embedding without coordinate constraints.")
-        user_schedule = resolved.sources.get("embedding.attempt_schedule") != "default"
+        # Tolerance bounds only (the template geometry is in the bounds matrix), or every
+        # template position is masked/unresolved: embedding without coordMap.
+        if not coord_maps:
+            logger.info("No template anchors; embedding without coordinate constraints.")
         result = iterative_embed(
             rd_mol,
             None,
-            mapping_ratios=schedule if user_schedule else None,
+            mapping_ratios=schedule,
             numConfs=emb.num_conformers,
             progress_callback=progress_callback,
             **runtime,
         )
+
+    if not result and tpl_opts.fallback_to_local_rebuild and embed_log is not None:
+        # Local rebuild (plan §4) is not available yet (PR 8).
+        embed_log.notice("fallback_unavailable", to="local_rebuild")
 
     if not result:
         logger.error("Embedding failed for all conformers.")

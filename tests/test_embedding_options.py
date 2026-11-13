@@ -23,6 +23,8 @@ from app.lib.embedding.options import (
     LEGACY_ATTEMPT_SCHEDULE,
     MODES,
     OptionsValidationError,
+    auto_timeout_s,
+    effective_timeout_s,
     from_dict,
     json_schema,
     mode_defaults,
@@ -116,15 +118,45 @@ def _backbone_coord_map():
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("embed_params", [None, {}, JOB_DEFAULT_EMBED_PARAMS, {"timeout": 20, "enforce_chirality": True}])
-@pytest.mark.parametrize("mode, former", [("no_template", _former_no_template_params),
-                                           ("global_restrained", _former_template_params)])
-def test_factory_reproduces_former_parameters(mode, former, embed_params):
-    resolved = resolve_options(None, mode=mode, embed_params=embed_params)
-    new = build_embed_params(resolved.options.embedding)
-    assert _attributes(new) == _attributes(former(embed_params))
+def test_no_template_factory_reproduces_former_parameters_except_timeout(embed_params):
+    """Only the per-call timeout changed: size-aware unless the client sends one (decision Q16)."""
+    n_atoms = 300
+    resolved = resolve_options(None, mode="no_template", embed_params=embed_params)
+    emb = resolved.options.embedding
+    new = build_embed_params(emb, timeout_s=effective_timeout_s(emb, n_atoms))
+    former = _former_no_template_params(embed_params)
+    new_attrs, former_attrs = _attributes(new), _attributes(former)
+    assert {k: v for k, v in new_attrs.items() if k != "timeout"} == {
+        k: v for k, v in former_attrs.items() if k != "timeout"}
+    sent = (embed_params or {}).get("timeout")
+    assert new.timeout == (sent if sent is not None else int(auto_timeout_s(n_atoms)))
     assert new.trackFailures is True
-    assert resolved.options.embedding.attempt_schedule == LEGACY_ATTEMPT_SCHEDULE
-    assert resolved.options.embedding.num_conformers == 1
+    assert emb.attempt_schedule == LEGACY_ATTEMPT_SCHEDULE and emb.num_conformers == 1
+
+
+def test_global_restrained_defaults_fail_fast_and_follow_the_template():
+    emb = resolve_options(None, mode="global_restrained").options.embedding
+    assert (emb.max_iterations, emb.enforce_chirality, emb.force_trans_amides) == (200, True, "auto")
+    assert emb.attempt_schedule == [[1.0, 3], [0.8, 3], [0.5, 4]] and emb.time_budget_s == 1500.0
+    assert emb.timeout_s is None
+    params = build_embed_params(emb, force_trans_amides=False, timeout_s=effective_timeout_s(emb, 580))
+    assert (params.maxIterations, params.enforceChirality, params.forceTransAmides, params.timeout) == (200, True, False, 116)
+    with pytest.raises(ValueError):
+        build_embed_params(emb, force_trans_amides=True)   # automatic timeout needs a value
+
+
+@pytest.mark.parametrize("n_atoms, scale, expected", [
+    (10, 1.0, 30.0), (170, 1.0, 34.0), (580, 1.0, 116.0), (2000, 1.0, 300.0), (580, 0.5, 58.0), (2000, 2.0, 600.0),
+])
+def test_auto_timeout_scales_with_size(n_atoms, scale, expected):
+    assert auto_timeout_s(n_atoms, scale) == expected
+
+
+def test_explicit_timeout_wins_over_automatic():
+    emb = resolve_options({"embedding": {"timeout_s": 12}}, mode="global_restrained").options.embedding
+    assert effective_timeout_s(emb, 5000) == 12.0
+    emb = resolve_options({"embedding": {"timeout_scale": 2}}, mode="no_template").options.embedding
+    assert effective_timeout_s(emb, 580) == 232.0
 
 
 @pytest.mark.parametrize("use_coord_map, num_confs", [(False, 1), (True, 1), (True, 3)])
@@ -167,7 +199,7 @@ def test_declared_but_never_applied_keys_now_apply_when_sent():
     resolved = resolve_options(None, mode="no_template", embed_params={
         "num_threads": 4, "use_basic_knowledge": False, "ignore_smoothing_failures": True,
     })
-    params = build_embed_params(resolved.options.embedding)
+    params = build_embed_params(resolved.options.embedding, timeout_s=50)
     assert (params.numThreads, params.useBasicKnowledge, params.ignoreSmoothingFailures) == (4, False, True)
     assert resolved.sources["embedding.num_threads"] == "legacy_embed_params"
 
@@ -241,19 +273,22 @@ def test_invalid_options_are_reported_with_paths(raw, path):
     assert path in [e["path"] for e in exc.value.errors]
 
 
-def test_presets_only_change_their_own_fields():
-    default = to_dict(resolve_options(None, mode="local_rebuild").options)
+@pytest.mark.parametrize("mode", MODES)
+def test_presets_only_change_their_own_fields(mode):
+    default = to_dict(resolve_options(None, mode=mode).options)
     for name in ("fast", "thorough"):
-        resolved = resolve_options({"preset": name}, mode="local_rebuild")
+        resolved = resolve_options({"preset": name}, mode=mode)
         changed = {
             f"{section}.{key}"
             for section, values in to_dict(resolved.options).items() if isinstance(values, dict)
             for key, value in values.items() if default[section][key] != value
         }
-        expected = {f"{s}.{k}" for s, v in opts.PRESETS[name].items() for k in v}
+        preset = opts.PRESETS[name]
+        expected = {f"{s}.{k}" for s, v in preset.items() if s != "embedding_by_mode" for k in v}
+        expected |= {f"embedding.{k}" for k in preset.get("embedding_by_mode", {}).get(mode, {})}
         assert changed == expected
         assert {p for p, src in resolved.sources.items() if src == "preset"} == expected
-    assert to_dict(resolve_options({"preset": "custom"}, mode="local_rebuild").options)["template"] == default["template"]
+    assert to_dict(resolve_options({"preset": "custom"}, mode=mode).options)["template"] == default["template"]
 
 
 def test_preset_does_not_change_no_template_embedding():
@@ -271,6 +306,8 @@ def test_force_trans_amides_auto_needs_template_information():
     assert emb.force_trans_amides == "auto"
     with pytest.raises(ValueError):
         build_embed_params(emb)
+    with pytest.raises(ValueError):
+        build_embed_params(resolve_options(None, mode="global_restrained").options.embedding, timeout_s=30)
     assert build_embed_params(emb, force_trans_amides=False).forceTransAmides is False
 
 
@@ -323,4 +360,4 @@ def test_schema_defaults_and_mode_defaults_are_valid_options():
     for options in all_defaults.values():
         from_dict(options)
         assert all(v is not None for k, v in options["embedding"].items()
-                   if k not in ("attempt_schedule", "time_budget_s"))
+                   if k not in opts.OPTIONAL_EMBEDDING_FIELDS)

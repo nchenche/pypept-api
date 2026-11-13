@@ -40,7 +40,8 @@ def _mol():
 
 
 def _emb(**overrides):
-    return resolve_options({"embedding": overrides} if overrides else None, mode="no_template").options.embedding
+    # The no-template timeout is size-aware by default (Q16); pin it for these unit tests.
+    return resolve_options({"embedding": {"timeout_s": 50, **overrides}}, mode="no_template").options.embedding
 
 
 def _factory(emb=None, calls=None):

@@ -170,6 +170,7 @@ def embed_with_iterative_coordmap(
     seed_source: SeedSource = legacy_seed,
     time_budget_s: float | None = None,
     debug: DebugSettings | None = None,
+    bounds_hash: str | None = None,
 ) -> bool:
     """
     Iteratively try to embed `rd_mol` using partial coordMaps.
@@ -204,7 +205,7 @@ def embed_with_iterative_coordmap(
         make_params=make_params,
         schedule=mapping_ratios or DEFAULT_COORDMAP_SCHEDULE,
         num_confs=numConfs,
-        ctx_base=EmbedCallContext(mode=pipeline_mode),
+        ctx_base=EmbedCallContext(mode=pipeline_mode, bounds_hash=bounds_hash),
         log=embed_log,
         progress=progress_callback,
         seed_source=seed_source,
@@ -228,6 +229,7 @@ def iterative_embed(
     seed_source: SeedSource = legacy_seed,
     time_budget_s: float | None = None,
     debug: DebugSettings | None = None,
+    bounds_hash: str | None = None,
 ) -> bool:
     """
     Try to embed `rd_mol`.
@@ -257,7 +259,7 @@ def iterative_embed(
         make_params=make_params,
         schedule=mapping_ratios or DEFAULT_ITERATIVE_SCHEDULE,
         num_confs=numConfs,
-        ctx_base=EmbedCallContext(mode=pipeline_mode),
+        ctx_base=EmbedCallContext(mode=pipeline_mode, bounds_hash=bounds_hash),
         log=embed_log,
         progress=progress_callback,
         seed_source=seed_source,

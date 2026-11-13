@@ -431,8 +431,10 @@ def test_template_mapping_report_endpoint_contract(client, monkeypatch):
 
     calls = {}
 
-    def fake_report(biln, template_id, scaffold_mappings, *, db_name, owner_id):
-        calls.update(biln=biln, template_id=template_id, owner_id=owner_id)
+    def fake_report(biln, template_id, scaffold_mappings, *, db_name, owner_id,
+                    embedding_options=None, include_preflight=True):
+        calls.update(biln=biln, template_id=template_id, owner_id=owner_id,
+                     embedding_options=embedding_options, include_preflight=include_preflight)
         if template_id == "bad":
             raise ValueError("Template chain 'Z' not found")
         return {"chains": [], "issues": [], "warnings": [], "blocking": False, "anchors_total": 0}
@@ -442,7 +444,12 @@ def test_template_mapping_report_endpoint_contract(client, monkeypatch):
 
     r = client.post(url, json={"biln": "A-A", "template_id": "t1", "scaffold_mappings": [], "owner_id": "o1"})
     assert r.status_code == 200 and r.get_json()["data"]["blocking"] is False
-    assert calls == {"biln": "A-A", "template_id": "t1", "owner_id": "o1"}
+    assert calls == {"biln": "A-A", "template_id": "t1", "owner_id": "o1",
+                     "embedding_options": None, "include_preflight": True}
+
+    client.post(url, json={"biln": "A-A", "template_id": "t1", "preflight": False,
+                           "embedding_options": {"preset": "fast"}})
+    assert calls["include_preflight"] is False and calls["embedding_options"] == {"preset": "fast"}
 
     assert client.post(url, json={"template_id": "t1"}).status_code == 400
     r = client.post(url, json={"biln": "A", "template_id": "bad"})

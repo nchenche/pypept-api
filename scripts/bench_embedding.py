@@ -47,8 +47,9 @@ BENCH_DATA = Path(__file__).resolve().parent / "bench_data"
 DEFAULT_CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "pepedit-bench"
 DEFAULT_OUT_DIR = REPO / "docs" / "dev" / "bench"
 
-# Default `embed_params` of the job endpoints and Celery tasks (app/api/pypept.py, app/tasks/conformer_tasks.py).
-JOB_DEFAULT_EMBED_PARAMS = {"use_random_coords": True, "timeout": 50}
+# `embed_params` sent with every run. The job endpoints injected this value until PR 5; since then
+# they send nothing (``--embed-params null``, the default). Use the legacy value to reproduce the baseline.
+LEGACY_JOB_EMBED_PARAMS = {"use_random_coords": True, "timeout": 50}
 CELERY_SOFT_TIME_LIMIT_S = 1800
 
 LENGTHS = (10, 20, 30, 40)
@@ -496,7 +497,8 @@ def compute_metrics(mol, case: Case, tpl: Optional[Dict[str, Any]]) -> Dict[str,
     return out
 
 
-def run_child(case: Case, seed: int, cache: Path, out_path: Path, calls_path: Path) -> None:
+def run_child(case: Case, seed: int, cache: Path, out_path: Path, calls_path: Path,
+              embed_params: Optional[Dict[str, Any]] = None) -> None:
     import numpy as np
 
     random.seed(seed)
@@ -518,7 +520,7 @@ def run_child(case: Case, seed: int, cache: Path, out_path: Path, calls_path: Pa
         if case.kind == "no_template":
             ok, mol = svc.generate_conformer(
                 biln=case.biln, constraints=[], no_hydrogens=False, is_protonated=True, ph_value=7.4,
-                embed_params=dict(JOB_DEFAULT_EMBED_PARAMS), progress_callback=progress,
+                embed_params=embed_params, progress_callback=progress,
             )
         else:
             tpl = load_template(cache, case.template["key"])
@@ -527,7 +529,7 @@ def run_child(case: Case, seed: int, cache: Path, out_path: Path, calls_path: Pa
             ok, mol = svc.generate_conformer_from_template(
                 biln=case.biln, template_id=f"bench-{case.template['key']}",
                 scaffold_mappings=[_mapping_for(case.template)], no_hydrogens=False,
-                is_protonated=False, ph_value=7.4, embed_params=dict(JOB_DEFAULT_EMBED_PARAMS),
+                is_protonated=False, ph_value=7.4, embed_params=embed_params,
                 progress_callback=progress, report=report,
             )
             result["template_warnings"] = report.get("template_warnings", [])
@@ -563,12 +565,14 @@ def summarise_calls(calls: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def run_one(case: Case, seed: int, *, cache: Path, max_wall: float) -> Dict[str, Any]:
+def run_one(case: Case, seed: int, *, cache: Path, max_wall: float,
+            embed_params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     run_dir = cache / "runs" / f"{case.id}-s{seed}-{time.time_ns()}"
     run_dir.mkdir(parents=True, exist_ok=True)
     out_path, calls_path, log_path = run_dir / "result.json", run_dir / "calls.jsonl", run_dir / "child.log"
     cmd = [sys.executable, str(Path(__file__).resolve()), "_child", "--case", json.dumps(asdict(case)),
-           "--seed", str(seed), "--cache", str(cache), "--out", str(out_path), "--calls", str(calls_path)]
+           "--seed", str(seed), "--cache", str(cache), "--out", str(out_path), "--calls", str(calls_path),
+           "--embed-params", json.dumps(embed_params)]
     env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1")
     t0 = time.monotonic()
     timed_out, returncode = False, None
@@ -645,7 +649,7 @@ def to_markdown(doc: Dict[str, Any]) -> str:
         f"- Date: {meta['date']}; commit `{meta['git_commit']}`; RDKit {meta['rdkit']}; Python {meta['python']}",
         f"- Seeds: {meta['seeds']}; parallel runs: {meta['jobs']}; wall limit per run: {meta['max_wall_s']} s; "
         f"host: {meta['cpu_count']} CPUs",
-        f"- Embed params: `{json.dumps(meta['embed_params'])}` (job endpoint defaults)",
+        f"- Embed params sent: `{json.dumps(meta['embed_params'])}`",
         "- Time = service call wall time; timed-out runs count as the wall limit (lower bound).",
     ]
     if not meta.get("complete", True):
@@ -688,6 +692,10 @@ def cmd_run(args: argparse.Namespace) -> int:
     if not cases:
         print("no case matches the filter", file=sys.stderr)
         return 2
+    embed_params = json.loads(args.embed_params)
+    if embed_params is not None and not isinstance(embed_params, dict):
+        print("--embed-params must be a JSON object or null", file=sys.stderr)
+        return 2
     cache = Path(args.cache)
     template_errors = ensure_templates(
         cases, cache, jobs=args.jobs, attempt_timeout_s=args.template_timeout, max_attempts=args.template_attempts,
@@ -711,7 +719,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         "label": args.label, "date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "git_commit": _git_commit(), "rdkit": rdkit.__version__, "python": platform.python_version(),
         "cpu_count": os.cpu_count(), "jobs": args.jobs, "seeds": seeds, "max_wall_s": args.max_wall,
-        "embed_params": JOB_DEFAULT_EMBED_PARAMS, "filter": args.filter, "planned_runs": len(jobs),
+        "embed_params": embed_params, "filter": args.filter, "planned_runs": len(jobs),
         "template_errors": template_errors,
         "templates": _template_meta(cache, cases),
     }
@@ -729,7 +737,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         out.with_suffix(".md").write_text(to_markdown(doc))
 
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futures = [pool.submit(run_one, c, s, cache=cache, max_wall=args.max_wall) for c, s in jobs]
+        futures = [pool.submit(run_one, c, s, cache=cache, max_wall=args.max_wall, embed_params=embed_params)
+                   for c, s in jobs]
         for n, fut in enumerate(as_completed(futures), 1):
             res = fut.result()
             runs.append(res)
@@ -756,7 +765,8 @@ def cmd_report(args: argparse.Namespace) -> int:
 
 
 def cmd_child(args: argparse.Namespace) -> int:
-    run_child(Case(**json.loads(args.case)), args.seed, Path(args.cache), Path(args.out), Path(args.calls))
+    run_child(Case(**json.loads(args.case)), args.seed, Path(args.cache), Path(args.out), Path(args.calls),
+              embed_params=json.loads(args.embed_params))
     return 0
 
 
@@ -777,6 +787,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                        help="seeds tried per self-template before giving up")
     p_run.add_argument("--cache", default=str(DEFAULT_CACHE))
     p_run.add_argument("--out", default=None)
+    p_run.add_argument("--embed-params", default="null",
+                       help='JSON embed_params sent with every run (default: none, as the endpoints since PR 5; '
+                            'baseline: \'{"use_random_coords": true, "timeout": 50}\')')
     p_run.set_defaults(func=cmd_run)
 
     sub.add_parser("list", help="list benchmark cases").set_defaults(func=cmd_list)
@@ -791,6 +804,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_child.add_argument("--cache", required=True)
     p_child.add_argument("--out", required=True)
     p_child.add_argument("--calls", required=True)
+    p_child.add_argument("--embed-params", default="null")
     p_child.set_defaults(func=cmd_child)
 
     args = parser.parse_args(argv)

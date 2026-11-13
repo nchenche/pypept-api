@@ -1095,6 +1095,10 @@ def template_mapping_report():
     backbone atoms, chirality mismatches or backbone breaks between bonded
     designed residues. Same body as ``/molecules/generate_3d_from_template``.
 
+    The report also contains ``preflight`` (unless ``"preflight": false``): anchor pairs whose
+    template distance conflicts with RDKit's default bounds, cis peptide bonds of the template,
+    the resolved ``force_trans_amides`` and the template's distance from the origin.
+
     HTTPIE example:
         http POST :5000/api/core/molecules/template_mapping_report biln="A-A-A" \
             template_id=<id> scaffold_mappings:='[{"enabled": true, "chain_id": "A",
@@ -1123,7 +1127,11 @@ def template_mapping_report():
             payload.get("scaffold_mappings"),
             db_name=db_name,
             owner_id=owner_id,
+            embedding_options=payload.get("embedding_options"),
+            include_preflight=payload.get("preflight", True) is not False,
         )
+    except OptionsValidationError as exc:
+        return _validation_error_response(exc)
     except ValueError as exc:
         return _error_response(str(exc), 400)
     except Exception as exc:

@@ -23,7 +23,7 @@ from app.lib.embedding.options import (
 )
 
 _REQUIRED = (
-    "method", "max_iterations", "timeout_s", "use_random_coords", "force_trans_amides", "enforce_chirality",
+    "method", "max_iterations", "use_random_coords", "force_trans_amides", "enforce_chirality",
     "use_exp_torsion_angle_prefs", "use_basic_knowledge", "use_small_ring_torsions", "use_macrocycle_torsions",
     "ignore_smoothing_failures", "num_threads", "prune_rms_thresh", "box_size_mult",
 )
@@ -61,8 +61,9 @@ def build_embed_params(
 
     ``seed`` overrides ``emb.random_seed`` (the attempt loops draw one seed per call).
     ``force_trans_amides`` must be given when ``emb.force_trans_amides == "auto"``.
-    ``timeout_s`` overrides ``emb.timeout_s`` (e.g. a size-dependent value); it is only
-    applied when the installed RDKit supports it. ``bounds_mat`` must already be smoothed.
+    ``timeout_s`` overrides ``emb.timeout_s`` and is required when the latter is ``None``
+    (automatic, see ``effective_timeout_s``); it is only applied when the installed RDKit
+    supports it. ``bounds_mat`` must already be smoothed.
     """
     missing = [name for name in _REQUIRED if getattr(emb, name) is None]
     if missing:
@@ -94,6 +95,8 @@ def build_embed_params(
         params.embedFragmentsSeparately = bool(embed_fragments_separately)
 
     timeout = emb.timeout_s if timeout_s is None else timeout_s
+    if timeout is None:
+        raise ValueError("automatic timeout: pass timeout_s=effective_timeout_s(options, n_atoms)")
     if get_capabilities().has_timeout:
         params.timeout = int(math.ceil(timeout))
 

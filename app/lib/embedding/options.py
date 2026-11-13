@@ -28,6 +28,9 @@ METHODS: Tuple[str, ...] = ("ETKDGv3", "srETKDGv3", "ETKDGv2", "KDG")
 PRESET_NAMES: Tuple[str, ...] = ("fast", "default", "thorough", "custom")
 MAX_TIME_BUDGET_S = 1740.0  # Celery soft time limit (1800 s) minus a safety margin
 LEGACY_DEFAULT_SEED = 0xF00D  # seed set by the former set_parameters before the loops override it
+AUTO_TIMEOUT_PER_ATOM_S = 0.2
+AUTO_TIMEOUT_MIN_S = 30.0
+AUTO_TIMEOUT_MAX_S = 300.0
 
 Mode = Literal["no_template", "global_restrained", "local_rebuild"]
 
@@ -80,7 +83,11 @@ class EmbeddingOptions:
     max_iterations: Optional[int] = opt(None, kind="integer", minimum=0, maximum=100000, nullable=True,
                                         advanced=True, help="Embedding attempts per call; 0 = RDKit default (10 x atoms).")
     timeout_s: Optional[float] = opt(None, kind="number", minimum=0, maximum=600, nullable=True, unit="s",
-                                     min_rdkit="2024.09", help="Time limit of one RDKit call; 0 = none.")
+                                     min_rdkit="2024.09",
+                                     help="Time limit of one RDKit call; 0 = none; null = automatic "
+                                          "(clamp(0.2 s x atoms, 30, 300) x timeout_scale).")
+    timeout_scale: float = opt(1.0, kind="number", minimum=0.1, maximum=10.0, advanced=True,
+                               help="Multiplies the automatic timeout (when timeout_s is null).")
     use_random_coords: Optional[bool] = opt(None, kind="boolean", nullable=True, advanced=True,
                                             help="Start from random coordinates instead of eigenvector embedding.")
     force_trans_amides: Optional[str] = opt(None, kind="string", enum=("auto", "true", "false"), nullable=True,
@@ -205,9 +212,19 @@ def _half_cpu_count() -> int:
 
 
 MODE_EMBEDDING_DEFAULTS: Dict[str, Dict[str, Any]] = {
-    "no_template": LEGACY_EMBEDDING,
-    # Kept equal to the legacy values until the mode-B improvements land (plan §5, PR 6).
-    "global_restrained": LEGACY_EMBEDDING,
+    # Former values, except the per-call timeout, which now scales with molecule size (decision Q16).
+    "no_template": {**LEGACY_EMBEDDING, "timeout_s": None},
+    # Improved global restrained embedding (plan §5): fail fast, chirality enforced,
+    # cis/trans amides from the template, size-aware timeout, wall-time budget.
+    "global_restrained": {
+        **LEGACY_EMBEDDING,
+        "max_iterations": 200,
+        "timeout_s": None,
+        "force_trans_amides": "auto",
+        "enforce_chirality": True,
+        "attempt_schedule": [[1.0, 3], [0.8, 3], [0.5, 4]],
+        "time_budget_s": 1500.0,
+    },
     "local_rebuild": {
         **LEGACY_EMBEDDING,
         "timeout_s": 10.0,
@@ -220,15 +237,19 @@ MODE_EMBEDDING_DEFAULTS: Dict[str, Dict[str, Any]] = {
     },
 }
 
+# Sections are applied in every mode; "embedding_by_mode" only in the named mode
+# (presets never change the no-template embedding).
 PRESETS: Dict[str, Dict[str, Dict[str, Any]]] = {
     "fast": {
         "template": {"flank_size": 1, "n_fragment_conformers": 4, "fragment_attempts": 2},
         "minimization": {"max_iterations": 500},
+        "embedding_by_mode": {"global_restrained": {"max_iterations": 50, "timeout_scale": 0.5}},
     },
     "default": {},
     "thorough": {
         "template": {"flank_size": 3, "n_fragment_conformers": 30, "fragment_attempts": 5},
         "minimization": {"max_iterations": 5000},
+        "embedding_by_mode": {"global_restrained": {"max_iterations": 1000, "timeout_scale": 2.0}},
     },
     "custom": {},
 }
@@ -464,7 +485,11 @@ def resolve_options(
     preset = raw.get("preset", "default")
     data["preset"] = preset
     if preset in PRESETS:
-        _deep_merge(data, PRESETS[preset], sources, "preset")
+        sections = {k: v for k, v in PRESETS[preset].items() if k != "embedding_by_mode"}
+        _deep_merge(data, sections, sources, "preset")
+        by_mode = PRESETS[preset].get("embedding_by_mode", {}).get(mode)
+        if by_mode:
+            _deep_merge(data, {"embedding": by_mode}, sources, "preset")
 
     legacy, notices, legacy_errors = legacy_overrides(embed_params, mapping_ratios=mapping_ratios, num_confs=num_confs)
     errors.extend(legacy_errors)
@@ -481,7 +506,7 @@ def resolve_options(
         raise OptionsValidationError(errors)
 
     unresolved = [f.name for f in fields(EmbeddingOptions)
-                  if getattr(options.embedding, f.name) is None and f.name not in ("attempt_schedule", "time_budget_s")]
+                  if getattr(options.embedding, f.name) is None and f.name not in OPTIONAL_EMBEDDING_FIELDS]
     if unresolved:
         raise OptionsValidationError([{"path": f"embedding.{n}", "message": "has no default for this mode"}
                                       for n in unresolved])
@@ -489,6 +514,21 @@ def resolve_options(
         sources.setdefault(path, "default")
     return ResolvedOptions(mode=mode, options=options, fingerprint=options_fingerprint(mode, options),
                            sources=dict(sorted(sources.items())), notices=tuple(notices))
+
+
+# Embedding fields that may stay null after resolution (null timeout_s = automatic).
+OPTIONAL_EMBEDDING_FIELDS = ("attempt_schedule", "time_budget_s", "timeout_s")
+
+
+def auto_timeout_s(n_atoms: int, scale: float = 1.0) -> float:
+    """Size-aware per-call timeout: clamp(0.2 s x atoms, 30, 300) x scale (findings §1.3 #16, #18)."""
+    base = min(AUTO_TIMEOUT_MAX_S, max(AUTO_TIMEOUT_MIN_S, AUTO_TIMEOUT_PER_ATOM_S * n_atoms))
+    return round(min(600.0, max(5.0, base * scale)), 1)
+
+
+def effective_timeout_s(emb: EmbeddingOptions, n_atoms: int) -> float:
+    """``emb.timeout_s`` if set, else the automatic value for a molecule of ``n_atoms`` atoms."""
+    return float(emb.timeout_s) if emb.timeout_s is not None else auto_timeout_s(n_atoms, emb.timeout_scale)
 
 
 def _all_paths() -> List[str]:

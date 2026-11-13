@@ -30,7 +30,8 @@ def test_schema_endpoint_returns_schema_defaults_presets_and_glossary(client):
     assert data["schema_version"] == 1
     assert set(data["json_schema"]["properties"]) >= {"embedding", "template", "minimization", "logging"}
     assert set(data["defaults"]) == {"no_template", "global_restrained", "local_rebuild"}
-    assert data["defaults"]["no_template"]["embedding"]["timeout_s"] == 50.0
+    assert data["defaults"]["no_template"]["embedding"]["timeout_s"] is None   # automatic (Q16)
+    assert data["defaults"]["global_restrained"]["embedding"]["force_trans_amides"] == "auto"
     assert set(data["presets"]) == {"fast", "default", "thorough", "custom"}
     assert data["endpoint_modes"]["generate_conformer"] == "no_template"
     codes = {c["code"] for c in data["failure_causes"]}
