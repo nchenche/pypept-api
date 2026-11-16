@@ -205,6 +205,9 @@ Related endpoints:
 - `GET /api/core/molecules/embedding_options/schema`: JSON schema, per-mode defaults,
   presets and failure-cause glossary (ETag, cacheable).
 - `POST /api/core/molecules/embedding_options/validate`: resolve options without starting a job.
+- `POST /api/core/molecules/template_mapping_report`: template mapping dry run; also returns
+  `preflight` (anchor-pair conflicts with RDKit's default bounds by kind, cis peptide bonds,
+  resolved `force_trans_amides`, template distance from the origin). Send `"preflight": false` to skip it.
 
 ### 3.3 Scaffold template upload
 
