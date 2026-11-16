@@ -1,6 +1,6 @@
 """Embedding options for the API: schema payload for the frontend and request validation.
 
-See docs/dev/embedding-refactor-plan.md (§3, §8).
+See docs/dev/work/embedding-refactor/plan.md (§3, §8).
 """
 
 from __future__ import annotations

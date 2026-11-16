@@ -1,7 +1,7 @@
 """Lock the RDKit distance-geometry behaviours the embedding pipeline relies on.
 
 If one of these tests fails after an RDKit upgrade, revisit
-``app/lib/embedding/capabilities.py`` and ``docs/dev/embedding-refactor-plan.md`` (§1.6).
+``app/lib/embedding/capabilities.py`` and ``docs/dev/work/embedding-refactor/plan.md`` (§1.6).
 """
 
 from __future__ import annotations

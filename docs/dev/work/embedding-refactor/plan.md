@@ -1,6 +1,6 @@
 # 3D embedding refactor — implementation plan
 
-Status: **draft for review, decisions round 1 applied** (no code changed yet).
+Status: **approved** (decision rounds 1–3 applied). Live progress: [`status.md`](status.md).
 Scope: `pypept-api` backend (this repo) and `pp-editor/frontend`.
 Context: written after a read-only exploration of both repositories and a few RDKit probes
 (probe scripts kept out of the repo; results reproduced in §1.6).
@@ -43,75 +43,8 @@ Context: written after a read-only exploration of both repositories and a few RD
 | api `feature/add-mapping-for-embed-params-from-client` (6fb9af9), front `feature/add-embed-params-capabilities` | An earlier, partial take on part E. <br>• Endpoint `GET /molecules/conformer_capabilities`. <br>• camelCase aliases (`useRandomCoords`, …). <br>• `method` as a string. <br>• Client-provided `mapping_ratios` / `num_confs`. <br>• `resolved_params` on the job. <br>• It applies the declared defaults (`num_threads=4`, …), which would change no-template behaviour. | **Superseded** by §3/§8. The legacy adapter (§3.2) also accepts that branch's payload keys: camelCase aliases, `mapping_ratios` → `attempt_schedule`, `num_confs`. A client built on it therefore keeps working. `conformer_capabilities` can be kept as an alias of the schema endpoint if the frontend branch is revived. |
 | api `origin/feature/add-sse`, front `feature/add-sse` | Real-time job progress via Server-Sent Events backed by Redis Streams (`app/services/redis_client.py`, task changes, `docs/sse-deployment-and-integration.md`). | Not merged; production still polls Mongo. All progress and log events go through one sink interface (`ProgressSink` / `EmbedLog` sink, §7.2), so the SSE publisher can be plugged in without touching the embedding code. Polling remains the baseline (§9). |
 
-Development and test interpreter: `/home/nche/.virtualenvs/pypept-api/bin/python -m pytest`.
-
-### Progress
-
-| PR | Branch / commit | Status |
-|---|---|---|
-| Plan | `improvement/conformer-generation-for-longer-peptides` @ `498d2bf` | done |
-| 1 — capabilities + pin | same branch @ `188a021` | done (10 tests) |
-| 2 — benchmark harness + baseline | same branch @ `1d66270`, `6704d87`, results `88db06d` | done. Results: [`bench/baseline-2026-11-13.md`](bench/baseline-2026-11-13.md) |
-| 2b — centre template coordMap | same branch @ `a666be8` (also `improvement/embedding-pr2b-center-coordmap`) | done. 8FLQ: 0/2 → 4/4 successes |
-| 3 — options + factory + legacy adapter | same branch @ `9583229` (also `improvement/embedding-pr3-options`) | done (42 tests); full suite 369 tests, only the 2 known stereo-endpoint failures |
-| 4 — failure tracking + log storage | same branch @ `4b3e258` | done (29 tests). Service output is bit-identical to PR 3 (no-template ± SS, template path) |
-| 5 — options and log endpoints | same branch @ `2982ae0` | done (21 new tests); README and `docs/architecture-and-lifecycle.md` updated |
-| 6 — mode B + size-aware timeouts | same branch @ `2cea8ac`, `ff1341b` (pre-flight conflict kinds), `1cb2d73` (stereo checked after embedding) | done (27 new tests, including 4 service-level ones on a real template 260 Å from the origin). Benchmarks: [`bench/comparison-pr6.md`](bench/comparison-pr6.md) |
-
-**Benchmark after PR 6** ([comparison](bench/comparison-pr6.md); successes over 3 seeds per case; same
-machine and parallel load as the baseline):
-
-| Case group | Baseline | After PR 6 |
-|---|---|---|
-| 40-mers, no template (size-aware timeout, Q16) | 0/12 | **12/12**, median 314–465 s |
-| 8FLQ chain P, template (centring + mode B) | 0/12 | **12/12**, median 79–106 s |
-| 8FLQ chain P, no template | 12/12, median 108–1291 s | 12/12, median 57–83 s |
-| 30-mers, no template | 12/12 | 12/12, mixed timing (longer per-call timeout when attempts fail) |
-| Synthetic 30-mer templates | 18/18 | 17/18 |
-| Synthetic 40-mer templates (20-residue disulfide loop) | 1/18 | 9/18 |
-
-Every successful template result has 0 stereo mismatches; the baseline had some. The remaining failures
-are the synthetic 40-mer templates:
-
-- **Native templates:** no attempt finishes within the ~134 s per-call timeout.
-- **Edited templates:** some runs embed several times, but every structure has a wrong stereocentre and
-  is rejected.
-
-This is the case local rebuild (mode A) is designed for.
-
-PR 4 notes:
-
-- **New modules.** `failures.py` holds the log, glossary and hints; `runner.py` wraps one RDKit call;
-  `schedule.py` ports both attempt loops with the same random-draw order.
-  `iterative_embed` / `embed_with_iterative_coordmap` are now thin wrappers with unchanged signatures.
-- **Storage.** Logs go to the `conformer_job_logs` collection (TTL, throttled `$push`). The job document
-  gets `embed_log_summary`, and deleting jobs also deletes their logs.
-- **Celery tasks.** The log is flushed on success, failure, error and the Celery soft time limit
-  (outcome `timeout`).
-- **Progress events.** The former progress key `mode` (`coordmap`/`no_coordmap`) is kept; the pipeline
-  mode is exposed as `pipeline_mode`.
-
-**Baseline highlights** (current code at job defaults, 3 seeds, 1800 s limit, 16 runs in parallel):
-
-- **10–30-mers:** always succeed. Median time is about 2 s, 15–45 s and 40–310 s respectively, with up
-  to 11 embedding calls per run.
-- **40-mers:** time out in 26 of 27 runs, both with and without template. The dominant causes are
-  `EXCEEDED_TIMEOUT` and `MINIMIZE_FOURTH_DIMENSION`.
-- **8FLQ chain P, template path:** times out in 12 of 12 runs, with about 80,000 `FIRST_MINIMIZATION`
-  failures each (the coordMap frame problem, finding §1.3 #15).
-- **8FLQ chain P, no template:** succeeds, but takes 108–1291 s.
-- **Unchanged residues with a template:** side-chain heavy atoms end up 0.9–2.7 Å from the template,
-  because only the backbone is restrained today.
-- **Building the self-templates:** plain ETKDGv3 needed up to 22 min for the 40-mer parent (20-residue
-  disulfide loop), whereas the 20-mer took between 36 s and 13 min depending on the template variant.
-
-PR 3 deviations from the text below:
-
-- `set_parameters` / `update_parameters` were **removed** rather than kept as thin wrappers, since nothing
-  else used them.
-- `global_restrained` keeps the legacy defaults until PR 6.
-- A `num_conformers` option was added, to carry the legacy `num_confs`.
-- The legacy `track_failures` / `verbose` keys are reported as notices and ignored.
+Progress, delivery notes, deviations from this plan and the next step are tracked in
+[`status.md`](status.md). This file holds the design and the decisions only.
 
 ---
 
@@ -1333,7 +1266,7 @@ Each PR is self-contained, keeps the API backward compatible, and passes the exi
 |---|---|---|---|---|
 | 1 | api | Capabilities + RDKit pin + probe tests | `capabilities.py`; tests locking the failure-count reset, `BOUNDS_INCONSISTENT` behaviour and presence of `timeout`; pin in `pyproject.toml` | none |
 | 1b | pypept-db | RDKit floor | `requirements.txt`: `rdkit>=2025.09` (Q15) | none |
-| 2 | api | Benchmark harness + **baseline** | `scripts/bench_embedding.py` + benchmark set (§13); run on the current code and commit results under `docs/dev/bench/baseline-<date>.json` | none |
+| 2 | api | Benchmark harness + **baseline** | `scripts/bench_embedding.py` + benchmark set (§13); run on the current code and commit results under `bench/baseline-<date>.json` | none |
 | 2b | api | **Hotfix: centre the template coordMap** | In `generate_conformer_from_template` only: translate the coordMap to its centroid before `embed_with_iterative_coordmap` (realignment already exists). Regression test on a template placed far from the origin; benchmark the template cases again. The no-template path is untouched. | template jobs: fixes the far-from-origin failure (§1.3 #15) |
 | 3 | api | Options model + factory + legacy adapter | `options.py`, `params.py`; `set_parameters`/`update_parameters` become thin wrappers; equivalence tests (§6); grep test "no EmbedParameters outside params.py" | none (current values preserved) |
 | 4 | api | Failure tracking + log storage | `failures.py`, `runner.py`, `schedule.py` (port of the loops); `conformer_job_logs` collection; task wiring, including log flush on failure and soft limit; `embed_log_summary` in `serialize_job` | logging only |

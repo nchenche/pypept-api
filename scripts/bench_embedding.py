@@ -1,14 +1,14 @@
 #!/usr/bin/env python
 """Benchmark 3D conformer generation, before and after the embedding refactor.
 
-See docs/dev/embedding-refactor-plan.md (§13).
+See docs/dev/work/embedding-refactor/plan.md (§13).
 
 Examples:
     python scripts/bench_embedding.py list
     python scripts/bench_embedding.py run --label baseline --seeds 3 --jobs 16
     python scripts/bench_embedding.py run --filter '^L10-' --seeds 1 --max-wall 300
-    python scripts/bench_embedding.py report docs/dev/bench/baseline-2026-11-13.json
-    python scripts/bench_embedding.py compare docs/dev/bench/baseline-*.json docs/dev/bench/after-*.json
+    python scripts/bench_embedding.py report docs/dev/work/embedding-refactor/bench/baseline-2026-11-13.json
+    python scripts/bench_embedding.py compare docs/dev/work/embedding-refactor/bench/baseline-*.json docs/dev/work/embedding-refactor/bench/after-*.json
 
 Every run executes the production service functions (``pypept_service.generate_conformer``
 and ``generate_conformer_from_template``) with the job endpoints' default parameters, in its
@@ -46,7 +46,7 @@ if str(REPO) not in sys.path:
 
 BENCH_DATA = Path(__file__).resolve().parent / "bench_data"
 DEFAULT_CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "pepedit-bench"
-DEFAULT_OUT_DIR = REPO / "docs" / "dev" / "bench"
+DEFAULT_OUT_DIR = REPO / "docs" / "dev" / "work" / "embedding-refactor" / "bench"
 
 # `embed_params` sent with every run. The job endpoints injected this value until PR 5; since then
 # they send nothing (``--embed-params null``, the default). Use the legacy value to reproduce the baseline.
