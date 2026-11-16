@@ -136,11 +136,12 @@ def test_no_template_factory_reproduces_former_parameters_except_timeout(embed_p
 
 def test_global_restrained_defaults_fail_fast_and_follow_the_template():
     emb = resolve_options(None, mode="global_restrained").options.embedding
-    assert (emb.max_iterations, emb.enforce_chirality, emb.force_trans_amides) == (200, True, "auto")
+    assert (emb.max_iterations, emb.enforce_chirality, emb.force_trans_amides) == (200, False, "auto")
     assert emb.attempt_schedule == [[1.0, 3], [0.8, 3], [0.5, 4]] and emb.time_budget_s == 1500.0
     assert emb.timeout_s is None
     params = build_embed_params(emb, force_trans_amides=False, timeout_s=effective_timeout_s(emb, 580))
-    assert (params.maxIterations, params.enforceChirality, params.forceTransAmides, params.timeout) == (200, True, False, 116)
+    assert (params.maxIterations, params.enforceChirality, params.forceTransAmides, params.timeout) == (200, False, False, 116)
+    assert resolve_options(None, mode="global_restrained").options.template.reject_stereo_mismatch is True
     with pytest.raises(ValueError):
         build_embed_params(emb, force_trans_amides=True)   # automatic timeout needs a value
 

@@ -120,6 +120,9 @@ def test_far_template_embeds_with_template_bounds_and_auto_timeout(monkeypatch, 
     assert calls[0]["timeout_s"] == timeout["timeout_s"] and calls[0]["max_iterations"] == 200
     assert calls[0]["anchors_used"] == calls[0]["anchors_total"] == 32
     assert _backbone_rmsd(mol, template[0]) < 0.05
+    from app.lib.embedding.validate import graph_stereo, stereo_mismatches
+
+    assert stereo_mismatches(mol, graph_stereo(mol)) == []
 
 
 def test_cis_template_keeps_cis_amides_and_skips_bounds(monkeypatch, designed):

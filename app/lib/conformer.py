@@ -28,6 +28,7 @@ from app.lib.embedding.runner import EmbedCallContext, run_embed_call
 from app.lib.embedding.schedule import (
     DEFAULT_COORDMAP_SCHEDULE,
     DEFAULT_ITERATIVE_SCHEDULE,
+    AcceptCheck,
     DebugSettings,
     ParamsFactory,
     SeedSource,
@@ -171,6 +172,7 @@ def embed_with_iterative_coordmap(
     time_budget_s: float | None = None,
     debug: DebugSettings | None = None,
     bounds_hash: str | None = None,
+    accept: AcceptCheck | None = None,
 ) -> bool:
     """
     Iteratively try to embed `rd_mol` using partial coordMaps.
@@ -211,6 +213,7 @@ def embed_with_iterative_coordmap(
         seed_source=seed_source,
         time_budget_s=time_budget_s,
         debug=debug,
+        accept=accept,
     )
 
 
@@ -230,6 +233,7 @@ def iterative_embed(
     time_budget_s: float | None = None,
     debug: DebugSettings | None = None,
     bounds_hash: str | None = None,
+    accept: AcceptCheck | None = None,
 ) -> bool:
     """
     Try to embed `rd_mol`.
@@ -265,6 +269,7 @@ def iterative_embed(
         seed_source=seed_source,
         time_budget_s=time_budget_s,
         debug=debug,
+        accept=accept,
     )
     if coord_maps is None:
         return embed_without_coord_map(rd_mol, **common)

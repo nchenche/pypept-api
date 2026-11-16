@@ -124,6 +124,9 @@ class TemplateOptions:
                                 help="Widen distance bounds to contain the template distances.")
     bounds_tolerance: float = opt(0.3, kind="number", minimum=0.05, maximum=2.0, advanced=True, unit="Å", modes=_B)
     fallback_to_local_rebuild: bool = opt(True, kind="boolean", advanced=True, modes=_B)
+    reject_stereo_mismatch: bool = opt(True, kind="boolean", advanced=True, modes=_B,
+                                       help="Reject an embedded structure whose stereocentres differ from the "
+                                            "input and try the next attempt.")
     on_fragment_failure: str = opt("fail", kind="string", enum=("fail", "fallback_global", "warn"),
                                    advanced=True, modes=_A)
     n_fragment_conformers: int = opt(10, kind="integer", minimum=1, maximum=100, modes=_A)
@@ -214,14 +217,16 @@ def _half_cpu_count() -> int:
 MODE_EMBEDDING_DEFAULTS: Dict[str, Dict[str, Any]] = {
     # Former values, except the per-call timeout, which now scales with molecule size (decision Q16).
     "no_template": {**LEGACY_EMBEDDING, "timeout_s": None},
-    # Improved global restrained embedding (plan §5): fail fast, chirality enforced,
-    # cis/trans amides from the template, size-aware timeout, wall-time budget.
+    # Improved global restrained embedding (plan §5): fail fast, cis/trans amides from the
+    # template, size-aware timeout, wall-time budget.
     "global_restrained": {
         **LEGACY_EMBEDDING,
         "max_iterations": 200,
         "timeout_s": None,
         "force_trans_amides": "auto",
-        "enforce_chirality": True,
+        # RDKit's chirality enforcement made long restrained embeddings fail (benchmark after PR 6);
+        # stereo is checked after embedding instead (template.reject_stereo_mismatch).
+        "enforce_chirality": False,
         "attempt_schedule": [[1.0, 3], [0.8, 3], [0.5, 4]],
         "time_budget_s": 1500.0,
     },

@@ -56,6 +56,7 @@ from app.lib.embedding.failures import EmbedLog
 from app.lib.embedding.options import ResolvedOptions, effective_timeout_s, resolve_options, to_dict
 from app.lib.embedding.params import build_embed_params, resolve_force_trans_amides
 from app.lib.embedding.schedule import DebugSettings, fixed_seeds, legacy_seed
+from app.lib.embedding.validate import graph_stereo, stereo_mismatches
 
 from pypeptdb.log import get_logger
 
@@ -1548,6 +1549,14 @@ def generate_conformer_from_template(
     runtime = _embedding_runtime(
         resolved, embed_log, timeout_s=timeout_s, force_trans_amides=force_trans, bounds_mat=bounds_mat,
     )
+    if tpl_opts.reject_stereo_mismatch:
+        reference_stereo = graph_stereo(rd_mol)
+
+        def _stereo_ok(mol, conf_id):
+            wrong = stereo_mismatches(mol, reference_stereo, conf_id)
+            return {"reason": "stereo_mismatch", "centres": wrong} if wrong else None
+
+        runtime["accept"] = _stereo_ok
 
     # coord_maps list to drive iterative embedding, centred at the origin (the result is
     # superposed back onto the template frame below).

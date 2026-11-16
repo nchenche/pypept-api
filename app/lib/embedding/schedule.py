@@ -24,6 +24,8 @@ CoordMap = Dict[int, Point3D]
 # make_params(seed, coord_map or None, embed_fragments_separately) -> parameters for one call
 ParamsFactory = Callable[[int, Optional[CoordMap], bool], rdDistGeom.EmbedParameters]
 SeedSource = Callable[[int], int]
+# accept(mol, conf_id) -> None if the conformer is acceptable, else details of the rejection
+AcceptCheck = Callable[[Chem.Mol, int], Optional[Dict[str, Any]]]
 
 DEFAULT_COORDMAP_SCHEDULE: List[Tuple[float, int]] = [(0.8, 10), (0.6, 10), (0.5, 30)]
 DEFAULT_ITERATIVE_SCHEDULE: List[Tuple[float, int]] = [(1.0, 10), (0.8, 10), (0.6, 10), (0.5, 30)]
@@ -62,7 +64,9 @@ def mutating_params_factory(params: rdDistGeom.EmbedParameters) -> ParamsFactory
 
 
 class _Runner:
-    def __init__(self, mol, *, make_params, num_confs, ctx_base, log, progress, time_budget_s, debug):
+    def __init__(self, mol, *, make_params, num_confs, ctx_base, log, progress, time_budget_s, debug,
+                 accept=None):
+        self.accept = accept
         self.mol = mol
         self.make_params = make_params
         self.num_confs = num_confs
@@ -92,7 +96,20 @@ class _Runner:
             self.mol, params, num_confs=self.num_confs, ctx=ctx, log=self.log, progress=self.progress,
             embedding_start_t=self.start_t, coord_map_size=len(coord_map) if coord_map else None,
         )
-        return len(ids) >= self.num_confs
+        return len(ids) >= self.num_confs and self._accepted(ids, seed, ctx)
+
+    def _accepted(self, conf_ids: List[int], seed: int, ctx: EmbedCallContext) -> bool:
+        """Post-embedding check (e.g. stereo); a rejected attempt counts as failed and is logged."""
+        if self.accept is None:
+            return True
+        for cid in conf_ids:
+            details = self.accept(self.mol, cid)
+            if details:
+                if self.log is not None:
+                    self.log.notice("attempt_rejected", iteration=ctx.iteration, seed=int(seed), conf_id=int(cid),
+                                    **details)
+                return False
+        return True
 
     def _debug_attempt(self, seed: int, coord_map: Optional[CoordMap], ctx: EmbedCallContext) -> bool:
         """Replace one attempt by single-iteration calls (seed, seed+1, ...) to see each failure cause."""
@@ -112,7 +129,7 @@ class _Runner:
                     progress=self.progress, embedding_start_t=self.start_t,
                     coord_map_size=len(coord_map) if coord_map else None,
                 )
-                if ids:
+                if ids and self._accepted(ids, (seed + j) % 2**31, ctx):
                     return True
                 if self.budget_exhausted():
                     return False
@@ -134,11 +151,12 @@ def embed_without_coord_map(
     seed_source: SeedSource = legacy_seed,
     time_budget_s: Optional[float] = None,
     debug: Optional[DebugSettings] = None,
+    accept: Optional[AcceptCheck] = None,
 ) -> bool:
     """Retry with new seeds; the schedule only sets the number of attempts (sum of counts, or 10)."""
     ctx_base = ctx_base or EmbedCallContext()
     run = _Runner(mol, make_params=make_params, num_confs=num_confs, ctx_base=ctx_base, log=log,
-                  progress=progress, time_budget_s=time_budget_s, debug=debug)
+                  progress=progress, time_budget_s=time_budget_s, debug=debug, accept=accept)
     total_attempts = sum(attempts for _, attempts in schedule) or 10
     for attempt in range(total_attempts):
         if run.budget_exhausted():
@@ -168,11 +186,12 @@ def embed_with_coord_maps(
     seed_source: SeedSource = legacy_seed,
     time_budget_s: Optional[float] = None,
     debug: Optional[DebugSettings] = None,
+    accept: Optional[AcceptCheck] = None,
 ) -> bool:
     """Per (ratio, attempts): keep a random subset of each coordMap's anchors, embed with a new seed."""
     ctx_base = ctx_base or EmbedCallContext()
     run = _Runner(mol, make_params=make_params, num_confs=num_confs, ctx_base=ctx_base, log=log,
-                  progress=progress, time_budget_s=time_budget_s, debug=debug)
+                  progress=progress, time_budget_s=time_budget_s, debug=debug, accept=accept)
     anchors_total = len(set().union(*(set(cmap.keys()) for cmap in coord_maps)))
     total_attempts = sum(attempts for _, attempts in schedule) or 0
     attempt_index = 0

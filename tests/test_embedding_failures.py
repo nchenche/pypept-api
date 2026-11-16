@@ -278,3 +278,15 @@ def test_debug_budget_falls_back_to_normal_calls(monkeypatch):
                             seed_source=fixed_seeds(100), debug=debug)
     assert seen == [(100, 1), (101, 1), (102, 7)]
     assert shared.maxIterations == 7 and debug.used_calls == 2
+
+
+def test_rejected_attempts_are_logged_and_the_schedule_continues(monkeypatch):
+    monkeypatch.setattr(runner_mod.AllChem, "EmbedMolecule", lambda mol, params: 0)
+    verdicts = iter([{"reason": "stereo_mismatch", "centres": [{"atom": 3}]}, None])
+    log, calls = EmbedLog(), []
+    ok = embed_without_coord_map(_mol(), make_params=_factory(calls=calls), schedule=[(1.0, 5)],
+                                 seed_source=fixed_seeds(10), log=log, accept=lambda mol, cid: next(verdicts))
+    assert ok and [seed for seed, _ in calls] == [10, 11]
+    rejected = [e for e in log.entries if e.get("code") == "attempt_rejected"]
+    assert len(rejected) == 1 and rejected[0]["details"]["reason"] == "stereo_mismatch"
+    assert rejected[0]["details"]["seed"] == 10 and rejected[0]["details"]["iteration"] == 1
