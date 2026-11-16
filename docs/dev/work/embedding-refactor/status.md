@@ -2,7 +2,7 @@
 
 Plan: [`plan.md`](plan.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-11-16 (after PR 6)
+State: `active` · Last updated: 2026-11-16 (after PR 6 + session-workflow setup)
 
 ## Next step
 
@@ -73,11 +73,15 @@ Done when:
 
 ## Handoff from the last session
 
-- Done: PR 6 and the after-PR 6 benchmark, committed. The workstream docs moved to
-  `docs/dev/work/embedding-refactor/` with this status file (session-workflow setup).
+- Done:
+  - PR 6 and the after-PR 6 benchmark, committed.
+  - The workstream workflow was set up: the docs moved to `docs/dev/work/embedding-refactor/`, and this
+    status file and the prompts `/work-new`, `/work-next` and `/work-handoff` were added (`96b67ff`).
+  - pp-editor (root and `frontend/`) got `.github/copilot-instructions.md` files pointing here.
 - Half-done / uncommitted: none.
-- Exact next action: create `app/lib/embedding/template_model.py`. Start from `extract_slot_backbones`
-  in `app/services/structures.py`.
+- Exact next action: start PR 7 by creating `app/lib/embedding/template_model.py`. Start from
+  `extract_slot_backbones` in `app/services/structures.py`. Mirror branch when done:
+  `improvement/embedding-pr7-rebuild-plan`.
 
 ## Progress
 
@@ -135,8 +139,15 @@ for mode A:
 - After each PR, mirror the head to `improvement/embedding-pr<N>-<slug>`:
   `git branch -f improvement/embedding-pr7-rebuild-plan HEAD`.
 - Nothing is pushed. Do not push without asking.
-- Frontend (PRs 10–12): `/home/nche/projects/pp-editor/frontend` (React 18, Vite, MUI 6, react-hook-form,
-  progress by Mongo polling). Its branch is not created yet.
+- Frontend (PRs 10–12):
+  - Root project: `/home/nche/projects/pp-editor` (the git root).
+  - Frontend work: `/home/nche/projects/pp-editor/frontend` (React 18, Vite, MUI 6, react-hook-form,
+    progress by Mongo polling; `npm test`, `npm run lint`).
+  - Both folders have a `.github/copilot-instructions.md` that points back to this workstream.
+  - pp-editor is currently checked out on a branch that is also called
+    `improvement/conformer-generation-for-longer-peptides`. Its head `a0201dd` ("pre-flight mapping check
+    and template notes") is earlier template work, not part of this plan. Before PR 10, ask the user
+    whether to build on that branch or create a new one.
 - Related unmerged branches: see the plan, *Related unmerged branches*.
 
 ## Environment and commands

@@ -74,8 +74,16 @@ Who owns what:
 ## Workstreams across repositories
 
 Keep the workstream folder in the repository that owns most of the work. For a step in another
-repository (for example the frontend at `/home/nche/projects/pp-editor/frontend`), the status names that
-repository's path and branch. The session still reads and updates the status here.
+repository, the status names that repository's path and branch. The session still reads and updates the
+status here, and commits the doc changes in this repository.
+
+Related repositories, each with a `.github/copilot-instructions.md` pointing back here:
+
+| Path | Role |
+|---|---|
+| `/home/nche/projects/pp-editor` | Root of the PEP-EDIT frontend project (git root; also holds `specifications/`) |
+| `/home/nche/projects/pp-editor/frontend` | Frontend code (React 18, Vite, MUI 6). Tests: `npm test`. Lint: `npm run lint`. |
+| `/home/nche/projects/pypept-db` | `pypeptdb` library (no pointer yet) |
 
 ## Prompts
 
