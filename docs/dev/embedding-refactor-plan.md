@@ -55,7 +55,29 @@ Development and test interpreter: `/home/nche/.virtualenvs/pypept-api/bin/python
 | 2b — centre template coordMap | same branch @ `a666be8` (also `improvement/embedding-pr2b-center-coordmap`) | done. 8FLQ: 0/2 → 4/4 successes |
 | 3 — options + factory + legacy adapter | same branch @ `9583229` (also `improvement/embedding-pr3-options`) | done (42 tests); full suite 369 tests, only the 2 known stereo-endpoint failures |
 | 4 — failure tracking + log storage | same branch @ `4b3e258` | done (29 tests). Service output is bit-identical to PR 3 (no-template ± SS, template path) |
-| 5 — options and log endpoints | same branch (see `git log`) | done (21 new tests); README and `docs/architecture-and-lifecycle.md` updated |
+| 5 — options and log endpoints | same branch @ `2982ae0` | done (21 new tests); README and `docs/architecture-and-lifecycle.md` updated |
+| 6 — mode B + size-aware timeouts | same branch @ `2cea8ac`, `ff1341b` (pre-flight conflict kinds), `1cb2d73` (stereo checked after embedding) | done (27 new tests, including 4 service-level ones on a real template 260 Å from the origin). Benchmarks: [`bench/comparison-pr6.md`](bench/comparison-pr6.md) |
+
+**Benchmark after PR 6** ([comparison](bench/comparison-pr6.md); successes over 3 seeds per case; same
+machine and parallel load as the baseline):
+
+| Case group | Baseline | After PR 6 |
+|---|---|---|
+| 40-mers, no template (size-aware timeout, Q16) | 0/12 | **12/12**, median 314–465 s |
+| 8FLQ chain P, template (centring + mode B) | 0/12 | **12/12**, median 79–106 s |
+| 8FLQ chain P, no template | 12/12, median 108–1291 s | 12/12, median 57–83 s |
+| 30-mers, no template | 12/12 | 12/12, mixed timing (longer per-call timeout when attempts fail) |
+| Synthetic 30-mer templates | 18/18 | 17/18 |
+| Synthetic 40-mer templates (20-residue disulfide loop) | 1/18 | 9/18 |
+
+Every successful template result has 0 stereo mismatches; the baseline had some. The remaining failures
+are the synthetic 40-mer templates:
+
+- **Native templates:** no attempt finishes within the ~134 s per-call timeout.
+- **Edited templates:** some runs embed several times, but every structure has a wrong stereocentre and
+  is rejected.
+
+This is the case local rebuild (mode A) is designed for.
 
 PR 4 notes:
 
@@ -284,9 +306,30 @@ POST /api/core/molecules/template_mapping_report  → build_template_mapping (dr
       (500 atoms), roughly ∝ n_atoms^2.2.
     - Extrapolated to a 40-mer (~670 atoms) that is ~70 s, more than the 50 s default. Every call is
       therefore cut by `EXCEEDED_TIMEOUT`, matching the baseline (26 of 27 40-mer runs timed out).
-    - Mode C keeps 50 s by default (behaviour preserved). A client can now pass a larger
-      `embedding.timeout_s`, exposed in PR 5. Whether mode C should get the size-aware default of
-      mode B is an open question (§15).
+    - Decision Q16: mode C also uses the size-aware default timeout (PR 6).
+19. **Bounds-only restraints (`restraint_mode="bounds_tolerance"`) are much less faithful than a
+    coordMap** (PR 6, 8-mer template).
+    - Pair distances are honoured on average: mean deviation 0.13–0.15 Å, maximum 0.6–0.9 Å for a
+      ±0.3 Å tolerance. ETKDG's minimisations treat bounds as soft.
+    - Distance bounds are mirror-symmetric; only CA chirality fixes local handedness. The global fold
+      can partly mirror.
+    - Result: backbone RMSD 1.3–1.6 Å, versus 0.0 Å with a coordMap. coordMap stays the default; the
+      tolerance mode remains available for experiments.
+21. **RDKit's chirality enforcement breaks long restrained embeddings** (benchmark after PR 6).
+    - With `enforceChirality=True`, synthetic 30/40-mer template jobs failed every attempt on
+      `CHECK_CHIRAL_CENTERS2` / `FINAL_CHIRAL_BOUNDS` until the time limit (L30 native templates: 0/6).
+    - With enforcement off, the same jobs succeed (6/6, 50–156 s), but can produce a wrong stereocentre.
+    - Fix (`1cb2d73`): mode B keeps enforcement off and checks each embedded structure against the
+      input stereochemistry (`validate.py`). A mismatch rejects the attempt (`attempt_rejected` in the
+      log) and the schedule continues (`template.reject_stereo_mismatch`, default true).
+20. **Experimental templates always conflict with RDKit's default bounds on two benign kinds of pairs**
+    (PR 6).
+    - **Bond lengths:** RDKit gives amide C–N bonds 1.41–1.43 Å bounds, even for a clean dipeptide
+      from SMILES, while experimental peptide bonds are ~1.33 Å.
+    - **Backbone H-bonds:** N···O at 2.5–3.5 Å, against a 3.15 Å default lower bound.
+    - The pre-flight therefore classifies conflicts as `bond_length`, `hbond` or `geometry`. Only
+      `geometry` conflicts point at a real problem.
+    - 8FLQ chain P: 61 raw conflicts → 3 `geometry` (largest 0.15 Å), 27 `hbond`, 31 `bond_length`.
 
 ### 1.4 What the progress event looks like today
 
@@ -623,7 +666,7 @@ class ResolvedOptions:          # every None replaced by the mode default; what 
 | timeout_s | 50 until PR 6, then auto: clamp(0.2 s × n_atoms, 30, 300) (Q16) | auto: clamp(0.2 s × n_atoms, 30, 300) | 10 |
 | use_random_coords | true | true | true |
 | force_trans_amides | `true` (RDKit default) | `auto` | `auto` |
-| enforce_chirality | false | true | true |
+| enforce_chirality | false | false + post-embedding stereo check (finding §1.3 #21) | true |
 | use_exp_torsion_angle_prefs | true | true | true |
 | use_basic_knowledge | true (in effect today) | true | true |
 | use_small_ring_torsions | false | false | false |
@@ -972,7 +1015,10 @@ neighbours in sorted index order.
 
 ### Pre-flight conflict check
 
-`preflight_conflicts` runs before embedding and is also exposed in `template_mapping_report`. It reports:
+`preflight_conflicts` runs before embedding and is also exposed in `template_mapping_report`. Each
+conflict has a `kind`: `bond_length`, `hbond` or `geometry` (finding §1.3 #20). The report gives counts
+per kind and the largest `geometry` violation. Clients can skip the check with `"preflight": false`;
+it adds ~1.4 s to the 8FLQ report. It reports:
 
 - anchor pairs whose template distance violates the default bounds by more than 0.05 Å;
 - cis bonds when `force_trans_amides` resolves to true;
@@ -987,6 +1033,16 @@ This tells the user, *before* the run, why mode B is likely to fail.
   `clamp(0.2 s × n_atoms, 30, 300)` s. For 8FLQ (580 atoms) that is 116 s; a 10-mer gets 30 s. The
   resolved value is stored with the job. Presets multiply it by 0.5 (fast), 1 (default) or 2 (thorough).
 - The schedule stops when the budget is used up, and the log records `EXCEEDED_BUDGET`.
+
+### Implementation notes (PR 6)
+
+- **Cis templates.** Template-consistent bounds are skipped when the template has a cis peptide bond:
+  `GetMoleculeBoundsMatrix` has no `forceTransAmides` argument and always forces trans amides. The
+  log records `template_bounds_skipped`.
+- **Tolerance mode.** Bounds are tightened to `tolerance`, then `2×` and `4×` if smoothing fails, then
+  widened only. A fallback to `coordmap` is logged.
+- **No anchors.** Mode B uses its own schedule, not the 60-attempt default of the former code.
+- **Fallback to mode A.** Until mode A exists (PR 8), a failed mode-B job logs `fallback_unavailable`.
 
 ### Fallback
 

@@ -8,6 +8,7 @@ Examples:
     python scripts/bench_embedding.py run --label baseline --seeds 3 --jobs 16
     python scripts/bench_embedding.py run --filter '^L10-' --seeds 1 --max-wall 300
     python scripts/bench_embedding.py report docs/dev/bench/baseline-2026-11-13.json
+    python scripts/bench_embedding.py compare docs/dev/bench/baseline-*.json docs/dev/bench/after-*.json
 
 Every run executes the production service functions (``pypept_service.generate_conformer``
 and ``generate_conformer_from_template``) with the job endpoints' default parameters, in its
@@ -759,6 +760,39 @@ def cmd_list(_args: argparse.Namespace) -> int:
     return 0
 
 
+def compare_markdown(paths: List[str]) -> str:
+    """Success and median time per case across result files (cases of the last file)."""
+    docs = [json.loads(Path(path).read_text()) for path in paths]
+    summaries = [{r["case_id"]: r for r in doc["summary"]} for doc in docs]
+    labels = [doc["meta"]["label"] for doc in docs]
+    lines = [
+        "# Embedding benchmark comparison",
+        "",
+        *[f"- `{label}`: {Path(path).name} (commit `{doc['meta']['git_commit']}`, "
+          f"embed params `{json.dumps(doc['meta']['embed_params'])}`)" for label, path, doc in zip(labels, paths, docs)],
+        "",
+        "Cells: successes/runs, median time (s; timed-out runs count as the wall limit).",
+        "",
+        "| Case | " + " | ".join(labels) + " |",
+        "|---|" + "---|" * len(labels),
+    ]
+    for case_id in summaries[-1]:
+        cells = []
+        for summary in summaries:
+            row = summary.get(case_id)
+            cells.append("–" if row is None else f"{row['success']}/{row['runs']}, {row['median_time_s']:.0f}")
+        lines.append(f"| `{case_id}` | " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def cmd_compare(args: argparse.Namespace) -> int:
+    text = compare_markdown(args.paths)
+    if args.out:
+        Path(args.out).write_text(text)
+    print(text)
+    return 0
+
+
 def cmd_report(args: argparse.Namespace) -> int:
     print(to_markdown(json.loads(Path(args.path).read_text())))
     return 0
@@ -797,6 +831,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_rep = sub.add_parser("report", help="print the Markdown summary of a result file")
     p_rep.add_argument("path")
     p_rep.set_defaults(func=cmd_report)
+
+    p_cmp = sub.add_parser("compare", help="compare result files (Markdown table)")
+    p_cmp.add_argument("paths", nargs="+")
+    p_cmp.add_argument("--out", default=None)
+    p_cmp.set_defaults(func=cmd_compare)
 
     p_child = sub.add_parser("_child", help=argparse.SUPPRESS)
     p_child.add_argument("--case", required=True)
