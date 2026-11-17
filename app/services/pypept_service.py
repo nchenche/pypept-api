@@ -56,9 +56,11 @@ from app.lib.embedding.failures import EmbedLog
 from app.lib.embedding.options import ResolvedOptions, effective_timeout_s, resolve_options, to_dict
 from app.lib.embedding.params import build_embed_params, resolve_force_trans_amides
 from app.lib.embedding.rebuild_plan import ChainMapping, RebuildPlan, build_rebuild_plan
+from app.lib.embedding.modes.local_rebuild import FragmentRebuildError, run_local_rebuild
 from app.lib.embedding.template_model import extract_slot_residues
 from app.lib.embedding.schedule import DebugSettings, fixed_seeds, legacy_seed
 from app.lib.embedding.validate import graph_stereo, stereo_mismatches
+from app.services.embedding_options_service import template_job_mode
 
 from pypeptdb.log import get_logger
 
@@ -1436,7 +1438,7 @@ def template_mapping_report(
 
     ``rebuild_plan`` describes what the local rebuild mode does with this mapping: the action
     per residue, the fragments with their boundary atoms, anchors, caps and crosslinks, and the
-    mode it routes to (plan §4). Jobs do not use it yet (PR 8).
+    mode it routes to (plan §4). Jobs follow it when local rebuild is requested (opt-in, PR 8).
     """
     rd_mol, pp_mol, pp_seq = get_molecule(biln, db_name=db_name, owner_id=owner_id)
     n_chains = pp_seq.s_chains["s_nChains"]
@@ -1488,17 +1490,26 @@ def generate_conformer_from_template(
     Options are resolved in mode ``global_restrained``; ``embed_params``, ``num_confs`` and
     ``mapping_ratios`` are legacy inputs mapped onto them. Every embedding call is recorded
     in ``embed_log`` when given.
+
+    Local rebuild (mode A, plan §4) runs instead when the client sends
+    ``embedding_options.template.template_mode = "local_rebuild"`` (opt-in until PR 13). Its
+    options are then resolved in mode ``local_rebuild``; the job falls back to mode B when the
+    rebuild plan routes there, or on a fragment failure with
+    ``template.on_fragment_failure = "fallback_global"``. ``report`` then also carries
+    ``rebuild_plan``, ``pipeline_mode`` and ``local_rebuild`` (per-fragment summary).
     """
-    resolved = resolve_options(
-        embedding_options,
-        mode="global_restrained",
-        embed_params=embed_params,
-        mapping_ratios=mapping_ratios,
-        num_confs=num_confs,
+    legacy_inputs = {"embed_params": embed_params, "mapping_ratios": mapping_ratios, "num_confs": num_confs}
+    resolved = resolve_options(embedding_options, mode="global_restrained", **legacy_inputs)
+    resolved_a = (
+        resolve_options(embedding_options, mode="local_rebuild", **legacy_inputs)
+        if template_job_mode(resolved) == "local_rebuild" else None
     )
-    emb = resolved.options.embedding
-    logger.info(f"Embedding options ({resolved.fingerprint}): {to_dict(resolved.options)['embedding']}")
-    _start_embed_log(embed_log, resolved)
+    started = resolved_a or resolved
+    logger.info(
+        f"Embedding options ({started.mode}, {started.fingerprint}): "
+        f"{to_dict(started.options)['embedding']}"
+    )
+    _start_embed_log(embed_log, started)
 
     if progress_callback is not None:
         progress_callback({"stage": "setup", "message": "Setting up inputs"})
@@ -1534,11 +1545,13 @@ def generate_conformer_from_template(
     if progress_callback is not None:
         progress_callback({"stage": "mapping", "message": "Building template atom mappings"})
 
+    mapping_context: Dict[str, Any] | None = {} if resolved_a is not None else None
     atom_mappings_by_chain, mapping_report = build_template_mapping(
         pp_mol=pp_mol,
         n_chains=n_chains,
         template_id=template_id,
         scaffold_mappings=scaffold_mappings,
+        context=mapping_context,
     )
     template_warnings = mapping_report["warnings"]
 
@@ -1554,15 +1567,149 @@ def generate_conformer_from_template(
             "warnings": list(template_warnings),
         })
 
+    anchors: Dict[int, Point3D] = {
+        idx: p for m in atom_mappings_by_chain.values() for idx, p in m.position_map.items()
+    }
+
     ####### EMBEDDING ########
+    rebuilt = None
+    if resolved_a is not None:
+        rebuilt = _local_rebuild_job(
+            rd_mol, pp_mol, mapping_context, anchors, resolved_a, resolved,
+            report=report, embed_log=embed_log, progress_callback=progress_callback,
+        )
+    if rebuilt is not None:
+        rd_mol, result = rebuilt, [0]
+    else:
+        if report is not None:
+            report["pipeline_mode"] = "global_restrained"
+        result = _embed_global_restrained(
+            rd_mol, pp_mol, atom_mappings_by_chain, anchors, resolved,
+            report=report, embed_log=embed_log, progress_callback=progress_callback,
+            after_local_rebuild=resolved_a is not None,
+        )
+
+    if not result:
+        logger.error("Embedding failed for all conformers.")
+        if progress_callback is not None:
+            progress_callback({"stage": "failed", "message": "Embedding failed"})
+        return None, None
+
+    if no_hydrogens:
+        logger.info("Removing hydrogens from the molecule")
+        if progress_callback is not None:
+            progress_callback({"stage": "post", "message": "Removing hydrogens"})
+        rd_mol = Chem.RemoveHs(rd_mol)
+
+    if progress_callback is not None:
+        progress_callback({"stage": "finalize", "message": "Generating outputs"})
+
+    # Generate and set molecular properties
+    rd_mol = setup_molecular_properties(mol=rd_mol, biln=biln)
+
+    # pdb_string = MolToPDBBlock(rd_mol)
+    if progress_callback is not None:
+        progress_callback({"stage": "success", "message": "Done"})
+    return result, rd_mol or None
+
+
+def _fallback_to_global(
+    embed_log: EmbedLog | None, resolved_b: ResolvedOptions, reason: str, **details: Any,
+) -> None:
+    logger.info(f"Local rebuild falls back to the global restrained mode ({reason})")
+    if embed_log is not None:
+        embed_log.fallback("local_rebuild", "global_restrained", reason)
+        embed_log.notice(
+            "fallback_options", mode=resolved_b.mode, fingerprint=resolved_b.fingerprint,
+            embedding=to_dict(resolved_b.options)["embedding"], **details,
+        )
+
+
+def _local_rebuild_job(
+    rd_mol: Mol,
+    pp_mol: Molecule,
+    mapping_context: Dict[str, Any],
+    anchors: Dict[int, Point3D],
+    resolved_a: ResolvedOptions,
+    resolved_b: ResolvedOptions,
+    *,
+    report: Optional[dict],
+    embed_log: EmbedLog | None,
+    progress_callback: Callable[[dict[str, Any]], None] | None,
+) -> Mol | None:
+    """Mode A for a template job (plan §4.1). Returns the rebuilt molecule (same atoms as
+    ``rd_mol``, one conformer in the template frame), or ``None`` when the job must run mode B
+    (plan routing, or ``on_fragment_failure="fallback_global"``)."""
+    if progress_callback is not None:
+        progress_callback({"stage": "planning", "message": "Building the local rebuild plan"})
+    plan = template_rebuild_plan(rd_mol, pp_mol, mapping_context, resolved_a)
+    plan_dict = plan.to_dict()
+    if report is not None:
+        report["rebuild_plan"] = plan_dict
+    if embed_log is not None:
+        embed_log.add({
+            "type": "rebuild_plan",
+            **{k: plan_dict[k] for k in ("mode", "route_reasons", "blocking", "n_residues", "n_targets",
+                                         "counts", "rebuild_fraction", "errors", "warnings")},
+            "fragments": [
+                {k: f[k] for k in ("fragment_id", "residues", "targets", "n_anchors", "synthetic_caps")}
+                for f in plan_dict["fragments"]
+            ],
+        })
+    if plan.mode != "local_rebuild":
+        _fallback_to_global(embed_log, resolved_b, "rebuild_plan_routing", route_reasons=plan.route_reasons)
+        return None
+
+    preflight = template_preflight(rd_mol, pp_mol, anchors, resolved_a)
+    if report is not None:
+        report["preflight"] = preflight
+    if embed_log is not None:
+        embed_log.add({"type": "preflight", **preflight})
+    if progress_callback is not None:
+        progress_callback({
+            "stage": "embedding", "pipeline_mode": "local_rebuild",
+            "message": f"Rebuilding {plan_dict['n_targets']} residue(s) in {len(plan.fragments)} fragment(s)",
+        })
+    try:
+        result = run_local_rebuild(
+            rd_mol, plan, resolved_a, force_trans_amides=preflight["force_trans_amides"],
+            embed_log=embed_log, progress=progress_callback,
+        )
+    except FragmentRebuildError as exc:
+        if embed_log is not None:
+            embed_log.add({"type": "fragment_failure", "fragment_id": exc.fragment_id, "reason": exc.reason,
+                           "message": str(exc), "details": exc.details})
+        if resolved_a.options.template.on_fragment_failure == "fallback_global":
+            _fallback_to_global(embed_log, resolved_b, "fragment_failure",
+                                fragment_id=exc.fragment_id, failure=exc.reason)
+            return None
+        raise
+    if report is not None:
+        report["pipeline_mode"] = "local_rebuild"
+        report["local_rebuild"] = result.summary()
+    return result.mol
+
+
+def _embed_global_restrained(
+    rd_mol: Mol,
+    pp_mol: Molecule,
+    atom_mappings_by_chain: Dict[int, AtomMapping],
+    anchors: Dict[int, Point3D],
+    resolved: ResolvedOptions,
+    *,
+    report: Optional[dict],
+    embed_log: EmbedLog | None,
+    progress_callback: Callable[[dict[str, Any]], None] | None,
+    after_local_rebuild: bool = False,
+):
+    """Mode B (plan §5) on ``rd_mol`` in place; returns the conformer ids (empty on failure).
+    ``after_local_rebuild``: B runs as the fallback of A and never falls back to A again."""
+    emb = resolved.options.embedding
     logger.info("Starting embedding process")
     if progress_callback is not None:
         progress_callback({"stage": "embedding", "message": "Starting iterative embedding"})
     schedule = [tuple(pair) for pair in emb.attempt_schedule]
     tpl_opts = resolved.options.template
-    anchors: Dict[int, Point3D] = {
-        idx: p for m in atom_mappings_by_chain.values() for idx, p in m.position_map.items()
-    }
 
     # Pre-flight checks (also returned by the mapping dry run) and resolved settings.
     preflight = template_preflight(rd_mol, pp_mol, anchors, resolved)
@@ -1642,15 +1789,12 @@ def generate_conformer_from_template(
             **runtime,
         )
 
-    if not result and tpl_opts.fallback_to_local_rebuild and embed_log is not None:
-        # Local rebuild (plan §4) is not available yet (PR 8).
+    if not result and tpl_opts.fallback_to_local_rebuild and embed_log is not None and not after_local_rebuild:
+        # The B -> A fallback comes with PR 9.
         embed_log.notice("fallback_unavailable", to="local_rebuild")
 
     if not result:
-        logger.error("Embedding failed for all conformers.")
-        if progress_callback is not None:
-            progress_callback({"stage": "failed", "message": "Embedding failed"})
-        return None, None
+        return result
 
     # Superpose the result on the template frame (no-op without anchors).
     if atom_mappings_by_chain:
@@ -1661,23 +1805,7 @@ def generate_conformer_from_template(
         ]
         for conf_id, rms in enumerate(align_conformers_to_points(rd_mol, ref_points)):
             logger.info(f"RMSD after alignment (confId={conf_id}): {rms:.3f} Å")
-
-    if no_hydrogens:
-        logger.info("Removing hydrogens from the molecule")
-        if progress_callback is not None:
-            progress_callback({"stage": "post", "message": "Removing hydrogens"})
-        rd_mol = Chem.RemoveHs(rd_mol)
-
-    if progress_callback is not None:
-        progress_callback({"stage": "finalize", "message": "Generating outputs"})
-
-    # Generate and set molecular properties
-    rd_mol = setup_molecular_properties(mol=rd_mol, biln=biln)
-
-    # pdb_string = MolToPDBBlock(rd_mol)
-    if progress_callback is not None:
-        progress_callback({"stage": "success", "message": "Done"})
-    return result, rd_mol or None
+    return result
 
 
 if __name__ == "__main__":

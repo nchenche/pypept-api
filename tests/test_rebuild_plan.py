@@ -174,7 +174,8 @@ def test_cap_fallback_after_two_extensions():
     assign_boundaries(spec, units)
     assert _res(spec) == [3, 4, 5]
     assert spec.n_boundary == []
-    assert spec.synthetic_caps == [{"cap": "ACE", "side": "N", "residue": "X4", "reason": "template_break"}]
+    assert spec.synthetic_caps == [{"cap": "ACE", "side": "N", "residue": "X4", "reason": "template_break",
+                                    "atoms": [22, 23, 21]}]
     assert spec.c_boundary == [60, 61]
 
 
@@ -183,7 +184,8 @@ def test_c_side_cap_fallback():
     spec = _windows(units, 0)[0]
     assign_boundaries(spec, units)
     assert _res(spec) == [3, 4, 5]
-    assert spec.synthetic_caps == [{"cap": "NME", "side": "C", "residue": "X6", "reason": "template_break"}]
+    assert spec.synthetic_caps == [{"cap": "NME", "side": "C", "residue": "X6", "reason": "template_break",
+                                    "atoms": [60, 61]}]
 
 
 def _anchor_spec(units, k=1):

@@ -1,8 +1,8 @@
 """Rebuild plan for local rebuild (mode A, plan §4.2–§4.5): which designed residues keep their
 template coordinates, which are rebuilt, in which fragments, cut where and anchored on what.
 
-Pure chemistry: no Flask or Mongo. PR 7 only reports the plan; fragment extraction and
-embedding come in PR 8.
+Pure chemistry: no Flask or Mongo. Fragment extraction, embedding and grafting live in
+``fragments.py``, ``graft.py`` and ``modes/local_rebuild.py`` (PR 8).
 
 Residues are addressed by their **global index**, the position of the monomer in
 ``pp_mol.monomers`` (PDB residue number - 1). ``ResidueUnit.index`` is the position inside its chain.
@@ -194,7 +194,8 @@ class RebuildPlan:
                     "target_indices": list(s.target_residues),
                     "n_boundary": [lab(a) for a in s.n_boundary],
                     "c_boundary": [lab(a) for a in s.c_boundary],
-                    "synthetic_caps": [dict(c) for c in s.synthetic_caps],
+                    "synthetic_caps": [{**c, "atoms": [lab(a) for a in c.get("atoms", [])]}
+                                       for c in s.synthetic_caps],
                     "crosslinks": [link(x) for x in s.crosslinks],
                     "n_anchors": len(s.anchors),
                     "anchors": [lab(a) for a in sorted(s.anchors)],
@@ -815,7 +816,8 @@ def assign_boundaries(spec: FragmentSpec, units: Sequence[ResidueUnit], *,
                     if at(lo).is_target:
                         targets.add(at(lo).global_index)
                     continue
-                spec.synthetic_caps.append({"cap": "ACE", "side": "N", "residue": at(lo).label, "reason": problem})
+                spec.synthetic_caps.append({"cap": "ACE", "side": "N", "residue": at(lo).label, "reason": problem,
+                                            "atoms": _n_side_atoms(at(lo - 1))})
                 break
             ext = 0
             while circ or hi < n - 1:
@@ -829,7 +831,8 @@ def assign_boundaries(spec: FragmentSpec, units: Sequence[ResidueUnit], *,
                     if at(hi).is_target:
                         targets.add(at(hi).global_index)
                     continue
-                spec.synthetic_caps.append({"cap": "NME", "side": "C", "residue": at(hi).label, "reason": problem})
+                spec.synthetic_caps.append({"cap": "NME", "side": "C", "residue": at(hi).label, "reason": problem,
+                                            "atoms": _c_side_atoms(at(hi + 1))})
                 break
     if extended:
         spec.residue_indices = _ordered_globals(local, layout, circular_chains)
@@ -1004,6 +1007,7 @@ def build_rebuild_plan(
     warnings = [
         {
             "code": "cap_fallback", "severity": "warning", "fragment_id": s.fragment_id, **cap,
+            "atoms": [labels.get(a) for a in cap.get("atoms", [])],
             "message": (
                 f"Fragment {s.fragment_id}: no anchored {cap['side']}-side cut next to {cap['residue']} "
                 f"({cap['reason']}); a synthetic {cap['cap']} cap will be used."

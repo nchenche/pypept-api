@@ -14,11 +14,21 @@ from app.lib.embedding.capabilities import get_capabilities
 from app.lib.embedding.failures import glossary
 
 # Mode actually run by each job endpoint. The template endpoint runs the global restrained
-# mode until local rebuild is available (plan PR 8).
+# mode; local rebuild is opt-in until it becomes the default (plan PR 13), see
+# ``template_job_mode``.
 ENDPOINT_MODES = {
     "generate_conformer": "no_template",
     "generate_3d_from_template": "global_restrained",
 }
+
+
+def template_job_mode(resolved: opts.ResolvedOptions) -> str:
+    """Mode a template job runs: ``local_rebuild`` only when the client sent
+    ``template.template_mode = "local_rebuild"`` explicitly (opt-in, PR 8)."""
+    tpl = resolved.options.template
+    if tpl.template_mode == "local_rebuild" and resolved.sources.get("template.template_mode") == "user":
+        return "local_rebuild"
+    return ENDPOINT_MODES["generate_3d_from_template"]
 
 
 def schema_payload() -> Dict[str, Any]:

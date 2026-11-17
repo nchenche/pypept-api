@@ -42,6 +42,14 @@ Context: written after a read-only exploration of both repositories and a few RD
 |---|---|---|
 | Q17 | Residue identity for local rebuild | **Chemistry, not names.** PEP-EDIT monomers carry PDB residue and atom names that often differ from the Chemical Component Dictionary, or reuse CCD codes of other compounds (library D-Phe is `DBL`, CCD `DPN`; 213 of 233 library amino-acid names exist in the CCD table, mostly for other compounds). A residue is kept only when its heavy-atom graph (element + connectivity) matches the template residue's exactly **and** the template geometry agrees with every designed stereocentre and with the planarity of its 3-neighbour centres. Names only break ties between symmetric matches and label reports. Non-amino-acid monomers are kept on the same condition, and every cut is made at the link atom between residues (Q5 generalised). Asked by the user on 2026-11-17. |
 
+### Decisions taken during implementation (PR 8, 2026-11-17)
+
+| # | Topic | Decision |
+|---|---|---|
+| Q18 | Hydrogens before PR 9 | Mode A adds hydrogens with `AddHs(addCoords=True)` on the grafted heavy structure, **without minimisation**, so the output has the same atoms and names as mode B. Minimisation stays in PR 9. |
+| Q19 | Opt-in trigger | Mode A runs only when the client sends `embedding_options.template.template_mode = "local_rebuild"` **explicitly** (option source `user`; `embedding_options_service.template_job_mode`). The field's schema default is already `local_rebuild`, so the default value alone does not switch mode. Plan routing (rebuild fraction, unmapped chain) falls back to mode B, logged. |
+| Q20 | `on_fragment_failure` in PR 8 | `fail` (`FragmentRebuildError`) and `fallback_global` (mode B once, logged; B never falls back to A in the same job) are implemented. `warn` needs PR 9 validation; until then a fragment without any conformer cannot give a structure, so `warn` behaves like `fail`. |
+
 ### Related unmerged branches (found during implementation)
 
 | Branch | Content | How this plan handles it |
@@ -491,21 +499,33 @@ def attach_crosslinks(rd_mol, specs, units, crosslinks, *, circular_chains) -> l
 def select_anchors(spec: FragmentSpec, units, anchor_atom_set: str) -> dict[int, tuple[float, float, float]]
 def build_rebuild_plan(rd_mol, pp_mol, mappings, template_options, *, backbone_by_chain) -> RebuildPlan
 
-# fragments.py
+# fragments.py  (as delivered in PR 8)
 @dataclass
 class Fragment:
-    spec: FragmentSpec; mol: Chem.Mol                  # with explicit Hs, sanitized
+    spec: FragmentSpec; mol: Chem.Mol                  # heavy atoms (Kekulé-cut) + explicit Hs, sanitized
     frag_to_full: dict[int, int]; full_to_frag: dict[int, int]
-    coord_map: dict[int, Point3D]                      # fragment idx → template point
-def extract_fragment(rd_mol_heavy: Chem.Mol, spec: FragmentSpec) -> Fragment
+    coord_map: dict[int, Point3D]                      # fragment idx → anchor point centred at the anchors' centroid
+    anchor_points: dict[int, Point3D]; centroid: Point3D   # template frame
+    window_atoms: set[int]; cap_atoms: set[int]; cut_atoms: list[int]; caps: list[dict]
+def extract_fragment(rd_mol_heavy: Chem.Mol, spec: FragmentSpec, *, residue_atoms=None) -> Fragment
+     # synthetic caps = the neighbour's link atoms (spec.synthetic_caps[*]["atoms"]) without anchors
 
-# graft.py
+# graft.py  (as delivered in PR 8)
 @dataclass
 class Candidate:
     conf_id: int; anchor_rmsd: float; clash_score: float; energy: float | None; score: float
-def place_candidates(frag: Fragment, conf_ids: list[int]) -> list[Candidate]          # AlignMol(atomMap)
-def score_in_context(full_heavy: Chem.Mol, frag: Fragment, cand: Candidate, options) -> Candidate
-def graft(full_heavy: Chem.Mol, frag: Fragment, conf_id: int, atoms: Iterable[int]) -> None
+    flags: list[str]; stereo_mismatches: list[dict]; worst_clashes: list[dict]
+class GraftContext: mol (full heavy, one conformer), placed: set[int], topo, radii, stereo_reference
+def place_candidates(frag: Fragment, conf_ids: list[int]) -> list[Candidate]   # Kabsch on anchor points
+def score_in_context(ctx: GraftContext, frag, cand, graft_atoms, *, clash_factor) -> Candidate
+     # score = (energy or 0) + 100·clash + anchor_rmsd (+1e6 on a stereo inversion); energy from PR 9
+def graft(ctx: GraftContext, frag: Fragment, conf_id: int, atoms: Iterable[int]) -> None
+def graft_atoms_for(frag, residue_atoms, scope: "targets" | "window") -> set[int]   # never anchors or caps
+
+# modes/local_rebuild.py  (PR 8)
+def run_local_rebuild(rd_mol_h, plan: RebuildPlan, resolved, *, force_trans_amides: bool,
+                      embed_log=None, progress=None) -> LocalRebuildResult
+     # raises RebuildPlanError (blocking plan, Q7) / FragmentRebuildError (reason, fragment_id; Q6)
 
 # minimize.py
 @dataclass

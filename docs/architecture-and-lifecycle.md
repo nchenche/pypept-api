@@ -225,7 +225,16 @@ Related endpoints:
   - `mode`: `local_rebuild`, or `global_restrained` with `route_reasons` (rebuild fraction above
     `template.max_rebuild_fraction`, a whole chain unmapped, or requested). `blocking` is true when
     local rebuild would fail, i.e. a crosslink absent from the template is too long to close.
-  Jobs do not use the plan yet: template jobs still run the global restrained mode.
+  Template jobs run the global restrained mode by default. A job that sends
+  `embedding_options.template.template_mode = "local_rebuild"` explicitly runs the local rebuild
+  instead (opt-in until it becomes the default): unchanged residues keep their template coordinates,
+  each fragment of the plan is embedded with its anchors as coordMap, superposed on the template,
+  scored against the atoms already placed (clashes, stereo) and grafted; hydrogens are then added
+  without minimisation. The job uses the global restrained mode when the plan routes there, or after a
+  fragment failure with `template.on_fragment_failure = "fallback_global"` (logged as a fallback);
+  otherwise a fragment failure fails the job (`FragmentRebuildError`), as does a blocking plan
+  (`RebuildPlanError`). The log gets one `rebuild_plan` entry, one `fragment_result` entry per
+  fragment, and `result_ref` gets `pipeline_mode` and `local_rebuild` (per-fragment summary).
 
 ### 3.3 Scaffold template upload
 
