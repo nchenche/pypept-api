@@ -2,7 +2,7 @@
 
 Plan: [`plan.md`](plan.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-11-16 (after PR 7)
+State: `active` · Last updated: 2026-11-17 (after PR 7b)
 
 ## Next step
 
@@ -47,28 +47,39 @@ Out of scope: minimisation and validation (PR 9), the default switch (PR 13), fr
 Done when:
 
 - the new tests pass;
-- the full suite has no new failures (494 tests, the 2 known failures);
+- the full suite has no new failures (512 tests, the 2 known failures);
 - 8FLQ chain P mut1/mut3 run in mode A by hand (opt-in).
 
 ## Handoff from the last session
 
-- Done: PR 7 (`a13c39e`). It adds:
-  - `app/lib/embedding/template_model.py`, `app/lib/embedding/rebuild_plan.py`;
-  - `rebuild_plan` in `template_mapping_report`, via `pypept_service.template_rebuild_plan`;
-  - the additive `context=` out-parameter on `build_template_mapping`;
-  - 53 tests (`tests/test_template_model.py` 9, `tests/test_rebuild_plan.py` 44);
-  - updates to the architecture doc and the route docstring.
-- Hand check, 8FLQ chain P (cached template `~/.cache/pepedit-bench/templates/pdb-8FLQ.json`):
-  - native: 32 keep; the unresolved 33–34 form one C-terminal one-sided fragment `V31…F34`.
-  - mut3: dA2 `chirality_change`, meL18 `n_methylation_change`, plus the tail, in 3 fragments; mode
-    `local_rebuild`.
-  - mut5: S1F/S3Y join dA2 in fragment `F1…I5`. Rebuild fraction 0.18.
-- Synthetic 10-mer self-templates (`A-K-L-A-E-A-L-K-A-F`, edits at residue 4), all as expected:
-  identity, N-methyl, D/L, Pro, bAla, masks, tails, disulfide anchored/merged, a new incompatible
-  disulfide (blocking) and head-to-tail wrap.
+- Done:
+  - PR 7 (`a13c39e`, status `362544b`): `template_model.py`, `rebuild_plan.py`, and `rebuild_plan` in
+    `template_mapping_report`.
+  - PR 7b (`3d4fa49`), decision Q17, at the user's request: PEP-EDIT monomer PDB names do not follow
+    the CCD.
+    - Residue identity is now chemical: `template_model.match_residue`, `geometry_issues`,
+      `template_alpha_chirality`.
+    - Non-amino-acid monomers can be kept; cuts are made at link atoms (`rebuild_plan.set_link`,
+      `assign_links`).
+    - Tests: `tests/test_template_model.py` 13, `tests/test_rebuild_plan.py` 58.
+- Hand checks:
+  - 8FLQ chain P (cached template `~/.cache/pepedit-bench/templates/pdb-8FLQ.json`): native keeps all 32
+    observed residues; no false stereo or planarity issue on the cryo-EM coordinates.
+    - mut1 (M18F): `F18` `rebuild_sidechain` (`sidechain_changed`).
+    - mut3: dA2 `chirality_change`, meL18 `n_methylation_change`.
+    - Plan step 0.24 s.
+  - Synthetic edits:
+    - Cha on a Phe template → `geometry_changed`;
+    - aIle on an Ile template → `stereo_changed` (CB);
+    - a fully renamed template (residues `UNL`, atoms `X..`) → all kept;
+    - all 20 `other` monomers and the caps run without error.
+- Open point for the user: should the template slot model also list non-amino-acid polymer residues
+  (no `CA`)? That would let such monomers be kept. It touches `structures._chains_from_pdb`, the
+  mapping UI and mode B. Not planned yet.
 - Half-done / uncommitted: none.
 - Exact next action: start PR 8 by creating `app/lib/embedding/fragments.py`. First check the
-  heavy-atom order question in Next step, item 4.
+  heavy-atom order question in Next step, item 4. Cut atoms come from `spec.n_boundary` /
+  `spec.c_boundary`, which are link atoms plus their neighbours.
 
 ## Progress
 
@@ -84,6 +95,7 @@ Done when:
 | 5 — options and log endpoints | `2982ae0` (mirror `improvement/embedding-pr5-api`) | done (21 tests); README and architecture doc updated |
 | 6 — mode B + size-aware timeouts | `2cea8ac`, `ff1341b`, `1cb2d73`, `21d7b9b`, `0755cfa` (mirror `improvement/embedding-pr6-mode-b`) | done (27 tests); [`bench/comparison-pr6.md`](bench/comparison-pr6.md) |
 | 7 — template model + rebuild plan | `a13c39e` (mirror `improvement/embedding-pr7-rebuild-plan`) | done (53 tests); report only, no embedding change |
+| 7b — chemistry-based residue identity (Q17) | `3d4fa49` (mirror `improvement/embedding-pr7b-chemistry-identity`) | done (+18 tests); report only |
 | 8 — fragments + grafting (mode A opt-in) | — | **next** |
 | 9 — minimisation + validation, A↔B fallbacks | — | |
 | 10–12 — frontend (pp-editor) | — | |
@@ -143,7 +155,7 @@ for mode A:
 - Tests:
   `/home/nche/.virtualenvs/pypept-api/bin/python -m pytest -p no:cacheprovider tests --junitxml=/tmp/junit.xml -q`.
   - The output is noisy with Mongo logs, so read the counts from the junit XML.
-  - Expected after PR 7: **494 tests**, of which only these 2 fail (they failed before this work):
+  - Expected after PR 7b: **512 tests**, of which only these 2 fail (they failed before this work):
     `tests/test_molecule_stereo_endpoints.py::test_stereo_analyze_and_apply_alanine` and
     `::test_stereo_apply_threonine_two_centers`.
 - Local Mongo at `localhost:27017`, db `pepedit`, holding the monomer library. `tests/test_template_mode_b.py`
@@ -182,6 +194,16 @@ for mode A:
     ends.
   - `blocking` is set only when the plan routes to `local_rebuild`.
   - A missing terminal OXT gives `rebuild_sidechain`.
+- PR 7b (Q17, plan §4.2 and §4.4 *As delivered (PR 7b)*):
+  - Residue and atom names no longer decide anything. Identity comes from a graph match plus
+    stereocentre and planarity checks against the template.
+  - The reasons `identity_changed` and `atom_match_failed` are gone. A changed side chain with an
+    unchanged backbone class is now `rebuild_sidechain` (`missing_atoms`, `extra_template_atoms`,
+    `sidechain_changed`, `stereo_changed`, `geometry_changed`) instead of `rebuild_full`. The anchors are
+    the same as before (backbone kept).
+  - Non-amino-acid monomers can be `keep`.
+  - Cuts are made at link atoms (`n_link`/`c_link`), which replace `n_neighbours`.
+  - The template's D/L and the `backbone_cb` anchors use the bond graph, not atom names.
   - `template_mapping_report` always computes the plan. On an exception it sets
     `rebuild_plan: null` + `rebuild_plan_error`, so the mapping report stays usable.
 
@@ -206,7 +228,14 @@ for mode A:
 - Running `cat >>` in bash in parallel with the edit tool once corrupted a file. Check the file after
   mixed edits.
 - Library residue names are not CCD codes: `meA`→`MBI` (its N-methyl carbon is named `CG`), `dA`→`DA0`,
-  `Nle`→`NLF`. Identity compares names; atom matching falls back to the element+graph match.
+  `dF`→`DBL` (CCD: `DPN`), `Nle`→`NLF`. Many are valid CCD codes of *other* compounds. Never compare
+  residue or atom names to decide chemistry (Q17).
+- `other`-type monomers (statine, Abz, dehydro residues…) use generic atom names (`C1`…) and have no
+  `CA`. The template slot model (`structures._chains_from_pdb`) skips such template residues, so a
+  designed monomer there is always rebuilt. `tests/test_rebuild_plan.py::_all_slots` builds slots by
+  hand to test the keep path.
+- Some caps (`_Me`, `NHEt`) and `NMe24Abz` raise `StopIteration` in pypeptdb `Sequence` when placed where
+  their R-groups do not fit. This is a BILN error raised before our code runs, not a plan bug.
 - Designed PDB residue numbers are global across chains: chain 2 continues the numbering. The global
   residue index used by the plan = monomer index = residue number − 1.
 - In test PDBs, splice altloc lines in place. Appended at the end, gemmi reads them as a second
