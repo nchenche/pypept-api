@@ -427,38 +427,62 @@ def run_attempt_schedule(mol, coord_maps: list[dict[int, Point3D]] | None, *,
                          params_extra: dict | None = None,
                          time_budget_s: float | None = None) -> bool
 
-# template_model.py
+# template_model.py  (as delivered in PR 7)
 @dataclass
 class TemplateResidue:
     chain_id: str; resid: int; icode: str; resname: str; observed: bool
     atoms: dict[str, tuple[float, float, float]]     # heavy atoms by PDB name (altloc/occupancy resolved)
+    elements: dict[str, str]                         # PDB name → element (graph matching)
     chirality: str | None; break_before: bool
 def extract_slot_residues(pdb_text: str, chain_id: str, slots: list[dict]) -> list[TemplateResidue]
+def match_residue(design, design_atom_idx, tmpl) -> AtomMatch   # coords, method name|graph|failed, unmatched atoms
 def match_residue_atoms(design: Chem.Mol, design_atom_idx: list[int],
                         tmpl: TemplateResidue) -> dict[int, tuple[float, float, float]]
-     # name match first, then element+graph match (RDKit substructure on heavy atoms); returns idx → xyz
+     # name match first, then element+graph match (RDKit substructure on heavy atoms; template bonds
+     # inferred from distances); returns idx → xyz
 
-# rebuild_plan.py
+# rebuild_plan.py  (as delivered in PR 7)
 class ResidueAction(str, Enum):
     KEEP = "keep"; REBUILD_SIDECHAIN = "rebuild_sidechain"; REBUILD_FULL = "rebuild_full"; UNMAPPED = "unmapped"
+@dataclass
+class ChainMapping:                     # template data of one mapped BILN chain (build_template_mapping(context=))
+    chain: int; template_chain_id: str; offset: int
+    positions: list[dict]; slot_backbones: list[dict]; residues: list[TemplateResidue]
 @dataclass
 class ResidueUnit:
     chain: int; index: int; label: str; atom_indices: list[int]      # heavy atoms of the designed residue
     backbone: dict[str, int]; action: ResidueAction; reasons: list[str]
     backbone_unchanged: bool; template: TemplateResidue | None
     template_coords: dict[int, tuple[float, float, float]]           # matched atoms
+    global_index: int                                                 # monomer index = PDB residue number - 1
+    n_neighbours: list[int]                                           # heavy neighbours of N (CA, Pro CD, N-methyl C)
+    def fixed_coords(self) -> dict[int, xyz]   # KEEP: all matched; else backbone if backbone_unchanged; else {}
+@dataclass
+class CrosslinkInfo:
+    atoms: tuple[int, int]; residues: tuple[int, int]
+    status: str            # present | new | compatible | incompatible | unchecked
+    template_distance: float | None; allowed_distance: float | None
+    handling: str | None   # None (both ends kept) | internal | merged | anchored
+    anchored_atoms: list[int]
 @dataclass
 class FragmentSpec:
-    fragment_id: str; chain: int; residue_indices: list[int]          # window (after merge)
+    fragment_id: str; chains: list[int]; residue_indices: list[int]  # GLOBAL residue indices (after merge)
     target_residues: list[int]                                        # residues whose atoms will be grafted
     n_boundary: list[int]; c_boundary: list[int]                      # real boundary atoms (design idx)
-    synthetic_caps: list[str]                                         # "ACE"/"NME" fallbacks, logged
+    synthetic_caps: list[dict]                                        # {cap: ACE|NME, side, residue, reason}
     crosslinks: list[CrosslinkInfo]                                   # handled or flagged
     anchors: dict[int, tuple[float, float, float]]                    # design idx → template xyz
-def classify_residues(rd_mol, pp_mol, mapping, template_residues, options) -> list[ResidueUnit]
+def classify_residues(rd_mol, pp_mol, mappings: dict[int, ChainMapping], options=None, *,
+                      backbone_by_chain) -> list[ResidueUnit]
+def find_circular_chains(rd_mol, units) -> set[int]
+def find_crosslinks(rd_mol, units, circular_chains) -> list[CrosslinkInfo]
+def apply_new_crosslinks(units, crosslinks) -> None
 def build_windows(units: list[ResidueUnit], flank_size: int, *, circular_chains: set[int]) -> list[FragmentSpec]
-def merge_windows(specs: list[FragmentSpec]) -> list[FragmentSpec]
+def merge_windows(specs: list[FragmentSpec], units, *, circular_chains) -> list[FragmentSpec]
+def assign_boundaries(spec, units, *, circular_chains, max_extension=2) -> bool     # True if extended
+def attach_crosslinks(rd_mol, specs, units, crosslinks, *, circular_chains) -> list[FragmentSpec]
 def select_anchors(spec: FragmentSpec, units, anchor_atom_set: str) -> dict[int, tuple[float, float, float]]
+def build_rebuild_plan(rd_mol, pp_mol, mappings, template_options, *, backbone_by_chain) -> RebuildPlan
 
 # fragments.py
 @dataclass
@@ -753,6 +777,13 @@ action:
 with the template `resname`. Modified-residue aliases (MSE→MET, etc.) are normalised first, using the
 existing `MODRES`/`is_modified` data.
 
+*As delivered (PR 7):* MODRES records are dropped by the template standardisation, so the aliases come
+from an explicit table in `template_model.RESNAME_ALIASES` (MSE→MET and the force-field protonation
+names HID/HIE/HIP/HSD/HSE/HSP, CYX/CYM, ASH, GLH, LYN). gemmi's parent codes are deliberately not used:
+they map DAL, AIB and MAA to ALA and would hide D/L, Aib and N-methyl changes. A backbone-only template
+residue gets the N class of its residue name (Pro-like → ring, standard → H), so it is not reported as
+a Pro/N-methyl change. A missing terminal OXT also gives `rebuild_sidechain` (`missing_atoms`).
+
 **Atom matching** is done by atom name first. If that fails, an element-and-connectivity substructure match
 of the residue's heavy-atom graph is used. If both fail, the residue becomes `rebuild_full` with reason
 `atom_match_failed`.
@@ -812,6 +843,14 @@ backbone cut bonds.
 | Head-to-tail cyclization | Circular window indexing (see §4.3). If the whole ring has fewer than 2k+3 residues, the fragment is the whole chain. |
 | Crosslink absent from the template (new link), with both ends further apart in the template than 2 × bond length + 2 Å | **Fail the job** (decision Q7) with `crosslink_incompatible_with_template`, naming both residues and their template distance. The failure is also shown beforehand in the `template_mapping_report` pre-flight. The user can switch to `template_mode="global_restrained"` explicitly. |
 | Inter-chain crosslink | Same rules; windows may span chains. |
+| *(PR 7)* New link between two atoms that both keep template coordinates, within reach | Status `new`: both ends are rebuilt (`rebuild_sidechain`, or `rebuild_full` when the crossing atom is a backbone atom; reason `new_crosslink`), so their windows are merged. |
+
+*As delivered (PR 7):* each crosslink is checked from the atoms nearest to each crossing atom that keep
+template coordinates. The allowed distance is `2 × (summed ideal bond lengths between them) + 2 Å`;
+for two fixed crossing atoms this is the `2 × bond length + 2 Å` above. Statuses: `present` (both
+crossing atoms fixed, within bond length + 0.5 Å), `new`, `compatible`, `incompatible`, `unchecked`
+(an end has no fixed atom in its residue). `incompatible` makes `rebuild_plan.blocking` true only
+when the plan routes to `local_rebuild`.
 
 ### 4.5 Anchor sets
 

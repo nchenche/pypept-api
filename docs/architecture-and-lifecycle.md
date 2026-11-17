@@ -208,6 +208,21 @@ Related endpoints:
 - `POST /api/core/molecules/template_mapping_report`: template mapping dry run; also returns
   `preflight` (anchor-pair conflicts with RDKit's default bounds by kind, cis peptide bonds,
   resolved `force_trans_amides`, template distance from the origin). Send `"preflight": false` to skip it.
+  The report also returns `rebuild_plan`, the local-rebuild plan for this mapping
+  (`app/lib/embedding/rebuild_plan.py`, plan §4 of the embedding-refactor workstream):
+  - `residues[]`: action per designed residue (`keep`, `rebuild_sidechain`, `rebuild_full`,
+    `unmapped`) with `reasons` (e.g. `identity_changed`, `n_methylation_change`, `chirality_change`,
+    `proline_change`, `masked`, `unresolved`, `missing_atoms`, `new_crosslink`) and whether its
+    backbone stays anchored;
+  - `fragments[]`: windows of ±`flank_size` residues around the rebuilt residues, merged on overlap or
+    a one-residue gap, with the boundary atoms of each cut, the anchored atoms, any synthetic cap
+    fallback and the crosslinks they hold;
+  - `crosslinks[]`: non-backbone inter-residue bonds checked against the template (`present`, `new`,
+    `compatible`, `incompatible`, `unchecked`);
+  - `mode`: `local_rebuild`, or `global_restrained` with `route_reasons` (rebuild fraction above
+    `template.max_rebuild_fraction`, a whole chain unmapped, or requested). `blocking` is true when
+    local rebuild would fail, i.e. a crosslink absent from the template is too long to close.
+  Jobs do not use the plan yet: template jobs still run the global restrained mode.
 
 ### 3.3 Scaffold template upload
 

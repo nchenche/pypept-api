@@ -55,6 +55,8 @@ from app.lib.embedding.bounds import (
 from app.lib.embedding.failures import EmbedLog
 from app.lib.embedding.options import ResolvedOptions, effective_timeout_s, resolve_options, to_dict
 from app.lib.embedding.params import build_embed_params, resolve_force_trans_amides
+from app.lib.embedding.rebuild_plan import ChainMapping, RebuildPlan, build_rebuild_plan
+from app.lib.embedding.template_model import extract_slot_residues
 from app.lib.embedding.schedule import DebugSettings, fixed_seeds, legacy_seed
 from app.lib.embedding.validate import graph_stereo, stereo_mismatches
 
@@ -1293,12 +1295,17 @@ def build_template_mapping(
     n_chains: int,
     template_id: str,
     scaffold_mappings: list | None,
+    context: Dict[str, Any] | None = None,
 ) -> Tuple[Dict[int, AtomMapping], Dict[str, Any]]:
     """Build template coordinate constraints and a per-position report.
 
     Shared by conformer generation and the mapping dry-run endpoint so that the
     editor shows exactly what the job will apply. Raises ValueError for invalid
     mappings (unknown chain, empty selection, chain pairing errors).
+
+    ``context`` (optional) receives the template data the rebuild plan needs:
+    ``{"pdb_text", "chains": {chain_idx: {"chain_id", "offset", "slots", "slot_backbones",
+    "positions"}}}``.
 
     Report shape::
 
@@ -1309,6 +1316,8 @@ def build_template_mapping(
     """
     pdb_text, template_chains, _doc = get_template_chains(template_id)
     chains_by_id = {str(c.get("id")): c for c in template_chains or []}
+    if context is not None:
+        context.update({"pdb_text": pdb_text, "chains": {}})
 
     mapping_objs = get_mappings(scaffold_mappings or [])
     enabled = [sm for sm in mapping_objs if sm.enabled]
@@ -1348,6 +1357,11 @@ def build_template_mapping(
             manual_masks=sm.manual_masks or [],
         )
         atom_mappings_by_chain[chain_idx] = atom_mapping
+        if context is not None:
+            context["chains"][chain_idx] = {
+                "chain_id": str(sm.chain_id), "offset": int(sm.offset or 0), "slots": slots,
+                "slot_backbones": slot_backbones, "positions": positions,
+            }
 
         summary: Dict[str, int] = {}
         for pos in positions:
@@ -1377,6 +1391,34 @@ def build_template_mapping(
     return atom_mappings_by_chain, report
 
 
+def template_rebuild_plan(
+    rd_mol: Mol,
+    pp_mol: Molecule,
+    mapping_context: Dict[str, Any],
+    resolved: ResolvedOptions,
+) -> RebuildPlan:
+    """Local rebuild plan (plan §4.2–§4.5) for a mapping built with ``build_template_mapping(context=...)``."""
+    pdb_text = mapping_context["pdb_text"]
+    chain_maps = {
+        int(chain_idx): ChainMapping(
+            chain=int(chain_idx),
+            template_chain_id=c["chain_id"],
+            offset=c["offset"],
+            positions=c["positions"],
+            slot_backbones=c["slot_backbones"],
+            residues=extract_slot_residues(pdb_text, c["chain_id"], c["slots"]),
+        )
+        for chain_idx, c in mapping_context["chains"].items()
+    }
+    return build_rebuild_plan(
+        Chem.RemoveHs(rd_mol),
+        pp_mol,
+        chain_maps,
+        resolved.options.template,
+        backbone_by_chain=get_backbones(molecule=pp_mol, add_chirality=True),
+    )
+
+
 def template_mapping_report(
     biln: str,
     template_id: str,
@@ -1391,15 +1433,28 @@ def template_mapping_report(
 
     With ``include_preflight`` the report also carries ``preflight`` (bounds conflicts, cis
     peptide bonds, resolved ``force_trans_amides``), computed as the job will (plan §5).
+
+    ``rebuild_plan`` describes what the local rebuild mode does with this mapping: the action
+    per residue, the fragments with their boundary atoms, anchors, caps and crosslinks, and the
+    mode it routes to (plan §4). Jobs do not use it yet (PR 8).
     """
     rd_mol, pp_mol, pp_seq = get_molecule(biln, db_name=db_name, owner_id=owner_id)
     n_chains = pp_seq.s_chains["s_nChains"]
+    context: Dict[str, Any] = {}
     mappings, report = build_template_mapping(
         pp_mol=pp_mol,
         n_chains=n_chains,
         template_id=template_id,
         scaffold_mappings=scaffold_mappings,
+        context=context,
     )
+    plan_options = resolve_options(embedding_options, mode="local_rebuild")
+    try:
+        report["rebuild_plan"] = template_rebuild_plan(rd_mol, pp_mol, context, plan_options).to_dict()
+    except Exception as exc:  # noqa: BLE001 - the plan is additive; keep the mapping report usable
+        logger.exception("Rebuild plan failed")
+        report["rebuild_plan"] = None
+        report["rebuild_plan_error"] = str(exc)
     if include_preflight:
         resolved = resolve_options(embedding_options, mode="global_restrained")
         anchors = {idx: pt for m in mappings.values() for idx, pt in m.position_map.items()}

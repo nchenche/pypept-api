@@ -1099,6 +1099,11 @@ def template_mapping_report():
     template distance conflicts with RDKit's default bounds, cis peptide bonds of the template,
     the resolved ``force_trans_amides`` and the template's distance from the origin.
 
+    ``rebuild_plan`` describes the local rebuild of this mapping: the action per designed
+    residue, the fragments (boundary atoms, anchors, caps, crosslinks) and the mode it routes to.
+    ``embedding_options.template`` (``flank_size``, ``anchor_atom_set``, ``max_rebuild_fraction``,
+    ``template_mode``) applies.
+
     HTTPIE example:
         http POST :5000/api/core/molecules/template_mapping_report biln="A-A-A" \
             template_id=<id> scaffold_mappings:='[{"enabled": true, "chain_id": "A",
