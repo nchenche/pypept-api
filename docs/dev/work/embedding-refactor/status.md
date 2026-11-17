@@ -2,71 +2,71 @@
 
 Plan: [`plan.md`](plan.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-11-17 (after PR 10, handoff)
+State: `active` · Last updated: 2026-11-17 (after PR 11)
 
 ## Next step
 
-**PR 11: log dialog, live counts and download (frontend, pp-editor)** (plan §11 row 11). Same pp-editor
-branch as PR 10 (`improvement/conformer-generation-for-longer-peptides`, head `fff099c`).
+**PR 12: rebuild plan and pre-flight in the mapping summary (frontend, pp-editor)** (plan §11 row 12).
+Same pp-editor branch (`improvement/conformer-generation-for-longer-peptides`, head `99eb845`).
 
 Read in the plan:
 
-- §9 *Frontend changes* items 4, 5 and 7 (live progress, `EmbeddingLogDialog`, tests);
-- §7.2 *Data model* (log entries, summary) and §7.3 *Cause glossary* (served as
-  `failure_causes` in the schema payload, already cached by `useEmbeddingOptionsSchema`);
-- §8 *API changes*: `GET …/conformer_jobs/<id>/embed_log` (`?since_seq=`, `?download=1`), and
-  `serialize_job` (`embed_log_summary`, `embedding_options`, `progress.raw` keys).
+- §9 *Frontend changes* item 6 (`TemplateMappingSummary`, `TemplateSequence`);
+- §8 *API changes*, row `POST …/template_mapping_report` (accepts `embedding_options`; response gains
+  `rebuild_plan` and `preflight`);
+- §4.2 *Residue classification* (actions keep / rebuild_sidechain / rebuild_full / unmapped and their
+  reasons) and §5 *Pre-flight conflict check*.
 
 Deliverables (in `/home/nche/projects/pp-editor/frontend`):
 
-1. `conformerJobsApi.getConformerJobEmbedLog({jobId, sinceSeq})` and a download URL helper
-   (`?download=1`; same `db_name`/`session_id` query as `getConformerJob`).
-2. `useConformerJob`: read `progress.raw.pipeline_mode`, `fragment_id`, `iteration`,
-   `failure_counts_last`; while a job runs, poll `embed_log?since_seq=` every second and append entries.
-3. `EmbeddingLogDialog` (`maxWidth="md"`): summary card (mode, outcome, elapsed, fallbacks, hints as
-   `Alert`s), table grouped by iteration → fragment (range, conformers obtained/requested, time,
-   outcome, cause chips with counts and glossary tooltips), validation results, cap/crosslink
-   notices, **Download JSON** button.
-4. Open it from a "Log" icon on each `ConformerJobsPanel` row and from the live progress area.
-5. Vitest: log rendering from a fixture log (record one from the local API, as PR 10 did for the
-   schema in `frontend/test/fixtures/`), download URL, `since_seq` polling.
+1. `useTemplateMappingReport` sends the template part of the saved embedding options (at least
+   `template.template_mode`, built like the Generate 3D payload: `buildEmbeddingOptionsPayload(schema,
+   settings, TEMPLATE_ENDPOINT)`) so the plan matches the mode the job will use; today it sends none.
+2. `TemplateSequence`: per-residue action from `rebuild_plan.residues[]` (`action`, `reasons`,
+   `details`, `slot_status`) as a colour/marker, reasons in the tooltip.
+3. `TemplateMappingSummary`: plan line (mode, route reasons, counts, fragments, blocking errors) and
+   `preflight.conflicts` (`label_i`, `label_j`, `distance`, `lower`, `upper`, `violation`, `kind`) and
+   `cis_bonds` as warnings next to the existing issues.
+4. Vitest from a mapping report recorded from the local API (fixture in `frontend/test/fixtures/`, as in
+   PRs 10–11; template `218b5179-…` chain P, BILN `S-V-S-E-I-Q-L-M-H-meN-L-G-dK-H`, see Handoff).
 
-Out of scope: rebuild plan / pre-flight in `TemplateMappingSummary` (PR 12); any API change (the
-`embed_log` endpoint exists since PR 5); fixing the 4 known `useConformerJob` test failures or repo-wide lint.
+Out of scope: any API change; making `local_rebuild` the default (PR 13).
 
-Done when: new tests pass and `npm test` shows only the 4 known failures; new files lint clean
-(`npx eslint --max-warnings 0 <files>`); the dialog shows a real job log from the local API.
+Done when: new tests pass and `npm test` shows only the 4 known failures; new files lint clean;
+the summary shows a real report from the local API.
 
 ## Handoff from the last session
 
-- Done: PR 10 in pp-editor, commit `fff099c` on `improvement/conformer-generation-for-longer-peptides`
-  (user's choice), mirrored to `improvement/embedding-pr10-options-dialog`. API repo untouched apart from
-  these docs.
-  - `src/utils/embeddingOptions.js`: pure helpers — `clientDefaults`, `presetBaseline`,
-    `settingsToValues` / `valuesToSettings`, `buildEmbeddingOptionsPayload(schema, settings, endpoint)`,
-    `activeModes`, `modeDefaultHints`, `mapServerErrors`, labels.
-  - `src/utils/embeddingOptionsApi.js` (schema GET with If-None-Match, validate POST);
-    `src/hooks/useEmbeddingOptionsSchema.js` (memory + `sessionStorage` key
-    `pp-editor:embedding-options-schema:v1`); `src/hooks/useEmbeddingOptionsSettings.js`
-    (`localStorage` key `pp-editor:embedding-options:v1`).
-  - `src/components/peptide-editor/EmbeddingOptions/`: `EmbeddingOptionsDialog`, `SchemaSection`,
-    `SchemaField`, `AttemptScheduleField`, `fieldRules.js`. `FieldLabel` moved to
-    `src/components/common/FieldLabel.jsx`.
-  - Wiring: gear button + "custom" dot badge in the Generate 3D header (`PeptideEditorMain.jsx`);
-    `triggerGenerate` → `generate3D(..., {embeddingOptions})` → `useConformerJob.start` →
-    `startConformerJob` / template body `embedding_options`.
-  - Tests: 27 new (`embeddingOptions.test.js` 13, `useEmbeddingOptionsSchema` 3, dialog 8, payload
-    wiring 4 across `conformerJobsApi.test.js`, `useGenerate3D.test.jsx`,
-    `useConformerJobEmbeddingOptions.test.jsx`). Full suite: 71 passed, 4 failed (known, below).
-- Live check (API + Vite dev server already running on :5000 / :5174): the dialog renders from the live
-  schema; Save → validate (200, source `user`) → stored → badge; a real no-template job sent
-  `{"embedding":{"timeout_s":120}}` and the job's `embedding_options` reported `timeout_s` 120, source
-  `user`. Test state was removed from the browser afterwards; two small test jobs (A-G-A, A-G-A-G) remain
-  in that browser session's job list.
-- Not checked live: the template path (needs a mapped template). Covered by unit tests only.
+- Done: PR 11 in pp-editor, commit `99eb845` on `improvement/conformer-generation-for-longer-peptides`,
+  mirrored to `improvement/embedding-pr11-log-dialog`. API repo untouched apart from these docs.
+  - `src/utils/conformerJobsApi.js`: `getConformerJobEmbedLog({jobId, sinceSeq})`,
+    `getConformerJobEmbedLogUrl({jobId, sinceSeq, download})`.
+  - `src/utils/embedLog.js`: pure helpers (`mergeEmbedLog` by `seq`, `summarizeEmbedCalls`,
+    `groupEmbedCalls` iteration → fragment, `causeGlossary`, `capNotices`, `readLiveEmbedding`,
+    `formatLiveEmbedding`/`formatLiveCounts`, labels).
+  - `src/hooks/useEmbedLog.js`: full fetch, then `since_seq` every 1 s while `live`, one final fetch when
+    `live` turns off; `initialDelayMs` option.
+  - `useConformerJob` returns `liveEmbedding`, `embedLog`, `embedLogCounts` (passed through
+    `useGenerate3D`).
+  - `src/components/output/EmbeddingLog/`: `EmbeddingLogDialog` (container: own fetch or the caller's
+    live log, glossary from `useEmbeddingOptionsSchema`, Download JSON), `EmbeddingLogView`,
+    `CauseChips`.
+  - Entry points: Log icon per `ConformerJobsPanel` row (action column 100 → 128 px); "Log" button +
+    live counts line in the 3D canvas progress overlay; "Embedding log" button in the 3D side Log panel.
+  - Tests: 24 new (`embedLog.test.js` 7, `conformerJobsApi.test.js` +2, `useEmbedLog.test.jsx` 7,
+    `EmbeddingLogDialog.test.jsx` 8). Fixtures `test/fixtures/embedLogLocalRebuild.json` (meN variant,
+    stereo hint) and `embedLogNoTemplateTimeouts.json` (30-mer, `timeout_s` 3, 16 timed-out calls,
+    canceled). Full suite: 95 passed, 4 failed (known, same assertions as before), 1 skipped.
+- Live check (API :5000 and Vite :5174 were running; left running): finished local-rebuild job opened
+  from the jobs row (all sections, download returns the attachment); a running no-template job resumed in
+  the editor showed live counts in the overlay, `since_seq` polls about 1/s, the live dialog appended
+  rows, and polling stopped once the job ended.
+- Left behind: in the integrated browser's session `13342457…`, the data notice was accepted and two jobs
+  exist (local rebuild `adfbf8e3…`, canceled no-template `ddc993b0…`, now its current job). Jobs of session
+  `pr11-fixture-session` in Mongo (fixtures source) expire through the TTL.
 - Half-done / uncommitted: none.
-- Exact next action: start PR 11 with the `embed_log` API helper and a fixture log recorded from the
-  local API.
+- Exact next action: start PR 12 by recording a `template_mapping_report` response (with
+  `embedding_options.template.template_mode = "local_rebuild"`) from the local API as a fixture.
 
 ## Progress
 
@@ -86,8 +86,8 @@ Done when: new tests pass and `npm test` shows only the 4 known failures; new fi
 | 8 — fragments + grafting (mode A opt-in) | `b88a677` (mirror `improvement/embedding-pr8-local-rebuild`) | done (+28 tests); opt-in, Q18–Q20 |
 | 9 — minimisation + validation, A↔B fallbacks | `73fda35` (mirror `improvement/embedding-pr9-minimize-validate`) | done (+26 tests); Q21, Q22; 8FLQ mode A 0 clashes |
 | 10 — options dialog (pp-editor) | pp-editor `fff099c` (mirror `improvement/embedding-pr10-options-dialog`) | done (+27 frontend tests); live round-trip checked |
-| 11 — log dialog (pp-editor) | — | **next** |
-| 12 — rebuild plan in mapping summary (pp-editor) | — | |
+| 11 — log dialog (pp-editor) | pp-editor `99eb845` (mirror `improvement/embedding-pr11-log-dialog`) | done (+24 frontend tests); live check on running and finished jobs |
+| 12 — rebuild plan in mapping summary (pp-editor) | — | **next** |
 | 13 — "after" benchmark, `local_rebuild` default | — | |
 | 14 — cleanup of `conformer.py` | — | |
 
@@ -125,10 +125,10 @@ Benchmark after PR 6: summary and per-case tables in [`bench/comparison-pr6.md`]
 - Mongo fake for unit tests: the `fake_db` fixture in `tests/conftest.py`.
 - Frontend (`/home/nche/projects/pp-editor/frontend`): `npx vitest run` (or `npm test`);
   `npx eslint --max-warnings 0 <files>` for the files you touch.
-  - `npm test` before and after PR 10: only `src/hooks/tests/useConformerJob.test.jsx` fails (4 tests:
+  - `npm test` after PR 11: 95 passed, 1 skipped; only `src/hooks/tests/useConformerJob.test.jsx` fails (4 tests:
     "polls and exposes progress updates", "treats cancel_requested=true…", "restores last successful
     job…", "treats backend job failure…"); they failed before this work.
-  - `npm run lint` is red repo-wide (1450 problems after PR 10, 1453 before): the "lint passes" target
+  - `npm run lint` is red repo-wide (1450 problems after PRs 10 and 11, 1453 before): the "lint passes" target
     means no new problems; new files must be clean.
   - Live check: API `python wsgi.py` on :5000 and Vite on :5174 (proxy `/api` → :5000) were already
     running; do not stop them.
@@ -143,6 +143,11 @@ Backend PRs 3–9: plan §16 *Deviations recorded during implementation*. Still 
 
 - PR 10 (frontend): explicit-only switches handled as client defaults, settings stored as a diff from
   the preset, payload filtered by the endpoint's modes; details in plan §9 *As delivered (PR 10)*.
+- PR 11 (frontend): the log is polled by `useConformerJob` only once the job is `running` (first fetch
+  after one interval) plus a final fetch; the dialog uses that polled log only while the job is live and
+  otherwise fetches a fresh one. The plan's `crosslink` / `cap_fallback` entries (§7.2) are not emitted
+  by the API; caps come from `fragment_result.caps` and the rebuild plan's `synthetic_caps`, and the
+  crosslink notices render only if such entries appear. Details in plan §9 *As delivered (PR 11)*.
 - `embedding_options_service.ENDPOINT_MODES` maps the template endpoint to `global_restrained` until
   PR 13; mode A runs only on an explicit `template.template_mode="local_rebuild"` (Q19,
   `template_job_mode`).
@@ -210,6 +215,15 @@ Backend PRs 3–9: plan §16 *Deviations recorded during implementation*. Still 
     non-alphanumerics → `-`).
   - The integrated browser's Playwright has no `page.request` (Storage.getCookies missing): call the API
     with `page.evaluate(fetch)`.
+  - Vitest fetch mocks in `useConformerJob.test.jsx` are sequenced (`mockResolvedValueOnce`): any extra
+    request made by the hook steals a response. Route new mocks by URL instead (see
+    `useEmbedLog.test.jsx` `makeServer`). Check that the 4 known failures keep their assertion lines
+    (140, 254, 325, 372).
+  - The cancel endpoint sets the job `canceled` at once, but the worker writes the log summary only when
+    the running RDKit call returns (up to its timeout). On success/failure the task flushes the log
+    before updating the state. The dialog shows an info line and Reload for this case.
+  - ESLint 8 needs `--ext .js,.jsx` to lint a folder.
+  - The integrated browser's Playwright snippet has no `URL` global outside `page.evaluate`; split strings.
   - A user value equal to the preset baseline is not sent. Only `embedding.timeout_scale` can hit this:
     presets set it per mode (`embedding_by_mode`), so an explicit 1.0 under `fast` is dropped and the
     server uses 0.5 in mode B.

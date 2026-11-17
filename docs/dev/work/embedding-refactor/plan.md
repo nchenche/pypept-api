@@ -1392,6 +1392,21 @@ options use the defaults.
 - Collapsed accordions unmount their fields (`unmountOnExit`); RHF keeps the values. Server errors
   reopen the accordion that holds the field.
 
+*As delivered (PR 11, pp-editor `99eb845`):*
+
+- `useEmbedLog` (full fetch, then `since_seq` every second while live, one final fetch) is used by
+  `useConformerJob` only once the job is `running`, with the first live fetch after one interval, so
+  short jobs cost a single request. `useConformerJob` also exposes `liveEmbedding` (from `progress.raw`;
+  `failure_counts_last` is kept across ticker events) and `embedLogCounts`.
+- `EmbeddingLogDialog` shows the hook's polled log only while the job is live; otherwise it fetches a
+  fresh log when opened (Reload button). A canceled job can lack its summary for a while (the worker
+  flushes it when the running RDKit call returns); the dialog says so.
+- The call table groups by `iteration` (the attempt index, also per fragment in mode A) then fragment;
+  rows aggregate the calls of one (attempt, fragment) pair.
+- The API emits no `crosslink` / `cap_fallback` entries: caps come from `fragment_result.caps` and the
+  rebuild plan's `synthetic_caps`; crosslink notices render only if such entries appear.
+- Extra entry point: an "Embedding log" button in the 3D side Log panel.
+
 ---
 
 ## 10. RDKit version and dependencies
