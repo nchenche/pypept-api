@@ -1365,6 +1365,26 @@ options use the defaults.
    - log panel rendering from a fixture log;
    - download link URL.
 
+*As delivered (PR 10, pp-editor `fff099c`):*
+
+- The two explicit-only switches (Q19, Q21) are handled by **client defaults**: the form shows
+  `template_mode` = `endpoint_modes.generate_3d_from_template` (today `global_restrained`) and
+  `fallback_to_local_rebuild` = false, i.e. what the server does without them. The payload is the
+  diff from those defaults (plus the preset baseline), so picking local rebuild or the fallback always
+  sends them; picking the server's behaviour sends nothing. When PR 13 changes `endpoint_modes`, the
+  form follows without a frontend change.
+- Stored settings hold only `{preset, <changed fields>}`, so later server default changes reach users.
+  The payload is recomputed against the live schema at each Generate 3D and filtered by the
+  endpoint's modes (`x-modes`): no-template jobs never carry `template.*` / `minimization.*`.
+- The preset selector hides `custom` (the server resolves it like `default`); the "custom" badge
+  marks values that differ from the chosen preset. Switching preset keeps the user's own changes.
+- Fields are hidden when none of the active modes uses them: no template → `no_template`; mode B →
+  B (+ A when the fallback is on); mode A → A + B (plan routing can fall back to B).
+- Save validates the full (unfiltered) payload through `POST …/embedding_options/validate` with the
+  current context's `endpoint`; 404/5xx or a network error saves anyway (job creation validates again).
+- Collapsed accordions unmount their fields (`unmountOnExit`); RHF keeps the values. Server errors
+  reopen the accordion that holds the field.
+
 ---
 
 ## 10. RDKit version and dependencies

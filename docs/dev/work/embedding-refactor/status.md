@@ -2,75 +2,68 @@
 
 Plan: [`plan.md`](plan.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-11-17 (after PR 9)
+State: `active` · Last updated: 2026-11-17 (after PR 10)
 
 ## Next step
 
-**PR 10: options dialog (frontend, pp-editor)** (plan §11 row 10). First PR in the other repository.
-
-Before coding, **ask the user** whether to build on pp-editor's current branch
-`improvement/conformer-generation-for-longer-peptides` (head `a0201dd`, earlier template work, not part
-of this plan) or to start a new branch (see *Repository and branches*).
+**PR 11: log dialog, live counts and download (frontend, pp-editor)** (plan §11 row 11). Same pp-editor
+branch as PR 10 (`improvement/conformer-generation-for-longer-peptides`, head `fff099c`).
 
 Read in the plan:
 
-- §9 *Frontend changes* items 1–3 and 7 (hook, dialog, payload wiring, tests); decision Q12 (in-house
-  renderer, no `@rjsf/mui`);
-- §3.2 *Data model* and §3.4 *JSON Schema* (`x-advanced`, `x-unit`, `x-modes`, presets);
-- §8 *API changes*: the schema endpoint and `POST …/embedding_options/validate` (errors with `path`);
-- decisions Q19, Q21 (explicit-only switches, below).
+- §9 *Frontend changes* items 4, 5 and 7 (live progress, `EmbeddingLogDialog`, tests);
+- §7.2 *Data model* (log entries, summary) and §7.3 *Cause glossary* (served as
+  `failure_causes` in the schema payload, already cached by `useEmbeddingOptionsSchema`);
+- §8 *API changes*: `GET …/conformer_jobs/<id>/embed_log` (`?since_seq=`, `?download=1`), and
+  `serialize_job` (`embed_log_summary`, `embedding_options`, `progress.raw` keys).
 
 Deliverables (in `/home/nche/projects/pp-editor/frontend`):
 
-1. `useEmbeddingOptionsSchema`: fetch `GET /api/core/molecules/embedding_options/schema` once, cache
-   in memory + `sessionStorage` keyed by ETag.
-2. Promote `FieldLabel` (`pages/admin/components/MoleculeSettingForms/Forms.jsx`) to a shared
-   component; `SchemaField`, `SchemaSection`, `AttemptScheduleField`.
-3. `EmbeddingOptionsDialog` opened by a gear button in the Generate 3D header
-   (`PeptideEditorMain.jsx`), RHF form persisted in `localStorage`, server errors mapped with
-   `setError`, "Reset to preset" / "Cancel" / "Save".
-4. `useGenerate3D` + `conformerJobsApi.startConformerJob` send `embedding_options`, omitted when equal
-   to the defaults, **except** `template.template_mode = "local_rebuild"` and
-   `template.fallback_to_local_rebuild = true`: they equal the schema defaults but only act when sent
-   explicitly (Q19, Q21). Send them whenever the user picked them.
-5. Vitest: form rendering from a schema fixture; payload omitted when equal to the defaults; the two
-   explicit switches are kept.
+1. `conformerJobsApi.getConformerJobEmbedLog({jobId, sinceSeq})` and a download URL helper
+   (`?download=1`; same `db_name`/`session_id` query as `getConformerJob`).
+2. `useConformerJob`: read `progress.raw.pipeline_mode`, `fragment_id`, `iteration`,
+   `failure_counts_last`; while a job runs, poll `embed_log?since_seq=` every second and append entries.
+3. `EmbeddingLogDialog` (`maxWidth="md"`): summary card (mode, outcome, elapsed, fallbacks, hints as
+   `Alert`s), table grouped by iteration → fragment (range, conformers obtained/requested, time,
+   outcome, cause chips with counts and glossary tooltips), validation results, cap/crosslink
+   notices, **Download JSON** button.
+4. Open it from a "Log" icon on each `ConformerJobsPanel` row and from the live progress area.
+5. Vitest: log rendering from a fixture log (record one from the local API, as PR 10 did for the
+   schema in `frontend/test/fixtures/`), download URL, `since_seq` polling.
 
-Done when: `npm test` and `npm run lint` pass in the frontend; the dialog round-trips against the local
-API (`python wsgi.py --port 5000`); the API repo is untouched apart from this status.
+Done when: new tests pass and `npm test` shows only the 4 known failures; new files lint clean
+(`npx eslint --max-warnings 0 <files>`); the dialog shows a real job log from the local API.
 
 ## Handoff from the last session
 
-- Done: PR 9 (`73fda35`), decisions Q21 (B → A only on an explicit client flag) and Q22
-  (`restraint_force_constant` default 1000), plan *Decisions taken during implementation (PR 9)*.
-  - `app/lib/embedding/minimize.py` (new): `set_force_field` (MMFF94/94s, ε = 4r, 9 Å non-bonded list
-    → UFF → none), `minimize_with_ff` (chunks of 50, stops on an energy plateau < 0.5 kcal/mol),
-    `minimize_with_position_restraints`, `minimize_movable` (context energy).
-  - `validate.py`: `CheckResult` + `check_stereo` (centres + E/Z), `check_omegas`, `check_clashes`,
-    `check_template_rmsd`.
-  - `graft.py`: `ContextEnergy` (placed atoms within 6 Å of any candidate's grafted atoms; the grafted
-    atoms + their H minimised for `context_minimize_steps`, the rest fixed; minimised coordinates kept).
-  - `modes/local_rebuild.py`: after the fragments, H → restrained minimisation (restrained = every
-    `fixed_coords()` atom) → `validate_structure` → on an error, one retry per failing fragment with its
-    next-best acceptable candidate → `on_fragment_failure` (`warn` implemented; also grafts a
-    stereo-inverting best candidate instead of failing). Log entries `minimization`, `validation`
-    (`round`, `failing_fragments`), `fragment_retry`; progress stages `minimization`, `validation`.
-  - Service: `_local_rebuild_job(after_global=)`, `_fallback_to_local`; `report`/`result_ref` gain
-    `validation` and `warnings`. Notices `fallback_skipped` (B failed, flag not sent) and
-    `fallback_not_chained`. `fallback_unavailable` is gone.
-  - Tests: `tests/test_minimize_validate.py` 16, `tests/test_fragments.py` +2, `tests/test_local_rebuild.py`
-    +8 (retry, fail, warn, B → A, no flag, no chaining).
-- Hand checks, 8FLQ chain P, mode A opt-in, `is_protonated` False and True (script kept out of the repo):
-  - all 8 runs: validation passed on round 1, no retry, **0 clashes** in the bench metric (PR 8: 1–9),
-    min contact ratio 1.13–1.32, 0 stereo mismatches, 33/33 ω checked.
-  - kept atoms after minimisation (k = 1000): RMSD 0.21–0.23 Å, max 0.30–0.31 Å (tolerance 0.3).
-  - wall 22–32 s (PR 8: 3–7 s; mode B median 79–106 s): final minimisation 8–11 s (250–350
-    iterations, ~580 atoms), context energy ~10 s (3 fragments × 10 candidates).
-- 12-mer A6→F: mode A with minimisation ~5 s vs mode B ~3.6 s (B does no minimisation); the e2e test now
-  compares A without minimisation to B.
+- Done: PR 10 in pp-editor, commit `fff099c` on `improvement/conformer-generation-for-longer-peptides`
+  (user's choice), mirrored to `improvement/embedding-pr10-options-dialog`. API repo untouched apart from
+  these docs.
+  - `src/utils/embeddingOptions.js`: pure helpers — `clientDefaults`, `presetBaseline`,
+    `settingsToValues` / `valuesToSettings`, `buildEmbeddingOptionsPayload(schema, settings, endpoint)`,
+    `activeModes`, `modeDefaultHints`, `mapServerErrors`, labels.
+  - `src/utils/embeddingOptionsApi.js` (schema GET with If-None-Match, validate POST);
+    `src/hooks/useEmbeddingOptionsSchema.js` (memory + `sessionStorage` key
+    `pp-editor:embedding-options-schema:v1`); `src/hooks/useEmbeddingOptionsSettings.js`
+    (`localStorage` key `pp-editor:embedding-options:v1`).
+  - `src/components/peptide-editor/EmbeddingOptions/`: `EmbeddingOptionsDialog`, `SchemaSection`,
+    `SchemaField`, `AttemptScheduleField`, `fieldRules.js`. `FieldLabel` moved to
+    `src/components/common/FieldLabel.jsx`.
+  - Wiring: gear button + "custom" dot badge in the Generate 3D header (`PeptideEditorMain.jsx`);
+    `triggerGenerate` → `generate3D(..., {embeddingOptions})` → `useConformerJob.start` →
+    `startConformerJob` / template body `embedding_options`.
+  - Tests: 27 new (`embeddingOptions.test.js` 13, `useEmbeddingOptionsSchema` 3, dialog 8, payload
+    wiring 4 across `conformerJobsApi.test.js`, `useGenerate3D.test.jsx`,
+    `useConformerJobEmbeddingOptions.test.jsx`). Full suite: 71 passed, 4 failed (known, below).
+- Live check (API + Vite dev server already running on :5000 / :5174): the dialog renders from the live
+  schema; Save → validate (200, source `user`) → stored → badge; a real no-template job sent
+  `{"embedding":{"timeout_s":120}}` and the job's `embedding_options` reported `timeout_s` 120, source
+  `user`. Test state was removed from the browser afterwards; two small test jobs (A-G-A, A-G-A-G) remain
+  in that browser session's job list.
+- Not checked live: the template path (needs a mapped template). Covered by unit tests only.
 - Half-done / uncommitted: none.
-- Exact next action: ask the user which pp-editor branch to use, then start PR 10 with
-  `useEmbeddingOptionsSchema`.
+- Exact next action: start PR 11 with the `embed_log` API helper and a fixture log recorded from the
+  local API.
 
 ## Progress
 
@@ -89,8 +82,9 @@ API (`python wsgi.py --port 5000`); the API repo is untouched apart from this st
 | 7b — chemistry-based residue identity (Q17) | `3d4fa49` (mirror `improvement/embedding-pr7b-chemistry-identity`) | done (+18 tests); report only |
 | 8 — fragments + grafting (mode A opt-in) | `b88a677` (mirror `improvement/embedding-pr8-local-rebuild`) | done (+28 tests); opt-in, Q18–Q20 |
 | 9 — minimisation + validation, A↔B fallbacks | `73fda35` (mirror `improvement/embedding-pr9-minimize-validate`) | done (+26 tests); Q21, Q22; 8FLQ mode A 0 clashes |
-| 10 — options dialog (pp-editor) | — | **next** |
-| 11–12 — frontend (pp-editor) | — | |
+| 10 — options dialog (pp-editor) | pp-editor `fff099c` (mirror `improvement/embedding-pr10-options-dialog`) | done (+27 frontend tests); live round-trip checked |
+| 11 — log dialog (pp-editor) | — | **next** |
+| 12 — rebuild plan in mapping summary (pp-editor) | — | |
 | 13 — "after" benchmark, `local_rebuild` default | — | |
 | 14 — cleanup of `conformer.py` | — | |
 
@@ -135,10 +129,9 @@ for mode A:
   - Frontend work: `/home/nche/projects/pp-editor/frontend` (React 18, Vite, MUI 6, react-hook-form,
     progress by Mongo polling; `npm test`, `npm run lint`).
   - Both folders have a `.github/copilot-instructions.md` that points back to this workstream.
-  - pp-editor is currently checked out on a branch that is also called
-    `improvement/conformer-generation-for-longer-peptides`. Its head `a0201dd` ("pre-flight mapping check
-    and template notes") is earlier template work, not part of this plan. Before PR 10, ask the user
-    whether to build on that branch or create a new one.
+  - pp-editor branch: `improvement/conformer-generation-for-longer-peptides` (= `development` `a0201dd` +
+    docs `d3b1195`; the user chose to keep committing on it for PRs 10–12). Mirror each PR head to
+    `improvement/embedding-pr<N>-<slug>` there too. Nothing pushed.
 - Related unmerged branches: see the plan, *Related unmerged branches*.
 
 ## Environment and commands
@@ -153,6 +146,15 @@ for mode A:
 - Local Mongo at `localhost:27017`, db `pepedit`, holding the monomer library. `tests/test_template_mode_b.py`
   needs it. Monomer symbols include `dA`…, `meA`…, `Nle`, `Aib`.
 - Mongo fake for unit tests: the `fake_db` fixture in `tests/conftest.py`.
+- Frontend (`/home/nche/projects/pp-editor/frontend`): `npx vitest run` (or `npm test`);
+  `npx eslint --max-warnings 0 <files>` for the files you touch.
+  - `npm test` before and after PR 10: only `src/hooks/tests/useConformerJob.test.jsx` fails (4 tests:
+    "polls and exposes progress updates", "treats cancel_requested=true…", "restores last successful
+    job…", "treats backend job failure…"); they failed before this work.
+  - `npm run lint` is red repo-wide (1450 problems after PR 10, 1453 before): the "lint passes" target
+    means no new problems; new files must be clean.
+  - Live check: API `python wsgi.py` on :5000 and Vite on :5174 (proxy `/api` → :5000) were already
+    running; do not stop them.
 - Benchmark: `scripts/bench_embedding.py {list,run,report,compare}`.
   - Results are written to `docs/dev/work/embedding-refactor/bench/`.
   - Cache at `~/.cache/pepedit-bench`: templates (40-mer self-templates already built) and runs.
@@ -160,6 +162,8 @@ for mode A:
 
 ## Deviations from the plan
 
+- PR 10 (frontend): explicit-only switches handled as client defaults, settings stored as a diff from
+  the preset, payload filtered by the endpoint's modes; details in plan §9 *As delivered (PR 10)*.
 - PR 3:
   - `set_parameters` / `update_parameters` were **removed** rather than wrapped (no other user).
   - `assign_chirality_geometric`, `embed_from_scaffold_mappings` and the demo code run at import were
@@ -286,3 +290,17 @@ for mode A:
 - `get_molecule` returns a heavy-only mol; `protonate_romol_for_ph` keeps its heavy order, and
   `AddHs` appends Hs, so the job molecule's first N atoms are the rebuild plan's indices (verified on
   8FLQ native/mut3 and a disulfide peptide). `heavy_atom_frame` raises if this ever breaks.
+- Frontend (PR 10):
+  - Flask `jsonify` sorts JSON keys, so the live schema's fields arrive alphabetically.
+    `schemaSections` re-orders them by `FIELD_LABELS` (declaration order); add new option fields there.
+  - `prop-types` is not in `package.json` (it comes in through MUI) but existing components import it;
+    new components declare PropTypes to satisfy `react/prop-types`. Helpers must live outside component
+    files (`react-refresh/only-export-components` warnings count with `--max-warnings 0`).
+  - jsdom: `getByRole(..., {name})` and `getByLabelText` are very slow on the options dialog (~0.7 s per
+    query before `unmountOnExit`); the dialog tests select inputs by id (`emb-opt-<section>-<field>`,
+    non-alphanumerics → `-`).
+  - The integrated browser's Playwright has no `page.request` (Storage.getCookies missing): call the API
+    with `page.evaluate(fetch)`.
+  - A user value equal to the preset baseline is not sent. Only `embedding.timeout_scale` can hit this:
+    presets set it per mode (`embedding_by_mode`), so an explicit 1.0 under `fast` is dropped and the
+    server uses 0.5 in mode B.
