@@ -36,6 +36,12 @@ Context: written after a read-only exploration of both repositories and a few RD
 |---|---|---|
 | Q16 | No-template default timeout | **Size-aware**, as in mode B: `clamp(0.2 s × n_atoms, 30, 300)` s (finding §1.3 #18). This deliberately changes the no-template behaviour for large peptides; small peptides keep ~30–50 s. It is implemented in PR 6 together with mode B's size-aware timeout (same mechanism). A client that sends an explicit `timeout` / `embedding.timeout_s` keeps it. Prerequisite (PR 5): the endpoints and tasks stop injecting `{"timeout": 50}` when the client sends no `embed_params`. |
 
+### Decision taken during implementation (PR 7b)
+
+| # | Topic | Decision |
+|---|---|---|
+| Q17 | Residue identity for local rebuild | **Chemistry, not names.** PEP-EDIT monomers carry PDB residue and atom names that often differ from the Chemical Component Dictionary, or reuse CCD codes of other compounds (library D-Phe is `DBL`, CCD `DPN`; 213 of 233 library amino-acid names exist in the CCD table, mostly for other compounds). A residue is kept only when its heavy-atom graph (element + connectivity) matches the template residue's exactly **and** the template geometry agrees with every designed stereocentre and with the planarity of its 3-neighbour centres. Names only break ties between symmetric matches and label reports. Non-amino-acid monomers are kept on the same condition, and every cut is made at the link atom between residues (Q5 generalised). Asked by the user on 2026-11-17. |
+
 ### Related unmerged branches (found during implementation)
 
 | Branch | Content | How this plan handles it |
@@ -435,11 +441,11 @@ class TemplateResidue:
     elements: dict[str, str]                         # PDB name → element (graph matching)
     chirality: str | None; break_before: bool
 def extract_slot_residues(pdb_text: str, chain_id: str, slots: list[dict]) -> list[TemplateResidue]
-def match_residue(design, design_atom_idx, tmpl) -> AtomMatch   # coords, method name|graph|failed, unmatched atoms
+def match_residue(design, design_atom_idx, tmpl, *, stereo_reference=None) -> AtomMatch
+     # coords, method full|template_subset|design_subset|failed, unmatched atoms, geometry issues (Q17)
 def match_residue_atoms(design: Chem.Mol, design_atom_idx: list[int],
                         tmpl: TemplateResidue) -> dict[int, tuple[float, float, float]]
-     # name match first, then element+graph match (RDKit substructure on heavy atoms; template bonds
-     # inferred from distances); returns idx → xyz
+     # element+graph match (template bonds inferred from distances), names only break ties; idx → xyz
 
 # rebuild_plan.py  (as delivered in PR 7)
 class ResidueAction(str, Enum):
@@ -455,7 +461,8 @@ class ResidueUnit:
     backbone_unchanged: bool; template: TemplateResidue | None
     template_coords: dict[int, tuple[float, float, float]]           # matched atoms
     global_index: int                                                 # monomer index = PDB residue number - 1
-    n_neighbours: list[int]                                           # heavy neighbours of N (CA, Pro CD, N-methyl C)
+    n_link / c_link: int | None; n_link_neighbours / c_link_neighbours: list[int]   # cut atoms (Q5, Q17)
+    cb_atoms: list[int]                                               # heavy substituents of CA (graph)
     def fixed_coords(self) -> dict[int, xyz]   # KEEP: all matched; else backbone if backbone_unchanged; else {}
 @dataclass
 class CrosslinkInfo:
@@ -768,7 +775,7 @@ action:
 |---|---|---|
 | Mapped, observed slot; same residue identity; all heavy atoms matched; same chirality | `keep` | – |
 | Same as `keep`, but some side-chain heavy atoms are missing in the template (backbone-only template, missing atoms) | `rebuild_sidechain` | yes |
-| Different residue identity, **same backbone class** | `rebuild_full` | yes |
+| Different residue identity, **same backbone class** | `rebuild_full` → *`rebuild_sidechain` since Q17* | yes |
 | Different backbone class: N-methylation (extra heavy neighbour on N), Pro ↔ non-Pro, D/L change, β/γ amino acid (no α N-CA-C(=O) match or a longer N…C path), non-amino-acid monomer | `rebuild_full` | **no** |
 | Slot unresolved / unconstrained / masked / partial (< 4 backbone atoms) | `rebuild_full` | only the validated atoms |
 | No slot (outside `start..end`, beyond design, chain without mapping) | `unmapped` (window extends to chain end) | no |
@@ -777,16 +784,48 @@ action:
 with the template `resname`. Modified-residue aliases (MSE→MET, etc.) are normalised first, using the
 existing `MODRES`/`is_modified` data.
 
-*As delivered (PR 7):* MODRES records are dropped by the template standardisation, so the aliases come
-from an explicit table in `template_model.RESNAME_ALIASES` (MSE→MET and the force-field protonation
-names HID/HIE/HIP/HSD/HSE/HSP, CYX/CYM, ASH, GLH, LYN). gemmi's parent codes are deliberately not used:
-they map DAL, AIB and MAA to ALA and would hide D/L, Aib and N-methyl changes. A backbone-only template
-residue gets the N class of its residue name (Pro-like → ring, standard → H), so it is not reported as
-a Pro/N-methyl change. A missing terminal OXT also gives `rebuild_sidechain` (`missing_atoms`).
+*As delivered (PR 7b, decision Q17):* residue and atom names do not decide anything.
 
-**Atom matching** is done by atom name first. If that fails, an element-and-connectivity substructure match
-of the residue's heavy-atom graph is used. If both fail, the residue becomes `rebuild_full` with reason
-`atom_match_failed`.
+- `template_model.match_residue` matches the designed residue's heavy-atom graph onto the template
+  residue's graph (bonds inferred from distances). The result is one of:
+  - `full`: same atoms and bonds;
+  - `template_subset`: the template lacks designed atoms (incomplete template, or a larger designed
+    side chain);
+  - `design_subset`: the template has extra atoms;
+  - `failed`.
+
+  Among symmetric matches, the one agreeing with the most atom names, then without geometry issues, is
+  kept.
+- Geometry checks on matched atoms whose heavy neighbours are all matched:
+  - every designed stereocentre (graph R/S) must keep its handedness from the template coordinates;
+  - C/N centres with 3 heavy neighbours must be planar when sp2/aromatic (height < 0.25 Å) and
+    pyramidal when sp3 carbon (height > 0.20 Å). For example, a Cha design on a Phe template fails.
+- The template's D/L is computed from the CA substituent found in the bond graph, not from an atom
+  named CB.
+- Actions:
+
+  | Situation | Action | Reasons |
+  |---|---|---|
+  | Same backbone class, `full` match, no geometry issue | `keep` | – |
+  | Same backbone class, `full` match with issues | `rebuild_sidechain` | `stereo_changed` / `geometry_changed` |
+  | Same backbone class, `template_subset` | `rebuild_sidechain` | `missing_atoms` |
+  | Same backbone class, `design_subset` | `rebuild_sidechain` | `extra_template_atoms` |
+  | Same backbone class, `failed` | `rebuild_sidechain` | `sidechain_changed` |
+  | Designed monomer without an alpha backbone (`not_amino_acid` slot): `full` match without issues | `keep` | – |
+  | Designed monomer without an alpha backbone: anything else | `rebuild_full` | `not_amino_acid` |
+
+  `identity_changed` and `atom_match_failed` no longer exist. `rebuild_sidechain` means "backbone
+  N/CA/C/O anchored from the template, everything else rebuilt"; `details` carries `atom_match`,
+  `template_resname`, `atoms_without_template` and `geometry_issues`.
+- `template_model.RESNAME_ALIASES` (MSE→MET, HID/HIE/HIP/HSD/HSE/HSP, CYX/CYM, ASH, GLH, LYN) remains
+  only for backbone-only template residues: their N class comes from the residue name (Pro-like → ring,
+  standard → H).
+- A missing terminal OXT gives `rebuild_sidechain` (`missing_atoms`).
+- **Limitation:** the template slot model (`structures._chains_from_pdb`) lists only residues with an
+  alpha carbon (or a CCD amino-acid code). A non-amino-acid template residue with generic atom names
+  (e.g. statine `ST0`, atoms `C1`…`O11`) is therefore not a slot, and the designed monomer placed there
+  is always rebuilt. Changing this touches the shared slot model, the mapping UI and mode B; it is not
+  done here.
 
 Users can still force a rebuild with the existing manual masks, since masked slots are rebuilt (Q1).
 
@@ -811,6 +850,17 @@ Users can still force a rebuild with the existing manual masks, since masked slo
   means `CA`, plus `CD` for Pro and the N-methyl carbon for N-methylated residues. Keeping them preserves
   the amide's substitution pattern and therefore its cis/trans energetics. This is a deliberate refinement
   of the spec (see Q5).
+
+*As delivered (PR 7b, Q17):* a cut is made at the **link atom**, the atom of the neighbouring residue
+bonded to the window. The link atom and its heavy neighbours in that residue are kept. For amino acids
+this gives exactly the C/O/CA and N/CA (+ CD / N-methyl C) sets above. Non-amino-acid monomers are cut
+the same way. Link atoms are chosen per consecutive pair:
+1. the C–N bond when both residues are amino acids;
+2. otherwise a bond involving the previous residue's C or the next residue's N;
+3. otherwise the first bond between the two residues.
+
+A head-to-tail chain also links its last residue to its first. Any other inter-residue bond is a
+crosslink.
 
 **Construction.**
 
@@ -1312,6 +1362,7 @@ Each PR is self-contained, keeps the API backward compatible, and passes the exi
 | 5 | api | Options and log endpoints | schema endpoint; `embed_log` endpoint (download, `since_seq`); `embedding_options` accepted on job endpoints; resolved options stored; endpoints and tasks stop injecting `{"timeout": 50}` when no `embed_params` is sent (prerequisite of Q16) | additive API |
 | 6 | api | Mode B improvements + size-aware timeouts | `bounds.py`; `force_trans_amides=auto`; finite `max_iterations`/`time_budget_s` for template jobs; size-aware `timeout_s` for modes B **and C** (Q16); pre-flight in `template_mapping_report` | template jobs fail faster; large no-template jobs get longer per-call timeouts |
 | 7 | api | Template full-residue model + rebuild plan | `template_model.py`, `rebuild_plan.py` (classification, windows, merge, boundary atoms, crosslinks); `rebuild_plan` in the mapping report; no embedding yet | additive report |
+| 7b | api | Chemistry-based residue identity (Q17) | graph + stereo/planarity match instead of names; non-amino-acid monomers kept on a full match; cuts at link atoms | report only |
 | 8 | api | Fragment extraction + embedding + grafting | `fragments.py`, `graft.py`; mode A available as opt-in via `template_mode="local_rebuild"` | opt-in |
 | 9 | api | Minimisation + validation | `minimize.py`, `validate.py`; validation in `result_ref`; A↔B fallbacks | opt-in |
 | 10 | front | Options dialog | schema hook, shared `FieldLabel`, `SchemaField`/`SchemaSection`/`AttemptScheduleField`, `EmbeddingOptionsDialog`, payload wiring | UI |
@@ -1484,7 +1535,7 @@ shared `scaffolds` collection or the scaffold folder.
 
 | Risk | Mitigation |
 |---|---|
-| Atom names differ between the template (PDB names) and the design (pypeptdb greek names) for non-standard residues | Graph-match fallback; on failure the residue is rebuilt with reason `atom_match_failed` and logged |
+| Atom and residue names differ between the template (CCD) and the design (PEP-EDIT library) for non-standard residues | Names are not used to decide (Q17): graph match + stereo/planarity checks; a mismatch rebuilds the side chain (`sidechain_changed`, `stereo_changed`, `geometry_changed`) |
 | Fragment extraction breaks sanitisation (aromatic rings cut, odd valences in exotic monomers) | Cut only at backbone bonds and explicit crosslinks, never inside rings; fall back to synthetic caps; smoke test over the whole monomer library |
 | Grafted coordinates are inconsistent with their neighbours (long bonds at junctions) | Junction atoms are anchors present on both sides; bond-length check at junctions after grafting; restrained minimisation |
 | Final minimisation distorts kept residues | Flat-bottom position restraints on all template heavy atoms; fidelity check |

@@ -211,11 +211,14 @@ Related endpoints:
   The report also returns `rebuild_plan`, the local-rebuild plan for this mapping
   (`app/lib/embedding/rebuild_plan.py`, plan §4 of the embedding-refactor workstream):
   - `residues[]`: action per designed residue (`keep`, `rebuild_sidechain`, `rebuild_full`,
-    `unmapped`) with `reasons` (e.g. `identity_changed`, `n_methylation_change`, `chirality_change`,
-    `proline_change`, `masked`, `unresolved`, `missing_atoms`, `new_crosslink`) and whether its
-    backbone stays anchored;
+    `unmapped`) with `reasons` (e.g. `missing_atoms`, `sidechain_changed`, `stereo_changed`,
+    `geometry_changed`, `n_methylation_change`, `chirality_change`, `proline_change`, `not_amino_acid`,
+    `masked`, `unresolved`, `new_crosslink`) and whether its backbone stays anchored. Residues are
+    compared by chemistry (element + connectivity graph, stereocentres, planarity), never by residue
+    or atom name: PEP-EDIT monomer PDB names do not follow the Chemical Component Dictionary;
   - `fragments[]`: windows of ±`flank_size` residues around the rebuilt residues, merged on overlap or
-    a one-residue gap, with the boundary atoms of each cut, the anchored atoms, any synthetic cap
+    a one-residue gap, with the boundary atoms of each cut (the neighbour's link atom and its heavy
+    neighbours), the anchored atoms, any synthetic cap
     fallback and the crosslinks they hold;
   - `crosslinks[]`: non-backbone inter-residue bonds checked against the template (`present`, `new`,
     `compatible`, `incompatible`, `unchecked`);

@@ -28,6 +28,7 @@ from app.lib.embedding.template_model import (
     template_bonds,
     template_path_length,
 )
+from app.lib.embedding.validate import graph_stereo
 from app.services.structures import _STANDARD_AA
 
 ANCHOR_ATOM_SETS = ("backbone", "backbone_cb", "flank_heavy")
@@ -70,10 +71,16 @@ class ResidueUnit:
     global_index: int = 0
     resname: str = ""
     chirality: Optional[str] = None
-    n_neighbours: List[int] = field(default_factory=list)          # heavy neighbours of N in the residue
     slot_status: Optional[str] = None
     details: Dict[str, Any] = field(default_factory=dict)
-    atom_names: Dict[int, str] = field(default_factory=dict)        # design idx -> PDB atom name
+    atom_names: Dict[int, str] = field(default_factory=dict)        # design idx -> PDB atom name (labels only)
+    # Atoms bonded to the previous / next residue of the chain, and their heavy neighbours inside this
+    # residue (amino acids: N with CA [+ Pro CD / N-methyl C]; C with O and CA). They define the cuts.
+    n_link: Optional[int] = None
+    n_link_neighbours: List[int] = field(default_factory=list)
+    c_link: Optional[int] = None
+    c_link_neighbours: List[int] = field(default_factory=list)
+    cb_atoms: List[int] = field(default_factory=list)               # heavy substituents of CA (graph)
 
     @property
     def is_target(self) -> bool:
@@ -234,6 +241,57 @@ def _residue_name(rd_mol: Chem.Mol, atoms: List[int]) -> str:
     return ""
 
 
+def _ca_substituents(rd_mol: Chem.Mol, unit: ResidueUnit) -> List[int]:
+    ca = unit.backbone.get("CA")
+    if ca is None:
+        return []
+    skip = {unit.backbone.get("N"), unit.backbone.get("C")}
+    members = set(unit.atom_indices)
+    return [nb.GetIdx() for nb in rd_mol.GetAtomWithIdx(ca).GetNeighbors()
+            if nb.GetAtomicNum() > 1 and nb.GetIdx() in members and nb.GetIdx() not in skip]
+
+
+def _link_neighbours(rd_mol: Chem.Mol, unit: ResidueUnit, atom: int) -> List[int]:
+    """Heavy neighbours of a link atom inside its residue: double-bonded first, then CA, then index."""
+    members = set(unit.atom_indices)
+    ca = unit.backbone.get("CA")
+    out = []
+    for bond in rd_mol.GetAtomWithIdx(atom).GetBonds():
+        other = bond.GetOtherAtomIdx(atom)
+        if other in members and rd_mol.GetAtomWithIdx(other).GetAtomicNum() > 1:
+            out.append((bond.GetBondType() != Chem.BondType.DOUBLE, other != ca, other))
+    return [o for *_k, o in sorted(out)]
+
+
+def set_link(rd_mol: Chem.Mol, prev: ResidueUnit, nxt: ResidueUnit) -> bool:
+    """Record the bond joining ``prev`` to ``nxt`` in the chain: C-N when both are amino acids and
+    bonded that way, otherwise the bond involving prev's C or next's N, otherwise the first bond."""
+    nxt_atoms = set(nxt.atom_indices)
+    bonds = sorted(
+        (a, b.GetOtherAtomIdx(a))
+        for a in prev.atom_indices
+        for b in rd_mol.GetAtomWithIdx(a).GetBonds()
+        if b.GetOtherAtomIdx(a) in nxt_atoms
+    )
+    if not bonds:
+        return False
+    c, n = prev.backbone.get("C"), nxt.backbone.get("N")
+    a, b = next(
+        (pair for pair in bonds if pair == (c, n)),
+        next((pair for pair in bonds if pair[0] == c or pair[1] == n), bonds[0]),
+    )
+    prev.c_link, prev.c_link_neighbours = a, _link_neighbours(rd_mol, prev, a)
+    nxt.n_link, nxt.n_link_neighbours = b, _link_neighbours(rd_mol, nxt, b)
+    return True
+
+
+def assign_links(rd_mol: Chem.Mol, units: Sequence[ResidueUnit]) -> None:
+    by_g = {u.global_index: u for u in units}
+    for members in _layout(units).values():
+        for g1, g2 in zip(members, members[1:]):
+            set_link(rd_mol, by_g[g1], by_g[g2])
+
+
 def _reaches_without(rd_mol: Chem.Mol, start: int, goal: int, allowed: Set[int], avoid: int) -> bool:
     seen, queue = {start}, deque([start])
     while queue:
@@ -249,14 +307,13 @@ def _reaches_without(rd_mol: Chem.Mol, start: int, goal: int, allowed: Set[int],
 
 
 def _design_n_substitution(rd_mol: Chem.Mol, unit: ResidueUnit) -> Optional[str]:
-    """"H", "alkyl" (N-methyl...) or "ring" (Pro-like) for the designed residue; sets n_neighbours."""
+    """"H", "alkyl" (N-methyl...) or "ring" (Pro-like) for the designed residue."""
     n_idx, ca_idx = unit.backbone.get("N"), unit.backbone.get("CA")
     if n_idx is None or ca_idx is None:
         return None
     members = set(unit.atom_indices)
     subs = [nb.GetIdx() for nb in rd_mol.GetAtomWithIdx(n_idx).GetNeighbors()
             if nb.GetAtomicNum() > 1 and nb.GetIdx() in members and nb.GetIdx() != ca_idx]
-    unit.n_neighbours = [ca_idx] + subs
     if not subs:
         return "H"
     if any(_reaches_without(rd_mol, s, ca_idx, members, n_idx) for s in subs):
@@ -310,14 +367,50 @@ def _set(unit: ResidueUnit, action: ResidueAction, reasons: List[str], *, backbo
     unit.template_coords = dict(coords or {})
 
 
+SIDECHAIN_REASONS = {
+    "template_subset": "missing_atoms",
+    "design_subset": "extra_template_atoms",
+    "failed": "sidechain_changed",
+}
+ISSUE_REASONS = {"stereo_mismatch": "stereo_changed", "hybridization_mismatch": "geometry_changed"}
+
+
+def _match_details(unit: ResidueUnit, match: Any, tmpl: TemplateResidue) -> None:
+    unit.details.update({
+        "atom_match": match.method,
+        "template_resname": tmpl.resname,
+        "name_agreement": match.name_agreement,
+    })
+    if match.unmatched_design:
+        unit.details["atoms_without_template"] = [unit.atom_names.get(i) or str(i) for i in match.unmatched_design]
+    if match.issues:
+        unit.details["geometry_issues"] = [
+            {**issue, "atom": unit.atom_names.get(issue["atom"]) or str(issue["atom"])} for issue in match.issues
+        ]
+
+
 def _classify_mapped(rd_mol: Chem.Mol, unit: ResidueUnit, position: Dict[str, Any],
-                     slot_backbone: Dict[str, Any], tmpl: TemplateResidue) -> None:
+                     slot_backbone: Dict[str, Any], tmpl: TemplateResidue,
+                     stereo_reference: Dict[int, str]) -> None:
+    """Action of a designed residue placed on a template slot (§4.2, decision Q17).
+
+    Residue and atom names never decide: the residue is kept only when its heavy-atom graph matches
+    the template residue's exactly and the template geometry agrees with its stereocentres and
+    hybridisation. Monomers without an alpha-amino-acid backbone are kept on the same condition.
+    """
     status = position.get("status")
     unit.slot_status, unit.template = status, tmpl
+    if status == "not_amino_acid":
+        if tmpl.observed and tmpl.atoms:
+            match = match_residue(rd_mol, unit.atom_indices, tmpl, stereo_reference=stereo_reference)
+            _match_details(unit, match, tmpl)
+            if match.method == "full" and not match.issues:
+                _set(unit, ResidueAction.KEEP, [], backbone_unchanged=True, coords=match.coords)
+                return
+        _set(unit, ResidueAction.REBUILD_FULL, ["not_amino_acid"], backbone_unchanged=False)
+        return
     if status in _SKIPPED_SLOT_STATUSES:
         _set(unit, ResidueAction.REBUILD_FULL, [status], backbone_unchanged=False)
-        if not unit.n_neighbours:
-            _design_n_substitution(rd_mol, unit)
         return
     validated = {
         unit.backbone[name]: tuple(xyz)
@@ -331,21 +424,17 @@ def _classify_mapped(rd_mol: Chem.Mol, unit: ResidueUnit, position: Dict[str, An
     if status == "partial":
         _set(unit, ResidueAction.REBUILD_FULL, ["partial_backbone"], backbone_unchanged=True, coords=validated)
         return
-    if normalize_resname(unit.resname) != normalize_resname(tmpl.resname):
-        unit.details["template_resname"] = tmpl.resname
-        _set(unit, ResidueAction.REBUILD_FULL, ["identity_changed"], backbone_unchanged=True, coords=validated)
-        return
-    match = match_residue(rd_mol, unit.atom_indices, tmpl)
-    unit.details["atom_match"] = match.method
-    if match.method == "failed":
-        _set(unit, ResidueAction.REBUILD_FULL, ["atom_match_failed"], backbone_unchanged=True, coords=validated)
-        return
+    match = match_residue(rd_mol, unit.atom_indices, tmpl, stereo_reference=stereo_reference)
+    _match_details(unit, match, tmpl)
     coords = {**match.coords, **validated}
-    if match.unmatched_design:
-        unit.details["missing_atoms"] = [unit.atom_names.get(i) or str(i) for i in match.unmatched_design]
-        _set(unit, ResidueAction.REBUILD_SIDECHAIN, ["missing_atoms"], backbone_unchanged=True, coords=coords)
+    if match.method == "full" and not match.issues:
+        _set(unit, ResidueAction.KEEP, [], backbone_unchanged=True, coords=coords)
         return
-    _set(unit, ResidueAction.KEEP, [], backbone_unchanged=True, coords=coords)
+    if match.method == "full":
+        reasons = sorted({ISSUE_REASONS[i["code"]] for i in match.issues})
+    else:
+        reasons = [SIDECHAIN_REASONS[match.method]]
+    _set(unit, ResidueAction.REBUILD_SIDECHAIN, reasons, backbone_unchanged=True, coords=coords)
 
 
 def classify_residues(
@@ -360,9 +449,11 @@ def classify_residues(
 
     ``backbone_by_chain`` is ``get_backbones(pp_mol, add_chirality=True)`` (without offsets);
     ``mappings`` holds the mapped BILN chains. ``options`` is unused (kept for the plan signature).
+    Also sets the inter-residue link atoms of consecutive residues (:func:`assign_links`).
     """
     monomers = list(pp_mol.monomers)
     atoms_by_res = _heavy_atoms_by_residue(rd_mol, monomers)
+    stereo_reference = graph_stereo(rd_mol)
     n_chains = len({int(m["m_chainID"]) for m in monomers})
     position_in_chain: Dict[int, int] = {}
     units: List[ResidueUnit] = []
@@ -379,6 +470,7 @@ def classify_residues(
             chirality=(bb or {}).get("chirality"),
             atom_names={a: _pdb_atom_name(rd_mol, a) for a in atoms_by_res[g]},
         )
+        unit.cb_atoms = _ca_substituents(rd_mol, unit)
         units.append(unit)
         mapping = mappings.get(c)
         j = i - mapping.offset if mapping is not None else None
@@ -387,9 +479,9 @@ def classify_residues(
         elif j < 0 or j >= len(mapping.positions):
             unit.reasons = ["outside_mapping"]
         else:
-            _classify_mapped(rd_mol, unit, mapping.positions[j], mapping.slot_backbones[j], mapping.residues[j])
-            continue
-        _design_n_substitution(rd_mol, unit)
+            _classify_mapped(rd_mol, unit, mapping.positions[j], mapping.slot_backbones[j],
+                             mapping.residues[j], stereo_reference)
+    assign_links(rd_mol, units)
     return units
 
 
@@ -406,7 +498,8 @@ def _layout(units: Sequence[ResidueUnit]) -> Dict[int, List[int]]:
 
 
 def find_circular_chains(rd_mol: Chem.Mol, units: Sequence[ResidueUnit]) -> Set[int]:
-    """Chains closed head-to-tail: the first residue's N is bonded to the last residue's C."""
+    """Chains closed head-to-tail: the first residue's N is bonded to the last residue's C. The
+    closing bond becomes the link between the last and the first residue."""
     by_g = {u.global_index: u for u in units}
     out: Set[int] = set()
     for c, members in _layout(units).items():
@@ -416,18 +509,21 @@ def find_circular_chains(rd_mol: Chem.Mol, units: Sequence[ResidueUnit]) -> Set[
         n, cc = first.backbone.get("N"), last.backbone.get("C")
         if n is not None and cc is not None and rd_mol.GetBondBetweenAtoms(n, cc) is not None:
             out.add(c)
+            last.c_link, last.c_link_neighbours = cc, _link_neighbours(rd_mol, last, cc)
+            first.n_link, first.n_link_neighbours = n, _link_neighbours(rd_mol, first, n)
     return out
 
 
-def _is_backbone_link(u1: ResidueUnit, a1: int, u2: ResidueUnit, a2: int, n_in_chain: int,
-                      circular: bool) -> bool:
-    if u1.chain != u2.chain:
-        return False
-    for (x, ax), (y, ay) in (((u1, a1), (u2, a2)), ((u2, a2), (u1, a1))):
-        follows = y.index == x.index + 1 or (circular and x.index == n_in_chain - 1 and y.index == 0)
-        if follows and (not x.backbone or ax == x.backbone.get("C")) and (not y.backbone or ay == y.backbone.get("N")):
-            return True
-    return False
+def _chain_links(units: Sequence[ResidueUnit]) -> Set[frozenset]:
+    """Bonds recorded as chain links (consecutive residues, and the head-to-tail closure)."""
+    by_g = {u.global_index: u for u in units}
+    out: Set[frozenset] = set()
+    for members in _layout(units).values():
+        chain = [by_g[g] for g in members]
+        for u, v in list(zip(chain, chain[1:])) + [(chain[-1], chain[0])]:
+            if u is not v and u.c_link is not None and v.n_link is not None:
+                out.add(frozenset((u.c_link, v.n_link)))
+    return out
 
 
 def _nearest_fixed(rd_mol: Chem.Mol, unit: ResidueUnit, start: int) -> Tuple[Optional[int], float]:
@@ -456,7 +552,7 @@ def _bond_length(rd_mol: Chem.Mol, a: int, b: int) -> float:
 
 def find_crosslinks(rd_mol: Chem.Mol, units: Sequence[ResidueUnit],
                     circular_chains: Set[int]) -> List[CrosslinkInfo]:
-    """Every inter-residue bond other than the backbone peptide links, checked against the template.
+    """Every inter-residue bond other than the chain links, checked against the template.
 
     - ``present``: both crossing atoms keep template coordinates and sit at bonding distance;
     - ``new``: both keep coordinates but are not bonded in the template (the link is new);
@@ -465,14 +561,14 @@ def find_crosslinks(rd_mol: Chem.Mol, units: Sequence[ResidueUnit],
     - ``unchecked``: one end has no fixed atom in its residue.
     """
     owner = {a: u for u in units for a in u.atom_indices}
-    sizes = {c: len(m) for c, m in _layout(units).items()}
+    links = _chain_links(units)
     out: List[CrosslinkInfo] = []
     for bond in rd_mol.GetBonds():
         a1, a2 = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
         u1, u2 = owner.get(a1), owner.get(a2)
         if u1 is None or u2 is None or u1 is u2:
             continue
-        if _is_backbone_link(u1, a1, u2, a2, sizes[u1.chain], u1.chain in circular_chains):
+        if frozenset((a1, a2)) in links:
             continue
         if u1.global_index > u2.global_index:
             (u1, a1), (u2, a2) = (u2, a2), (u1, a1)
@@ -655,36 +751,41 @@ def merge_windows(specs: Sequence[FragmentSpec], units: Sequence[ResidueUnit], *
 # Boundary atoms and cap fallback (§4.4)
 # ---------------------------------------------------------------------------
 
-def _n_side_problem(prev: ResidueUnit, first: ResidueUnit) -> Optional[str]:
-    if prev.action != ResidueAction.KEEP:
+def _n_side_atoms(prev: ResidueUnit) -> List[int]:
+    return [prev.c_link] + list(prev.c_link_neighbours) if prev.c_link is not None else []
+
+
+def _c_side_atoms(nxt: ResidueUnit) -> List[int]:
+    return [nxt.n_link] + list(nxt.n_link_neighbours) if nxt.n_link is not None else []
+
+
+def _side_problem(neighbour: ResidueUnit, inner: ResidueUnit, atoms: List[int]) -> Optional[str]:
+    if neighbour.action != ResidueAction.KEEP:
         return "neighbour_rebuilt"
-    if first.template is not None and first.template.break_before:
+    if inner.template is not None and inner.template.break_before:
         return "template_break"
-    atoms = [prev.backbone.get(n) for n in ("C", "O", "CA")]
-    if any(a is None or a not in prev.template_coords for a in atoms):
+    if not atoms:
+        return "no_link"
+    if any(a not in neighbour.template_coords for a in atoms):
         return "missing_atoms"
     return None
 
 
-def _c_side_atoms(nxt: ResidueUnit) -> List[Optional[int]]:
-    return [nxt.backbone.get("N")] + (list(nxt.n_neighbours) or [nxt.backbone.get("CA")])
+def _n_side_problem(prev: ResidueUnit, first: ResidueUnit) -> Optional[str]:
+    return _side_problem(prev, first, _n_side_atoms(prev))
 
 
 def _c_side_problem(nxt: ResidueUnit) -> Optional[str]:
-    if nxt.action != ResidueAction.KEEP:
-        return "neighbour_rebuilt"
-    if nxt.template is not None and nxt.template.break_before:
-        return "template_break"
-    if any(a is None or a not in nxt.template_coords for a in _c_side_atoms(nxt)):
-        return "missing_atoms"
-    return None
+    return _side_problem(nxt, nxt, _c_side_atoms(nxt))
 
 
 def assign_boundaries(spec: FragmentSpec, units: Sequence[ResidueUnit], *,
                       circular_chains: Set[int] = frozenset(),
                       max_extension: int = MAX_BOUNDARY_EXTENSION) -> bool:
-    """Set the real boundary atoms of every window segment (N side: C, O, CA of the preceding
-    residue; C side: N plus its heavy neighbours, i.e. CA and Pro CD or the N-methyl carbon).
+    """Set the real boundary atoms of every window segment: the atom of the neighbouring residue
+    bonded to the window, plus its heavy neighbours in that residue. For amino acids this is C, O, CA
+    on the N side and N, CA (+ Pro CD or the N-methyl carbon) on the C side (Q5); other monomers are
+    cut the same way at their link atom.
 
     A segment that cannot be cut on a side is extended outward by up to ``max_extension``
     residues; past that a synthetic ACE/NME cap is recorded. Termini of linear chains keep their
@@ -706,8 +807,7 @@ def assign_boundaries(spec: FragmentSpec, units: Sequence[ResidueUnit], *,
             while circ or lo > 0:
                 problem = _n_side_problem(at(lo - 1), at(lo))
                 if problem is None:
-                    prev = at(lo - 1)
-                    spec.n_boundary.extend(prev.backbone[k] for k in ("C", "O", "CA"))
+                    spec.n_boundary.extend(_n_side_atoms(at(lo - 1)))
                     break
                 if ext < max_extension and (lo - 1) % n not in local[c]:
                     lo, ext, extended = lo - 1, ext + 1, True
@@ -721,7 +821,7 @@ def assign_boundaries(spec: FragmentSpec, units: Sequence[ResidueUnit], *,
             while circ or hi < n - 1:
                 problem = _c_side_problem(at(hi + 1))
                 if problem is None:
-                    spec.c_boundary.extend(a for a in _c_side_atoms(at(hi + 1)) if a is not None)
+                    spec.c_boundary.extend(_c_side_atoms(at(hi + 1)))
                     break
                 if ext < max_extension and (hi + 1) % n not in local[c]:
                     hi, ext, extended = hi + 1, ext + 1, True
@@ -823,7 +923,7 @@ def select_anchors(spec: FragmentSpec, units: Sequence[ResidueUnit],
         else:
             extra: List[Optional[int]] = []
             if anchor_atom_set == "backbone_cb":
-                extra = [a for a in u.atom_indices if u.atom_names.get(a) == "CB"]
+                extra = list(u.cb_atoms)
             add(u, backbone + extra)
     return anchors
 

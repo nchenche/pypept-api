@@ -50,6 +50,7 @@ def _units(spec: str, *, chain: int = 0, start: int = 0, pro=(), nme=(), breaks=
         if i in nme:
             names[base + 6] = "CN"
             neighbours.append(base + 6)
+        first, last = i == 0, i == len(spec) - 1
         action = ACTIONS[ch]
         all_xyz = {a: (float(a), 0.0, 0.0) for a in names}
         bb_xyz = {a: xyz for a, xyz in all_xyz.items() if names[a] in ("N", "CA", "C", "O")}
@@ -62,7 +63,9 @@ def _units(spec: str, *, chain: int = 0, start: int = 0, pro=(), nme=(), breaks=
             backbone={"N": base, "CA": base + 1, "C": base + 2, "O": base + 3},
             action=action, backbone_unchanged=unchanged, template_coords=coords, global_index=g,
             template=TemplateResidue("A", i + 1, "", "ALA", True, break_before=i in breaks),
-            n_neighbours=neighbours, atom_names=names,
+            atom_names=names, cb_atoms=[base + 4],
+            n_link=None if first else base, n_link_neighbours=[] if first else neighbours,
+            c_link=None if last else base + 2, c_link_neighbours=[] if last else [base + 3, base + 1],
         ))
     return out
 
@@ -300,7 +303,8 @@ def test_report_keeps_existing_keys_and_adds_rebuild_plan(library, monkeypatch):
 
 
 @pytest.mark.parametrize("edit, action, reasons, backbone_unchanged", [
-    ("F", "rebuild_full", ["identity_changed"], True),
+    ("F", "rebuild_sidechain", ["missing_atoms"], True),
+    ("Abu", "rebuild_sidechain", ["missing_atoms"], True),
     ("meA", "rebuild_full", ["n_methylation_change"], False),
     ("dA", "rebuild_full", ["chirality_change"], False),
     ("P", "rebuild_full", ["proline_change"], False),
@@ -337,7 +341,7 @@ def test_masked_and_unresolved_slots_are_rebuilt(library, monkeypatch):
 def test_backbone_only_template_rebuilds_side_chains(library, monkeypatch):
     plan = _plan(monkeypatch, TEMPLATE, backbone_only=True)
     by = _by_label(plan)
-    assert by["A1"]["action"] == "rebuild_sidechain" and by["A1"]["details"]["missing_atoms"] == ["CB"]
+    assert by["A1"]["action"] == "rebuild_sidechain" and by["A1"]["details"]["atoms_without_template"] == ["CB"]
     assert by["K2"]["action"] == "rebuild_sidechain" and by["K2"]["backbone_unchanged"]
     assert plan["mode"] == "global_restrained" and plan["route_reasons"] == ["rebuild_fraction_above_max"]
 
@@ -381,6 +385,95 @@ def test_flank_size_and_anchor_set_options_apply(library, monkeypatch):
     backbone = _plan(monkeypatch, "-".join(tokens))["fragments"][0]["n_anchors"]
     heavy = _plan(monkeypatch, "-".join(tokens), options={"template": {"anchor_atom_set": "flank_heavy"}})
     assert heavy["anchor_atom_set"] == "flank_heavy" and heavy["fragments"][0]["n_anchors"] > backbone
+
+
+def test_template_residue_and_atom_names_are_not_used(library, monkeypatch):
+    from app.services import pypept_service
+
+    pdb, chains = _self_template(TEMPLATE)
+    def rename(k, ln):
+        if not ln.startswith(("ATOM", "HETATM")):
+            return ln
+        name = ln[12:16] if ln[12:16].strip() in ("N", "CA", "C", "O") else f" X{k % 100:<2d}"
+        return ln[:12] + name + ln[16] + "UNL" + ln[20:]
+
+    renamed = "\n".join(rename(k, ln) for k, ln in enumerate(pdb.splitlines()))
+    assert "LYS" not in renamed and " CB " not in renamed
+    monkeypatch.setattr(pypept_service, "get_template_chains", lambda tid: (renamed, chains, {"_id": tid}))
+    report = pypept_service.template_mapping_report(
+        TEMPLATE, "t", [{"enabled": True, "chain_id": "A", "start": 1, "end": 10, "offset": 0,
+                         "manual_masks": [], "seq_idx": 0}], include_preflight=False)
+    plan = report["rebuild_plan"]
+    assert plan["counts"]["keep"] == 10 and plan["fragments"] == []
+
+
+@pytest.mark.parametrize("template, edit, reasons, issue", [
+    ("A-K-L-F-E-A-L-K-A-F", "Cha", ["geometry_changed"], "hybridization_mismatch"),
+    ("A-K-L-I-E-A-L-K-A-F", "aIle", ["stereo_changed"], "stereo_mismatch"),
+])
+def test_same_graph_with_incompatible_geometry_rebuilds_the_side_chain(library, monkeypatch, template, edit,
+                                                                        reasons, issue):
+    tokens = template.split("-")
+    tokens[3] = edit
+    residue = _by_label(_plan(monkeypatch, "-".join(tokens), template=template))[f"{edit}4"]
+    assert (residue["action"], residue["reasons"], residue["backbone_unchanged"]) == ("rebuild_sidechain", reasons, True)
+    assert residue["details"]["atom_match"] == "full"
+    assert [i["code"] for i in residue["details"]["geometry_issues"]] == [issue]
+
+
+STATINE = "A-K-L-Sta_3S4S-E-A-L-K-A-F"
+
+
+def _all_slots(pdb):
+    """Template slots for every residue, including those without an alpha carbon (the slot model
+    of ``_chains_from_pdb`` lists amino-acid-like residues only)."""
+    seen = {}
+    for ln in pdb.splitlines():
+        if ln.startswith(("ATOM", "HETATM")):
+            seen.setdefault(int(ln[22:26]), ln[17:20].strip())
+    residues = [{"resid": r, "icode": "", "resname": n, "observed": True, "break_before": False}
+                for r, n in sorted(seen.items())]
+    return [{"id": "A", "length": len(residues), "residues": residues}]
+
+
+def test_non_amino_acid_monomer_is_kept_and_cut_at_its_link_atom(library, monkeypatch):
+    from app.services import pypept_service
+
+    pdb, _chains = _self_template(STATINE)
+    monkeypatch.setattr(pypept_service, "get_template_chains", lambda tid: (pdb, _all_slots(pdb), {"_id": tid}))
+    tokens = STATINE.split("-")
+    tokens[4] = "F"
+    report = pypept_service.template_mapping_report(
+        "-".join(tokens), "t", [{"enabled": True, "chain_id": "A", "start": 1, "end": 10, "offset": 0,
+                                 "manual_masks": [], "seq_idx": 0}],
+        embedding_options={"template": {"flank_size": 0}}, include_preflight=False)
+    plan = report["rebuild_plan"]
+    by = _by_label(plan)
+    assert by["Sta_3S4S4"]["action"] == "keep" and by["Sta_3S4S4"]["slot_status"] == "not_amino_acid"
+    fragment, = plan["fragments"]
+    assert fragment["residues"] == ["F5"]
+    link, *neighbours = fragment["n_boundary"]
+    assert link.startswith("Sta_3S4S4:") and len(neighbours) == 2
+    assert fragment["c_boundary"] == ["A6:N", "A6:CA"] and not fragment["synthetic_caps"]
+
+
+@pytest.mark.parametrize("symbol", ["Sta_3xi4xi", "Phe_ab_dehydro", "App", "NMebAla", "2Abz", "Dha", "AET",
+                                    "Gly_allyl"])
+def test_non_amino_acid_monomers_are_rebuilt_without_errors(library, monkeypatch, symbol):
+    tokens = TEMPLATE.split("-")
+    tokens[3] = symbol
+    report = _report(monkeypatch, "-".join(tokens))
+    assert report.get("rebuild_plan_error") is None
+    residue = _by_label(report["rebuild_plan"])[f"{symbol}4"]
+    assert (residue["action"], residue["reasons"]) == ("rebuild_full", ["not_amino_acid"])
+    assert report["rebuild_plan"]["fragments"][0]["targets"] == [f"{symbol}4"]
+
+
+def test_caps_are_rebuilt_in_one_sided_windows(library, monkeypatch):
+    plan = _plan(monkeypatch, "ac-" + TEMPLATE + "-am", offset=1)
+    assert [f["residues"] for f in plan["fragments"]] == [["ac1", "A2", "K3"], ["A10", "F11", "am12"]]
+    assert plan["fragments"][0]["n_boundary"] == [] and plan["fragments"][0]["c_boundary"] == ["L4:N", "L4:CA"]
+    assert plan["fragments"][1]["n_boundary"] == ["K9:C", "K9:O", "K9:CA"] and plan["fragments"][1]["c_boundary"] == []
 
 
 DISULFIDE = "A-C(1,3)-L-A-E-A-C(1,3)-K-A-F"
