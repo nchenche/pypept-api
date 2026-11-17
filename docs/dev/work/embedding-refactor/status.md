@@ -2,72 +2,75 @@
 
 Plan: [`plan.md`](plan.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-11-17 (after PR 8)
+State: `active` · Last updated: 2026-11-17 (after PR 9)
 
 ## Next step
 
-**PR 9: minimisation + validation, A↔B fallbacks** (plan §11 row 9). Mode A stays opt-in (Q19); the
-default switch is PR 13.
+**PR 10: options dialog (frontend, pp-editor)** (plan §11 row 10). First PR in the other repository.
+
+Before coding, **ask the user** whether to build on pp-editor's current branch
+`improvement/conformer-generation-for-longer-peptides` (head `a0201dd`, earlier template work, not part
+of this plan) or to start a new branch (see *Repository and branches*).
 
 Read in the plan:
 
-- §2.1 *Key signatures* (`minimize.py`, `validate.py`; `fragments.py`, `graft.py` and
-  `modes/local_rebuild.py` are as delivered);
-- §4.1 *Pipeline* steps 5–7; §4.6 *Scoring in the full-molecule context* (energy term);
-- §4.7 *Hydrogens and final minimisation*; §4.8 *Validation*;
-- §5 *Fallback* (B → A once, never chained);
-- §12 *Minimisation and validation (PR 9)* and *End-to-end*;
-- decisions Q6, Q18, Q20.
+- §9 *Frontend changes* items 1–3 and 7 (hook, dialog, payload wiring, tests); decision Q12 (in-house
+  renderer, no `@rjsf/mui`);
+- §3.2 *Data model* and §3.4 *JSON Schema* (`x-advanced`, `x-unit`, `x-modes`, presets);
+- §8 *API changes*: the schema endpoint and `POST …/embedding_options/validate` (errors with `path`);
+- decisions Q19, Q21 (explicit-only switches, below).
 
-Deliverables:
+Deliverables (in `/home/nche/projects/pp-editor/frontend`):
 
-1. `app/lib/embedding/minimize.py`: `minimize_with_position_restraints` (MMFF94/MMFF94s →
-   UFF fallback → `minimization_skipped` warning), restrained atoms = every template heavy atom
-   (`ResidueUnit.fixed_coords()` of all units). Start from `set_force_field` / `minimize_with_ff` in
-   `app/lib/conformer_test.py` (move, do not import). Options: `MinimizationOptions`.
-2. `app/lib/embedding/validate.py`: `check_stereo` (wrap `stereo_mismatches`), `check_omegas`,
-   `check_clashes` (`clash_factor` warning / `severe_clash_factor` error), `check_template_rmsd`;
-   every check recorded in the log; results in `result_ref.validation`.
-3. In `modes/local_rebuild.py`:
-   - `graft.score_in_context` gets the `energy` term: MMFF of the heavy+H context after
-     `context_minimize_steps` with every non-grafted atom fixed (score = energy + 100·clash);
-   - after `add_hydrogens_like`, run the restrained minimisation, then validation;
-   - on a validation error, retry the fragment once with its next-best candidate (keep the sorted
-     candidates per fragment), then apply `on_fragment_failure`; implement `warn` (return the best
-     structure, failed checks in `result_ref.validation`, job `warnings`).
-4. Mode B → A fallback in `pypept_service._embed_global_restrained` when
-   `template.fallback_to_local_rebuild` (replace the `fallback_unavailable` notice; it needs a
-   mapping context and `template_rebuild_plan`). Never chain back (`after_local_rebuild`).
-5. Tests per plan §12 *Minimisation and validation*; extend `tests/test_local_rebuild.py`.
+1. `useEmbeddingOptionsSchema`: fetch `GET /api/core/molecules/embedding_options/schema` once, cache
+   in memory + `sessionStorage` keyed by ETag.
+2. Promote `FieldLabel` (`pages/admin/components/MoleculeSettingForms/Forms.jsx`) to a shared
+   component; `SchemaField`, `SchemaSection`, `AttemptScheduleField`.
+3. `EmbeddingOptionsDialog` opened by a gear button in the Generate 3D header
+   (`PeptideEditorMain.jsx`), RHF form persisted in `localStorage`, server errors mapped with
+   `setError`, "Reset to preset" / "Cancel" / "Save".
+4. `useGenerate3D` + `conformerJobsApi.startConformerJob` send `embedding_options`, omitted when equal
+   to the defaults, **except** `template.template_mode = "local_rebuild"` and
+   `template.fallback_to_local_rebuild = true`: they equal the schema defaults but only act when sent
+   explicitly (Q19, Q21). Send them whenever the user picked them.
+5. Vitest: form rendering from a schema fixture; payload omitted when equal to the defaults; the two
+   explicit switches are kept.
 
-Done when:
-
-- the new tests pass; the full suite has no new failures (540 tests, the 2 known failures);
-- 8FLQ chain P native/mut1/mut3/mut5 in mode A by hand: 0 clashes in the bench metric, kept-atom
-  displacement within `restraint_tolerance`, all checks recorded.
+Done when: `npm test` and `npm run lint` pass in the frontend; the dialog round-trips against the local
+API (`python wsgi.py --port 5000`); the API repo is untouched apart from this status.
 
 ## Handoff from the last session
 
-- Done: PR 8 (`b88a677`), decisions Q18–Q20 (plan *Decisions taken during implementation (PR 8)*).
-  - `app/lib/embedding/fragments.py`, `graft.py`, `modes/local_rebuild.py` (`run_local_rebuild`,
-    `RebuildPlanError`, `FragmentRebuildError`, `add_hydrogens_like`).
-  - `pypept_service.generate_conformer_from_template`: mode B body moved unchanged into
-    `_embed_global_restrained`; mode A in `_local_rebuild_job`; opt-in via
-    `embedding_options_service.template_job_mode`. `report`/`result_ref` gain `pipeline_mode` and
-    `local_rebuild`; the log gets `rebuild_plan`, `fragment_result`, `fragment_failure` entries.
-  - Tests: `tests/test_fragments.py` 15, `tests/test_local_rebuild.py` 13 (12-mer A6→F end to end:
-    kept atoms exactly on the template, faster than mode B on the same job).
-- Hand checks, 8FLQ chain P (bench cases, cached template, opt-in, `is_protonated` False and True):
-  - native 3.3 s, mut1 4.4 s, mut3 5.9 s, mut5 6.8 s (mode B after PR 6: median 79–106 s); one
-    embedding call per fragment, no fallback; backbone RMSD 0.00 (mut3/mut5 0.13: rebuilt dA2/meL18
-    backbones); 0 stereo mismatches.
-  - native rebuilds only the unobserved tail N33–F34 (one-sided window V31–F34).
-  - Remaining clashes before minimisation: bench metric 1 pair (mut1/mut3/mut5, min contact ratio
-    0.76–0.81), 9 pairs for mut1 protonated (tail fragment, best of 10 candidates). Short H···H
-    contacts (~1.45 Å) in kept residues come from `addCoords`. Both are PR 9 targets.
+- Done: PR 9 (`73fda35`), decisions Q21 (B → A only on an explicit client flag) and Q22
+  (`restraint_force_constant` default 1000), plan *Decisions taken during implementation (PR 9)*.
+  - `app/lib/embedding/minimize.py` (new): `set_force_field` (MMFF94/94s, ε = 4r, 9 Å non-bonded list
+    → UFF → none), `minimize_with_ff` (chunks of 50, stops on an energy plateau < 0.5 kcal/mol),
+    `minimize_with_position_restraints`, `minimize_movable` (context energy).
+  - `validate.py`: `CheckResult` + `check_stereo` (centres + E/Z), `check_omegas`, `check_clashes`,
+    `check_template_rmsd`.
+  - `graft.py`: `ContextEnergy` (placed atoms within 6 Å of any candidate's grafted atoms; the grafted
+    atoms + their H minimised for `context_minimize_steps`, the rest fixed; minimised coordinates kept).
+  - `modes/local_rebuild.py`: after the fragments, H → restrained minimisation (restrained = every
+    `fixed_coords()` atom) → `validate_structure` → on an error, one retry per failing fragment with its
+    next-best acceptable candidate → `on_fragment_failure` (`warn` implemented; also grafts a
+    stereo-inverting best candidate instead of failing). Log entries `minimization`, `validation`
+    (`round`, `failing_fragments`), `fragment_retry`; progress stages `minimization`, `validation`.
+  - Service: `_local_rebuild_job(after_global=)`, `_fallback_to_local`; `report`/`result_ref` gain
+    `validation` and `warnings`. Notices `fallback_skipped` (B failed, flag not sent) and
+    `fallback_not_chained`. `fallback_unavailable` is gone.
+  - Tests: `tests/test_minimize_validate.py` 16, `tests/test_fragments.py` +2, `tests/test_local_rebuild.py`
+    +8 (retry, fail, warn, B → A, no flag, no chaining).
+- Hand checks, 8FLQ chain P, mode A opt-in, `is_protonated` False and True (script kept out of the repo):
+  - all 8 runs: validation passed on round 1, no retry, **0 clashes** in the bench metric (PR 8: 1–9),
+    min contact ratio 1.13–1.32, 0 stereo mismatches, 33/33 ω checked.
+  - kept atoms after minimisation (k = 1000): RMSD 0.21–0.23 Å, max 0.30–0.31 Å (tolerance 0.3).
+  - wall 22–32 s (PR 8: 3–7 s; mode B median 79–106 s): final minimisation 8–11 s (250–350
+    iterations, ~580 atoms), context energy ~10 s (3 fragments × 10 candidates).
+- 12-mer A6→F: mode A with minimisation ~5 s vs mode B ~3.6 s (B does no minimisation); the e2e test now
+  compares A without minimisation to B.
 - Half-done / uncommitted: none.
-- Exact next action: start PR 9 with `app/lib/embedding/minimize.py`, moving the force-field helpers
-  out of `app/lib/conformer_test.py`.
+- Exact next action: ask the user which pp-editor branch to use, then start PR 10 with
+  `useEmbeddingOptionsSchema`.
 
 ## Progress
 
@@ -85,8 +88,9 @@ Done when:
 | 7 — template model + rebuild plan | `a13c39e` (mirror `improvement/embedding-pr7-rebuild-plan`) | done (53 tests); report only, no embedding change |
 | 7b — chemistry-based residue identity (Q17) | `3d4fa49` (mirror `improvement/embedding-pr7b-chemistry-identity`) | done (+18 tests); report only |
 | 8 — fragments + grafting (mode A opt-in) | `b88a677` (mirror `improvement/embedding-pr8-local-rebuild`) | done (+28 tests); opt-in, Q18–Q20 |
-| 9 — minimisation + validation, A↔B fallbacks | — | **next** |
-| 10–12 — frontend (pp-editor) | — | |
+| 9 — minimisation + validation, A↔B fallbacks | `73fda35` (mirror `improvement/embedding-pr9-minimize-validate`) | done (+26 tests); Q21, Q22; 8FLQ mode A 0 clashes |
+| 10 — options dialog (pp-editor) | — | **next** |
+| 11–12 — frontend (pp-editor) | — | |
 | 13 — "after" benchmark, `local_rebuild` default | — | |
 | 14 — cleanup of `conformer.py` | — | |
 
@@ -143,7 +147,7 @@ for mode A:
 - Tests:
   `/home/nche/.virtualenvs/pypept-api/bin/python -m pytest -p no:cacheprovider tests --junitxml=/tmp/junit.xml -q`.
   - The output is noisy with Mongo logs, so read the counts from the junit XML.
-  - Expected after PR 8: **540 tests**, of which only these 2 fail (they failed before this work):
+  - Expected after PR 9: **566 tests**, of which only these 2 fail (they failed before this work):
     `tests/test_molecule_stereo_endpoints.py::test_stereo_analyze_and_apply_alanine` and
     `::test_stereo_apply_threonine_two_centers`.
 - Local Mongo at `localhost:27017`, db `pepedit`, holding the monomer library. `tests/test_template_mode_b.py`
@@ -209,10 +213,39 @@ for mode A:
   - Fragments use template-consistent bounds (`template.template_bounds`, skipped with a cis template).
   - Mode A logs a fallback when routed to B, with a `fallback_options` notice (B's resolved
     embedding); the log header and the job's stored `embedding_options` stay mode A's.
+- PR 9 (plan §2.1 *as delivered*, Q21, Q22):
+  - B → A runs only when the client sends `template.fallback_to_local_rebuild = true` (Q21); the log
+    header stays mode B's. Validation is attached to mode A results only; mode B output is unchanged.
+  - MMFF uses a distance-dependent dielectric (ε = 4r) and a 9 Å non-bonded list for both the context
+    and the final minimisation (speed: the full pair list cost ~30 % more for the same energy).
+  - Minimisation stops on an energy plateau (< 0.5 kcal/mol per 50 iterations): RDKit's force criterion
+    is rarely met with the flat-bottom restraints, and its energy criterion can fire on a stalled line
+    search (8FLQ mut3: "converged" at 50 iterations, 230 kcal/mol too high). `MinimizationResult.stop`
+    records why.
+  - Context energy: placed atoms within **6 Å** (not the whole molecule) of any candidate's grafted
+    atoms; 8 Å doubled the scoring time (~19 s on 8FLQ mut3) for the same choices.
+  - `CheckResult.severity` is the outcome (`info` when passed); `passed` is false on a warning too.
+    `validation` in the result is `{passed, round, checks}`.
+  - Omega: a bond is compared with the template only when its four atoms are restrained template atoms;
+    otherwise trans is expected within `omega_tolerance_deg` (cis on a tertiary N = warning).
+  - With `warn`, a fragment whose candidates all invert a stereocentre is grafted anyway; validation
+    then reports it. Embedding failures still fail (`warn` cannot produce a structure).
+  - `add_hydrogens_with_coords` was not added: `add_hydrogens_like` (PR 8) already does it.
+  - The prototype helpers stay in the local, untracked `app/lib/conformer_test.py`; `minimize.py` has
+    its own versions.
 
 ## Gotchas
 
-- `.gitignore` has a `lib/` rule, so new files under `app/lib/` need `git add -f`.
+- `.gitignore` has a `lib/` rule, so new files under `app/lib/` need `git add -f`. A `git add` that
+  lists tracked `app/lib/` paths without `-f` aborts the whole add. The ripgrep-based search tool also
+  skips `app/lib/`: use shell `grep -rn` there. `app/lib/conformer_test.py` is untracked (local
+  prototype): changes to it are not recoverable from git.
+- RDKit's BFGS keeps a dense inverse Hessian: one iteration on ~580 atoms (8FLQ with H) costs
+  ~30 ms whatever the number of fixed points. Fixed atoms do not shrink the problem; only a smaller
+  molecule does (hence the cut-out context for scoring).
+- Kept atoms move up to `restraint_tolerance` (flat bottom) in the final minimisation: end-to-end
+  checks of kept coordinates must allow tolerance + ε, or disable minimisation
+  (`minimization.enabled=false`) to check exact template coordinates.
 - `EmbedParameters` cannot be deep-copied. `build_embed_params` is the **only** place that creates one;
   a test enforces this.
 - `build_embed_params` raises if `timeout_s` is None and no explicit `timeout_s=` is given. Use
