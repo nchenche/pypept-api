@@ -2,7 +2,7 @@
 
 Plan: [`plan.md`](plan.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-11-17 (after PR 10)
+State: `active` · Last updated: 2026-11-17 (after PR 10, handoff)
 
 ## Next step
 
@@ -30,6 +30,9 @@ Deliverables (in `/home/nche/projects/pp-editor/frontend`):
 4. Open it from a "Log" icon on each `ConformerJobsPanel` row and from the live progress area.
 5. Vitest: log rendering from a fixture log (record one from the local API, as PR 10 did for the
    schema in `frontend/test/fixtures/`), download URL, `since_seq` polling.
+
+Out of scope: rebuild plan / pre-flight in `TemplateMappingSummary` (PR 12); any API change (the
+`embed_log` endpoint exists since PR 5); fixing the 4 known `useConformerJob` test failures or repo-wide lint.
 
 Done when: new tests pass and `npm test` shows only the 4 known failures; new files lint clean
 (`npx eslint --max-warnings 0 <files>`); the dialog shows a real job log from the local API.
@@ -88,34 +91,8 @@ Done when: new tests pass and `npm test` shows only the 4 known failures; new fi
 | 13 — "after" benchmark, `local_rebuild` default | — | |
 | 14 — cleanup of `conformer.py` | — | |
 
-### Benchmark after PR 6
-
-See the [comparison](bench/comparison-pr6.md). Successes are counted over 3 seeds per case, on the same
-machine and parallel load as the baseline.
-
-| Case group | Baseline | After PR 6 |
-|---|---|---|
-| 40-mers, no template (size-aware timeout, Q16) | 0/12 | **12/12**, median 314–465 s |
-| 8FLQ chain P, template (centring + mode B) | 0/12 | **12/12**, median 79–106 s |
-| 8FLQ chain P, no template | 12/12, median 108–1291 s | 12/12, median 57–83 s |
-| 30-mers, no template | 12/12 | 12/12, mixed timing |
-| Synthetic 30-mer templates | 18/18 | 17/18 |
-| Synthetic 40-mer templates (20-residue disulfide loop) | 1/18 | 9/18 |
-
-Every successful template result has 0 stereo mismatches. The remaining failures are the synthetic 40-mer
-templates:
-
-- **Native templates:** no attempt finishes within the ~134 s per-call timeout.
-- **Edited templates:** every embedded structure has a wrong stereocentre and is rejected.
-
-Mode A (PRs 7–9) targets these cases.
-
-Baseline highlights: [`bench/baseline-2026-11-13.md`](bench/baseline-2026-11-13.md). Two of them matter
-for mode A:
-
-- Unchanged residues end up with side chains 0.9–2.7 Å from the template, because only the backbone is
-  restrained.
-- Building a self-template for a 40-mer takes up to 22 min. These templates are cached.
+Benchmark after PR 6: summary and per-case tables in [`bench/comparison-pr6.md`](bench/comparison-pr6.md)
+(40-mers no template 0/12 → 12/12; 8FLQ template 0/12 → 12/12; synthetic 40-mer templates 1/18 → 9/18).
 
 ## Repository and branches
 
@@ -130,7 +107,7 @@ for mode A:
     progress by Mongo polling; `npm test`, `npm run lint`).
   - Both folders have a `.github/copilot-instructions.md` that points back to this workstream.
   - pp-editor branch: `improvement/conformer-generation-for-longer-peptides` (= `development` `a0201dd` +
-    docs `d3b1195`; the user chose to keep committing on it for PRs 10–12). Mirror each PR head to
+    docs `d3b1195`; the user chose to keep committing on it for PRs 10–12, Q23). Mirror each PR head to
     `improvement/embedding-pr<N>-<slug>` there too. Nothing pushed.
 - Related unmerged branches: see the plan, *Related unmerged branches*.
 
@@ -162,81 +139,13 @@ for mode A:
 
 ## Deviations from the plan
 
+Backend PRs 3–9: plan §16 *Deviations recorded during implementation*. Still relevant:
+
 - PR 10 (frontend): explicit-only switches handled as client defaults, settings stored as a diff from
   the preset, payload filtered by the endpoint's modes; details in plan §9 *As delivered (PR 10)*.
-- PR 3:
-  - `set_parameters` / `update_parameters` were **removed** rather than wrapped (no other user).
-  - `assign_chirality_geometric`, `embed_from_scaffold_mappings` and the demo code run at import were
-    also removed early (Q11 verified).
-  - A `num_conformers` option carries the legacy `num_confs`.
-  - The legacy `track_failures` / `verbose` keys are reported as notices and ignored.
-- PR 4: `debug_max_calls` default lowered from 200 to 20, because each single-iteration call is a full
-  attempt: about 15 s for a 20-mer and 38 s for a 30-mer.
-- PR 6: mode B sets `enforce_chirality=False` and checks stereo after embedding instead
-  (`template.reject_stereo_mismatch=True`, `validate.py`). RDKit enforcement made long restrained jobs fail
-  on `CHECK_CHIRAL_CENTERS2`.
-- PR 6: coordMap stays the default `restraint_mode`. `bounds_tolerance` gives an RMSD of about
-  1.3–1.6 Å, because its bounds are soft and mirror-symmetric.
 - `embedding_options_service.ENDPOINT_MODES` maps the template endpoint to `global_restrained` until
   PR 13; mode A runs only on an explicit `template.template_mode="local_rebuild"` (Q19,
   `template_job_mode`).
-- PR 7 (details in plan §2.1 and the *As delivered* notes of §4.2 and §4.4):
-  - `FragmentSpec` holds `chains` plus **global** residue indices (monomer index), so windows can span
-    chains.
-  - `classify_residues` takes `ChainMapping`s and `backbone_by_chain`; `merge_windows` takes `units`.
-  - `synthetic_caps` entries are dicts.
-  - Residue-name aliases come from an explicit table, not MODRES (dropped by standardisation) or gemmi
-    parents (DAL/AIB/MAA → ALA).
-  - Extra crosslink status `new`: a link between two fixed atoms that the template lacks rebuilds both
-    ends.
-  - `blocking` is set only when the plan routes to `local_rebuild`.
-  - A missing terminal OXT gives `rebuild_sidechain`.
-- PR 7b (Q17, plan §4.2 and §4.4 *As delivered (PR 7b)*):
-  - Residue and atom names no longer decide anything. Identity comes from a graph match plus
-    stereocentre and planarity checks against the template.
-  - The reasons `identity_changed` and `atom_match_failed` are gone. A changed side chain with an
-    unchanged backbone class is now `rebuild_sidechain` (`missing_atoms`, `extra_template_atoms`,
-    `sidechain_changed`, `stereo_changed`, `geometry_changed`) instead of `rebuild_full`. The anchors are
-    the same as before (backbone kept).
-  - Non-amino-acid monomers can be `keep`.
-  - Cuts are made at link atoms (`n_link`/`c_link`), which replace `n_neighbours`.
-  - The template's D/L and the `backbone_cb` anchors use the bond graph, not atom names.
-  - `template_mapping_report` always computes the plan. On an exception it sets
-    `rebuild_plan: null` + `rebuild_plan_error`, so the mapping report stays usable.
-
-- PR 8 (plan §2.1 *as delivered*, Q18–Q20):
-  - Synthetic ACE/NME caps are built from the neighbour's **real** link atoms (C/O/CA, N/CA[/CD]) without
-    anchors, not from new atoms: exact acetyl / N-methyl amide for amino acids, and chiral parity kept
-    for other links. Cap dicts in the plan gain `atoms` (labels in `to_dict` and warnings).
-  - Placement uses an in-house Kabsch (`graft.kabsch_transform`) instead of `AlignMol`; with < 3
-    anchors the conformer is only translated back from the centred frame.
-  - `score_in_context` takes a `GraftContext` (placed atoms, topological distances, radii) and also
-    rejects candidates that invert a stereocentre among the grafted atoms or their neighbours
-    (penalty 1e6, `FragmentRebuildError(reason="stereo_mismatch")` if all do). `energy` is `None` until
-    PR 9: score = 100·clash + anchor RMSD.
-  - Fragments use template-consistent bounds (`template.template_bounds`, skipped with a cis template).
-  - Mode A logs a fallback when routed to B, with a `fallback_options` notice (B's resolved
-    embedding); the log header and the job's stored `embedding_options` stay mode A's.
-- PR 9 (plan §2.1 *as delivered*, Q21, Q22):
-  - B → A runs only when the client sends `template.fallback_to_local_rebuild = true` (Q21); the log
-    header stays mode B's. Validation is attached to mode A results only; mode B output is unchanged.
-  - MMFF uses a distance-dependent dielectric (ε = 4r) and a 9 Å non-bonded list for both the context
-    and the final minimisation (speed: the full pair list cost ~30 % more for the same energy).
-  - Minimisation stops on an energy plateau (< 0.5 kcal/mol per 50 iterations): RDKit's force criterion
-    is rarely met with the flat-bottom restraints, and its energy criterion can fire on a stalled line
-    search (8FLQ mut3: "converged" at 50 iterations, 230 kcal/mol too high). `MinimizationResult.stop`
-    records why.
-  - Context energy: placed atoms within **6 Å** (not the whole molecule) of any candidate's grafted
-    atoms; 8 Å doubled the scoring time (~19 s on 8FLQ mut3) for the same choices.
-  - `CheckResult.severity` is the outcome (`info` when passed); `passed` is false on a warning too.
-    `validation` in the result is `{passed, round, checks}`.
-  - Omega: a bond is compared with the template only when its four atoms are restrained template atoms;
-    otherwise trans is expected within `omega_tolerance_deg` (cis on a tertiary N = warning).
-  - With `warn`, a fragment whose candidates all invert a stereocentre is grafted anyway; validation
-    then reports it. Embedding failures still fail (`warn` cannot produce a structure).
-  - `add_hydrogens_with_coords` was not added: `add_hydrogens_like` (PR 8) already does it.
-  - The prototype helpers stay in the local, untracked `app/lib/conformer_test.py`; `minimize.py` has
-    its own versions.
 
 ## Gotchas
 
