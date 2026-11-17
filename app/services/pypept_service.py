@@ -60,7 +60,7 @@ from app.lib.embedding.modes.local_rebuild import FragmentRebuildError, run_loca
 from app.lib.embedding.template_model import extract_slot_residues
 from app.lib.embedding.schedule import DebugSettings, fixed_seeds, legacy_seed
 from app.lib.embedding.validate import graph_stereo, stereo_mismatches
-from app.services.embedding_options_service import template_job_mode
+from app.services.embedding_options_service import local_rebuild_fallback_requested, template_job_mode
 
 from pypeptdb.log import get_logger
 
@@ -1496,7 +1496,12 @@ def generate_conformer_from_template(
     options are then resolved in mode ``local_rebuild``; the job falls back to mode B when the
     rebuild plan routes there, or on a fragment failure with
     ``template.on_fragment_failure = "fallback_global"``. ``report`` then also carries
-    ``rebuild_plan``, ``pipeline_mode`` and ``local_rebuild`` (per-fragment summary).
+    ``rebuild_plan``, ``pipeline_mode``, ``local_rebuild`` (per-fragment summary),
+    ``validation`` (final checks) and, when any, ``warnings``.
+
+    A failed mode B job runs mode A once when the client sends
+    ``template.fallback_to_local_rebuild = true`` explicitly (decision Q21). Neither fallback
+    chains back.
     """
     legacy_inputs = {"embed_params": embed_params, "mapping_ratios": mapping_ratios, "num_confs": num_confs}
     resolved = resolve_options(embedding_options, mode="global_restrained", **legacy_inputs)
@@ -1504,6 +1509,7 @@ def generate_conformer_from_template(
         resolve_options(embedding_options, mode="local_rebuild", **legacy_inputs)
         if template_job_mode(resolved) == "local_rebuild" else None
     )
+    fallback_to_a = resolved_a is None and local_rebuild_fallback_requested(resolved)
     started = resolved_a or resolved
     logger.info(
         f"Embedding options ({started.mode}, {started.fingerprint}): "
@@ -1545,7 +1551,7 @@ def generate_conformer_from_template(
     if progress_callback is not None:
         progress_callback({"stage": "mapping", "message": "Building template atom mappings"})
 
-    mapping_context: Dict[str, Any] | None = {} if resolved_a is not None else None
+    mapping_context: Dict[str, Any] | None = {} if (resolved_a is not None or fallback_to_a) else None
     atom_mappings_by_chain, mapping_report = build_template_mapping(
         pp_mol=pp_mol,
         n_chains=n_chains,
@@ -1588,6 +1594,17 @@ def generate_conformer_from_template(
             report=report, embed_log=embed_log, progress_callback=progress_callback,
             after_local_rebuild=resolved_a is not None,
         )
+        if not result and fallback_to_a:
+            # B -> A once (plan §5 Fallback); A never falls back to B again.
+            resolved_fb = resolve_options(embedding_options, mode="local_rebuild", **legacy_inputs)
+            _fallback_to_local(embed_log, resolved_fb)
+            rebuilt = _local_rebuild_job(
+                rd_mol, pp_mol, mapping_context, anchors, resolved_fb, resolved,
+                report=report, embed_log=embed_log, progress_callback=progress_callback,
+                after_global=True,
+            )
+            if rebuilt is not None:
+                rd_mol, result = rebuilt, [0]
 
     if not result:
         logger.error("Embedding failed for all conformers.")
@@ -1625,6 +1642,16 @@ def _fallback_to_global(
         )
 
 
+def _fallback_to_local(embed_log: EmbedLog | None, resolved_a: ResolvedOptions) -> None:
+    logger.info("Global restrained mode failed; falling back to the local rebuild mode")
+    if embed_log is not None:
+        embed_log.fallback("global_restrained", "local_rebuild", "global_restrained_failed")
+        embed_log.notice(
+            "fallback_options", mode=resolved_a.mode, fingerprint=resolved_a.fingerprint,
+            embedding=to_dict(resolved_a.options)["embedding"],
+        )
+
+
 def _local_rebuild_job(
     rd_mol: Mol,
     pp_mol: Molecule,
@@ -1636,10 +1663,14 @@ def _local_rebuild_job(
     report: Optional[dict],
     embed_log: EmbedLog | None,
     progress_callback: Callable[[dict[str, Any]], None] | None,
+    after_global: bool = False,
 ) -> Mol | None:
     """Mode A for a template job (plan §4.1). Returns the rebuilt molecule (same atoms as
     ``rd_mol``, one conformer in the template frame), or ``None`` when the job must run mode B
-    (plan routing, or ``on_fragment_failure="fallback_global"``)."""
+    (plan routing, or ``on_fragment_failure="fallback_global"``).
+
+    ``after_global``: A runs as the fallback of B and never falls back to B again; a plan
+    routed to B then returns ``None`` (the job fails) and a fragment failure is raised."""
     if progress_callback is not None:
         progress_callback({"stage": "planning", "message": "Building the local rebuild plan"})
     plan = template_rebuild_plan(rd_mol, pp_mol, mapping_context, resolved_a)
@@ -1657,6 +1688,11 @@ def _local_rebuild_job(
             ],
         })
     if plan.mode != "local_rebuild":
+        if after_global:
+            if embed_log is not None:
+                embed_log.notice("fallback_not_chained", from_mode="local_rebuild", to="global_restrained",
+                                 reason="rebuild_plan_routing", route_reasons=plan.route_reasons)
+            return None
         _fallback_to_global(embed_log, resolved_b, "rebuild_plan_routing", route_reasons=plan.route_reasons)
         return None
 
@@ -1680,6 +1716,11 @@ def _local_rebuild_job(
             embed_log.add({"type": "fragment_failure", "fragment_id": exc.fragment_id, "reason": exc.reason,
                            "message": str(exc), "details": exc.details})
         if resolved_a.options.template.on_fragment_failure == "fallback_global":
+            if after_global:
+                if embed_log is not None:
+                    embed_log.notice("fallback_not_chained", from_mode="local_rebuild", to="global_restrained",
+                                     reason="fragment_failure", fragment_id=exc.fragment_id)
+                raise
             _fallback_to_global(embed_log, resolved_b, "fragment_failure",
                                 fragment_id=exc.fragment_id, failure=exc.reason)
             return None
@@ -1687,6 +1728,9 @@ def _local_rebuild_job(
     if report is not None:
         report["pipeline_mode"] = "local_rebuild"
         report["local_rebuild"] = result.summary()
+        report["validation"] = result.validation
+        if result.warnings:
+            report["warnings"] = list(result.warnings)
     return result.mol
 
 
@@ -1790,8 +1834,9 @@ def _embed_global_restrained(
         )
 
     if not result and tpl_opts.fallback_to_local_rebuild and embed_log is not None and not after_local_rebuild:
-        # The B -> A fallback comes with PR 9.
-        embed_log.notice("fallback_unavailable", to="local_rebuild")
+        # The B -> A fallback runs only when the client asks for it (decision Q21).
+        if resolved.sources.get("template.fallback_to_local_rebuild") != "user":
+            embed_log.notice("fallback_skipped", to="local_rebuild", reason="not_requested")
 
     if not result:
         return result

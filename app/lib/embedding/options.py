@@ -144,7 +144,7 @@ class MinimizationOptions:
     enabled: bool = opt(True, kind="boolean", modes=_A)
     force_field: str = opt("MMFF94", kind="string", enum=("MMFF94", "MMFF94s", "UFF"), modes=_A)
     restraint_tolerance: float = opt(0.3, kind="number", minimum=0.0, maximum=2.0, unit="Å", advanced=True, modes=_A)
-    restraint_force_constant: float = opt(100.0, kind="number", minimum=1.0, maximum=10000.0,
+    restraint_force_constant: float = opt(1000.0, kind="number", minimum=1.0, maximum=10000.0,
                                           unit="kcal/mol/Å²", advanced=True, modes=_A)
     max_iterations: int = opt(2000, kind="integer", minimum=0, maximum=100000, advanced=True, modes=_A)
     context_minimize_steps: int = opt(200, kind="integer", minimum=0, maximum=10000, advanced=True, modes=_A)

@@ -254,6 +254,10 @@ def generate_conformer_from_template_task(self, job_id: str, payload: dict[str, 
             result_ref["pipeline_mode"] = report["pipeline_mode"]
         if report.get("local_rebuild"):
             result_ref["local_rebuild"] = report["local_rebuild"]
+        if report.get("validation"):
+            result_ref["validation"] = report["validation"]
+        if report.get("warnings"):
+            result_ref["warnings"] = report["warnings"]
 
         update_job(
             job_id=job_id,

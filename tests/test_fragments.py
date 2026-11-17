@@ -14,6 +14,7 @@ from rdkit.Geometry import Point3D
 from app.lib.embedding.fragments import extract_fragment, residue_atoms_from_pdb_info
 from app.lib.embedding.graft import (
     ANCHOR_RMSD_FLAG,
+    ContextEnergy,
     GraftContext,
     graft,
     graft_atoms_for,
@@ -295,6 +296,51 @@ def test_score_prefers_the_clash_free_candidate():
     assert by_id[good].score < by_id[bad].score
     assert "clash" in by_id[bad].flags and by_id[bad].worst_clashes
     assert min(cands, key=lambda c: c.score).conf_id == good
+
+
+def _clashing_candidates(full):
+    spec = _spec(full)
+    frag = extract_fragment(full, spec)
+    good, bad = _source_conformer(frag, full), _source_conformer(frag, full)
+    graft_set = graft_atoms_for(frag, _res(full), "targets")
+    ctx = _context(full, spec, graft_set)
+    cz, victim = _atom(full, 3, "CZ"), _atom(full, 7, "CA")
+    p = np.array(_xyz(full, victim)) + 0.6
+    frag.mol.GetConformer(bad).SetAtomPosition(frag.full_to_frag[cz], Point3D(*p))
+    return frag, ctx, graft_set, good, bad, cz
+
+
+def test_context_energy_scores_and_relaxes_the_candidates():
+    full = _embedded()
+    frag, ctx, graft_set, good, bad, cz = _clashing_candidates(full)
+    cands = place_candidates(frag, [good, bad])
+    before = {c.conf_id: np.array(frag.mol.GetConformer(c.conf_id).GetAtomPosition(frag.full_to_frag[cz]))
+              for c in cands}
+    energy = ContextEnergy(ctx, frag, graft_set, [c.conf_id for c in cands], force_field="MMFF94", steps=200)
+    assert set(graft_set) <= set(energy.atoms)
+    scored = {c.conf_id: score_in_context(ctx, frag, c, graft_set, clash_factor=0.7, energy=energy)
+              for c in cands}
+    assert energy.used_force_field == "MMFF94"
+    assert all(c.energy is not None and "energy_unavailable" not in c.flags for c in scored.values())
+    assert scored[good].energy < scored[bad].energy and scored[good].score < scored[bad].score
+    # The minimised coordinates are kept in the fragment conformer (and would be grafted).
+    after = np.array(frag.mol.GetConformer(bad).GetAtomPosition(frag.full_to_frag[cz]))
+    assert np.linalg.norm(after - before[bad]) > 0.1
+    anchors = sorted(frag.anchor_points)
+    for i in anchors:   # anchors are never moved by the context minimisation
+        p = frag.mol.GetConformer(bad).GetAtomPosition(i)
+        assert (p - frag.anchor_points[i]).Length() < 1e-3
+
+
+def test_context_energy_zero_steps_is_a_single_point():
+    full = _embedded()
+    frag, ctx, graft_set, good, _bad, cz = _clashing_candidates(full)
+    cand, = place_candidates(frag, [good])
+    p0 = np.array(frag.mol.GetConformer(good).GetAtomPosition(frag.full_to_frag[cz]))
+    energy = ContextEnergy(ctx, frag, graft_set, [good], steps=0)
+    score_in_context(ctx, frag, cand, graft_set, clash_factor=0.7, energy=energy)
+    assert cand.energy is not None
+    assert np.allclose(frag.mol.GetConformer(good).GetAtomPosition(frag.full_to_frag[cz]), p0, atol=1e-6)
 
 
 def test_inverted_centre_is_flagged_and_never_preferred():

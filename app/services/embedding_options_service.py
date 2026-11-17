@@ -31,6 +31,14 @@ def template_job_mode(resolved: opts.ResolvedOptions) -> str:
     return ENDPOINT_MODES["generate_3d_from_template"]
 
 
+def local_rebuild_fallback_requested(resolved: opts.ResolvedOptions) -> bool:
+    """A failed global restrained job falls back to local rebuild only when the client sent
+    ``template.fallback_to_local_rebuild = true`` explicitly (decision Q21, like Q19)."""
+    return bool(resolved.options.template.fallback_to_local_rebuild) and (
+        resolved.sources.get("template.fallback_to_local_rebuild") == "user"
+    )
+
+
 def schema_payload() -> Dict[str, Any]:
     """Everything the frontend needs to build the options form and explain failure causes."""
     caps = get_capabilities()

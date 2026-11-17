@@ -229,12 +229,22 @@ Related endpoints:
   `embedding_options.template.template_mode = "local_rebuild"` explicitly runs the local rebuild
   instead (opt-in until it becomes the default): unchanged residues keep their template coordinates,
   each fragment of the plan is embedded with its anchors as coordMap, superposed on the template,
-  scored against the atoms already placed (clashes, stereo) and grafted; hydrogens are then added
-  without minimisation. The job uses the global restrained mode when the plan routes there, or after a
-  fragment failure with `template.on_fragment_failure = "fallback_global"` (logged as a fallback);
-  otherwise a fragment failure fails the job (`FragmentRebuildError`), as does a blocking plan
-  (`RebuildPlanError`). The log gets one `rebuild_plan` entry, one `fragment_result` entry per
-  fragment, and `result_ref` gets `pipeline_mode` and `local_rebuild` (per-fragment summary).
+  scored against the atoms already placed (clashes, stereo, and the force-field energy after a short
+  local minimisation) and grafted. Hydrogens are then added and the whole molecule is minimised
+  (MMFF94, UFF fallback) with flat-bottom position restraints on every template atom
+  (`minimization.restraint_tolerance`, `restraint_force_constant`). The structure is then validated:
+  stereo, peptide ω (against the template), clashes and template fidelity. On a validation error,
+  each fragment involved is grafted once more with its next-best candidate. The job uses the global
+  restrained mode when the plan routes there, or after a fragment failure with
+  `template.on_fragment_failure = "fallback_global"` (logged as a fallback). With `warn`, a structure
+  that fails validation is returned with the failed checks. Otherwise a fragment or validation failure
+  fails the job (`FragmentRebuildError`), as does a blocking plan (`RebuildPlanError`). The log gets
+  one `rebuild_plan` entry, one `fragment_result` entry per fragment, and `minimization` and
+  `validation` entries. `result_ref` gets `pipeline_mode`, `local_rebuild` (per-fragment summary),
+  `validation` (`{passed, round, checks}`) and, when there are any, `warnings`.
+  A global restrained job that fails runs the local rebuild once when the client sends
+  `embedding_options.template.fallback_to_local_rebuild = true` explicitly. Neither fallback chains
+  back.
 
 ### 3.3 Scaffold template upload
 

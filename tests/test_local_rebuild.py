@@ -168,19 +168,20 @@ def _entries(log, kind, code=None):
 
 
 def test_ala_to_phe_rebuilds_one_fragment_and_keeps_the_rest(library, monkeypatch):
-    ok, mol, log, report, events, elapsed_a = _run(monkeypatch, MUTANT, OPT_IN)
+    ok, mol, log, report, events, _elapsed = _run(monkeypatch, MUTANT, OPT_IN)
     assert ok and mol is not None
     assert report["pipeline_mode"] == "local_rebuild" and log.header["mode"] == "local_rebuild"
     plan = report["rebuild_plan"]
     assert plan["mode"] == "local_rebuild" and [f["targets"] for f in plan["fragments"]] == [["F6"]]
 
-    # Kept atoms (all residues but F6, plus the anchored F6 backbone) sit exactly on the template.
+    # Kept atoms (all residues but F6, plus the anchored F6 backbone) stay on the template, within the
+    # restraint tolerance of the final minimisation (0.3 Å flat bottom).
     dev = _kept_deviation(mol, _self_template(TEMPLATE)[0], skip_residues=(6,))
-    assert len(dev) > 80 and dev.max() < 0.3
+    assert len(dev) > 80 and np.sqrt((dev ** 2).mean()) < 0.3 and dev.max() < 0.3 + 0.1
     backbone = _kept_deviation(mol, "\n".join(
         ln for ln in _self_template(TEMPLATE)[0].splitlines()
         if ln[22:26].strip() == "6" and ln[12:16].strip() in ("N", "CA", "C", "O")))
-    assert len(backbone) == 4 and backbone.max() < 1e-3
+    assert len(backbone) == 4 and backbone.max() < 0.3 + 0.1
 
     assert stereo_mismatches(mol, graph_stereo(mol)) == []
     assert any(a.GetAtomicNum() == 1 for a in mol.GetAtoms())
@@ -192,22 +193,50 @@ def test_ala_to_phe_rebuilds_one_fragment_and_keeps_the_rest(library, monkeypatc
     result, = _entries(log, "fragment_result")
     assert result["targets"] == ["F6"] and result["chosen"]["anchor_rmsd"] < 0.5
     assert result["grafted_atoms"] == 7                      # the Phe side chain
+    assert result["chosen"]["energy"] is not None and result["context_force_field"] == "MMFF94"
     assert report["local_rebuild"]["fragments"][0]["fragment_id"] == "F1"
     assert _entries(log, "notice", "local_rebuild_done")
     assert any(e.get("pipeline_mode") == "local_rebuild" for e in events)
 
-    # Runtime: much lower than the global restrained mode on the same job.
+    # Restrained minimisation, then every check recorded in the log and in the report.
+    mini, = _entries(log, "minimization")
+    assert mini["force_field"] == "MMFF94" and mini["energy_after"] < mini["energy_before"]
+    validation, = _entries(log, "validation")
+    assert validation["scope"] == "final" and validation["passed"]
+    assert [c["name"] for c in validation["checks"]] == ["stereo", "omega", "clashes", "template_rmsd"]
+    assert report["validation"]["passed"] and report["validation"]["checks"] == validation["checks"]
+    assert report["local_rebuild"]["validation_passed"] and "warnings" not in report
+    omega = next(c for c in validation["checks"] if c["name"] == "omega")
+    assert omega["details"]["measured"] == 11
+    assert {"minimization", "validation"} <= {e.get("stage") for e in events}
+
+    # Runtime: the rebuild itself is much faster than the global restrained mode on the same job
+    # (mode B has no minimisation; on a 12-mer A's final minimisation alone costs ~1.7 s).
+    ok_a, *_rest, elapsed_a = _run(monkeypatch, MUTANT, {**OPT_IN, "minimization": {"enabled": False}})
     ok_b, _mol_b, _log_b, report_b, _ev, elapsed_b = _run(monkeypatch, MUTANT)
-    assert ok_b and report_b["pipeline_mode"] == "global_restrained" and "rebuild_plan" not in report_b
+    assert ok_a and ok_b and report_b["pipeline_mode"] == "global_restrained" and "rebuild_plan" not in report_b
     assert elapsed_a < elapsed_b
 
 
 def test_unchanged_design_keeps_every_atom(library, monkeypatch):
-    ok, mol, log, report, _ev, _t = _run(monkeypatch, TEMPLATE, OPT_IN, no_hydrogens=True)
+    options = {"template": {"template_mode": "local_rebuild"}, "minimization": {"enabled": False}}
+    ok, mol, log, report, _ev, _t = _run(monkeypatch, TEMPLATE, options, no_hydrogens=True)
     assert ok and report["pipeline_mode"] == "local_rebuild"
     assert report["rebuild_plan"]["fragments"] == [] and not _entries(log, "embed_call")
     dev = _kept_deviation(mol, _self_template(TEMPLATE)[0])
     assert len(dev) == mol.GetNumAtoms() and dev.max() < 1e-3
+    mini, = _entries(log, "minimization")
+    assert mini["skipped"] and mini["fallback_reason"] == "disabled"
+    assert report["validation"]["passed"] and "warnings" not in report
+
+
+def test_unchanged_design_is_minimised_within_the_restraint_tolerance(library, monkeypatch):
+    ok, mol, log, report, _ev, _t = _run(monkeypatch, TEMPLATE, OPT_IN, no_hydrogens=True)
+    assert ok and report["validation"]["passed"]
+    dev = _kept_deviation(mol, _self_template(TEMPLATE)[0])
+    assert len(dev) == mol.GetNumAtoms() and dev.max() < 0.3 + 0.1
+    rmsd_check = next(c for c in report["validation"]["checks"] if c["name"] == "template_rmsd")
+    assert rmsd_check["passed"] and rmsd_check["details"]["n_atoms"] == mol.GetNumAtoms()
 
 
 @pytest.mark.parametrize("anchor_atom_set", ["backbone", "backbone_cb", "flank_heavy"])
@@ -260,3 +289,116 @@ def test_fragment_failure_with_fallback_global_runs_mode_b(library, monkeypatch)
     assert failure["details"]["attempts"] == 2
     assert log.summary()["fallbacks"] == [
         {"from": "local_rebuild", "to": "global_restrained", "reason": "fragment_failure"}]
+
+
+# --------------------------------------------------------------------------
+# Validation outcome (§4.8) and the B -> A fallback (§5)
+# --------------------------------------------------------------------------
+
+def _failing_validation(monkeypatch, *, fail_rounds):
+    """Replace the checks: an error on every atom for the first ``fail_rounds`` calls."""
+    from app.lib.embedding.validate import CheckResult
+
+    real = mode_a.validate_structure
+    calls = []
+
+    def fake(reference, mol3d, **kw):
+        calls.append(1)
+        checks = real(reference, mol3d, **kw)
+        if len(calls) <= fail_rounds:
+            checks[2] = CheckResult("clashes", False, "error", {"injected": True},
+                                    atoms=list(range(mol3d.GetNumAtoms())))
+        return checks
+
+    monkeypatch.setattr(mode_a, "validate_structure", fake)
+    return calls
+
+
+def test_validation_error_retries_the_fragment_with_its_next_best_candidate(library, monkeypatch):
+    calls = _failing_validation(monkeypatch, fail_rounds=1)
+    ok, mol, log, report, _ev, _t = _run(monkeypatch, MUTANT, OPT_IN)
+    assert ok and mol is not None and len(calls) == 2
+    first, second = _entries(log, "validation")
+    assert not first["passed"] and first["failing_fragments"] == ["F1"] and second["passed"]
+    assert len(_entries(log, "minimization")) == 2
+    retry, = _entries(log, "fragment_retry")
+    assert retry["fragment_id"] == "F1" and retry["checks"] == ["clashes"]
+    assert retry["chosen"]["conf_id"] != retry["previous"]["conf_id"]
+    assert report["local_rebuild"]["retries"] == ["F1"] and report["local_rebuild"]["fragments"][0]["retried"]
+    assert report["validation"]["passed"] and report["validation"]["round"] == 2
+
+
+def test_validation_error_fails_the_job_by_default(library, monkeypatch):
+    _failing_validation(monkeypatch, fail_rounds=99)
+    with pytest.raises(FragmentRebuildError) as exc:
+        _run(monkeypatch, MUTANT, OPT_IN)
+    assert exc.value.reason == "validation_failed" and exc.value.fragment_id == "F1"
+    assert "F1" in str(exc.value) and "clashes" in str(exc.value)
+    assert exc.value.details["retries"] == ["F1"]
+
+
+def test_validation_error_with_warn_returns_the_structure(library, monkeypatch):
+    _failing_validation(monkeypatch, fail_rounds=99)
+    options = {"template": {"template_mode": "local_rebuild", "on_fragment_failure": "warn"}}
+    ok, mol, log, report, _ev, _t = _run(monkeypatch, MUTANT, options)
+    assert ok and mol is not None and report["pipeline_mode"] == "local_rebuild"
+    assert not report["validation"]["passed"]
+    failed = [c["name"] for c in report["validation"]["checks"] if c["severity"] == "error"]
+    assert failed == ["clashes"]
+    warning, = report["warnings"]
+    assert warning["code"] == "validation_failed" and warning["fragments"] == ["F1"]
+    assert not _entries(log, "fragment_failure") and not log.summary()["fallbacks"]
+
+
+def _failing_mode_b(monkeypatch):
+    from app.services import pypept_service
+
+    monkeypatch.setattr(pypept_service, "embed_with_iterative_coordmap", lambda *a, **k: [])
+
+
+def test_mode_b_failure_falls_back_to_local_rebuild_when_requested(library, monkeypatch):
+    _failing_mode_b(monkeypatch)
+    ok, mol, log, report, _ev, _t = _run(monkeypatch, MUTANT, {"template": {"fallback_to_local_rebuild": True}})
+    assert ok and mol is not None
+    assert log.header["mode"] == "global_restrained" and report["pipeline_mode"] == "local_rebuild"
+    assert log.summary()["fallbacks"] == [
+        {"from": "global_restrained", "to": "local_rebuild", "reason": "global_restrained_failed"}]
+    assert _entries(log, "notice", "fallback_options")[0]["details"]["mode"] == "local_rebuild"
+    assert {c["mode"] for c in _entries(log, "embed_call")} == {"local_rebuild"}
+    assert report["validation"]["passed"]
+
+
+def test_mode_b_failure_without_the_explicit_flag_fails(library, monkeypatch):
+    _failing_mode_b(monkeypatch)
+    ok, mol, log, report, _ev, _t = _run(monkeypatch, MUTANT)
+    assert not ok and mol is None
+    assert not log.summary()["fallbacks"] and "rebuild_plan" not in report
+    skipped, = _entries(log, "notice", "fallback_skipped")
+    assert skipped["details"] == {"to": "local_rebuild", "reason": "not_requested"}
+
+
+def test_fallbacks_never_chain(library, monkeypatch):
+    _failing_mode_b(monkeypatch)
+    # B fails -> A, whose plan routes back to B: the job fails.
+    options = {"template": {"fallback_to_local_rebuild": True, "max_rebuild_fraction": 0.0}}
+    ok, _mol, log, _report, _ev, _t = _run(monkeypatch, MUTANT, options)
+    assert not ok
+    assert [f["to"] for f in log.summary()["fallbacks"]] == ["local_rebuild"]
+    assert _entries(log, "notice", "fallback_not_chained")[0]["details"]["reason"] == "rebuild_plan_routing"
+
+    # A fails -> B (fallback_global), B fails: no second A even with the flag set.
+    _failing_embed(monkeypatch)
+    options = {"template": {"template_mode": "local_rebuild", "on_fragment_failure": "fallback_global",
+                            "fallback_to_local_rebuild": True, "fragment_attempts": 1}}
+    ok, _mol, log, _report, _ev, _t = _run(monkeypatch, MUTANT, options)
+    assert not ok
+    assert [f["to"] for f in log.summary()["fallbacks"]] == ["global_restrained"]
+
+
+def test_fragment_failure_after_mode_b_is_not_chained(library, monkeypatch):
+    _failing_mode_b(monkeypatch)
+    _failing_embed(monkeypatch)
+    options = {"template": {"fallback_to_local_rebuild": True, "on_fragment_failure": "fallback_global",
+                            "fragment_attempts": 1}}
+    with pytest.raises(FragmentRebuildError):
+        _run(monkeypatch, MUTANT, options)

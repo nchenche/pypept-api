@@ -50,6 +50,14 @@ Context: written after a read-only exploration of both repositories and a few RD
 | Q19 | Opt-in trigger | Mode A runs only when the client sends `embedding_options.template.template_mode = "local_rebuild"` **explicitly** (option source `user`; `embedding_options_service.template_job_mode`). The field's schema default is already `local_rebuild`, so the default value alone does not switch mode. Plan routing (rebuild fraction, unmapped chain) falls back to mode B, logged. |
 | Q20 | `on_fragment_failure` in PR 8 | `fail` (`FragmentRebuildError`) and `fallback_global` (mode B once, logged; B never falls back to A in the same job) are implemented. `warn` needs PR 9 validation; until then a fragment without any conformer cannot give a structure, so `warn` behaves like `fail`. |
 
+### Decisions taken during implementation (PR 9, 2026-11-17)
+
+| # | Topic | Decision |
+|---|---|---|
+| Q21 | B → A fallback trigger | A failed mode B job runs mode A once **only when the client sends `template.fallback_to_local_rebuild = true` explicitly** (option source `user`; `embedding_options_service.local_rebuild_fallback_requested`), like Q19. The schema default (`true`) alone does nothing; the log then gets a `fallback_skipped` notice. Asked by the user: mode choice comes from the client. Idea for PR 13: default to mode B below N residues and mode A above, with an automatic switch exposed as a UI setting. |
+| Q22 | Restraint force constant | `minimization.restraint_force_constant` default **1000** kcal/mol/Å² (was 100). With 100 the kept atoms of 8FLQ moved up to 0.34–0.39 Å for a 0.3 Å tolerance; with 1000, 0.30–0.31 Å at the same speed and with the same clash results. |
+| — | `warn` outcome | Failed checks go to `result_ref.validation` and the warnings to `result_ref.warnings` (the job document schema is unchanged). |
+
 ### Related unmerged branches (found during implementation)
 
 | Branch | Content | How this plan handles it |
@@ -527,22 +535,31 @@ def run_local_rebuild(rd_mol_h, plan: RebuildPlan, resolved, *, force_trans_amid
                       embed_log=None, progress=None) -> LocalRebuildResult
      # raises RebuildPlanError (blocking plan, Q7) / FragmentRebuildError (reason, fragment_id; Q6)
 
-# minimize.py
+# minimize.py  (as delivered in PR 9)
 @dataclass
 class MinimizationResult:
-    force_field: str; converged: bool; n_iter: int; energy_before: float; energy_after: float
-    restrained_atoms: int; fallback_reason: str | None
-def add_hydrogens_with_coords(heavy: Chem.Mol) -> Chem.Mol         # AddHs(addCoords=True, addResidueInfo=True)
+    force_field: str | None; converged: bool; n_iter: int; energy_before: float | None; energy_after: float | None
+    restrained_atoms: int; fallback_reason: str | None; skipped: bool; stop: str | None; elapsed_s: float
+def set_force_field(mol, force_field="MMFF94", *, conf_id=-1, mmff_props=None) -> (ff, name, fallback_reason)
+     # MMFF94/MMFF94s (ε = 4r, 9 Å non-bonded list) -> UFF -> None; ignoreInterfragInteractions=False
+def minimize_with_ff(ff, max_iterations, *, chunk=50, plateau=0.5) -> (converged, n_iter, stop)
+     # stops on an energy plateau (< 0.5 kcal/mol per 50 iterations)
 def minimize_with_position_restraints(mol, restrained: dict[int, Point3D], opts: MinimizationOptions) -> MinimizationResult
+def minimize_movable(mol, movable, *, steps, force_field, mmff_props=None) -> (energy, force_field)   # context energy
+# (hydrogens: modes/local_rebuild.add_hydrogens_like, PR 8)
 
-# validate.py
+# validate.py  (as delivered in PR 9)
 @dataclass
 class CheckResult:
     name: str; passed: bool; severity: Literal["info", "warning", "error"]; details: dict
-def check_stereo(reference: Chem.Mol, mol3d: Chem.Mol) -> CheckResult
+    atoms: list[int]       # atoms behind the error-level findings (fragment attribution; not serialised)
+def check_stereo(reference: Chem.Mol, mol3d: Chem.Mol) -> CheckResult          # centres + E/Z double bonds
 def check_omegas(mol3d, peptide_bonds, template_omegas, tol_deg) -> CheckResult
 def check_clashes(mol3d, *, factor: float, severe_factor: float) -> CheckResult
-def check_template_rmsd(mol3d, kept_atoms: dict[int, Point3D]) -> CheckResult
+def check_template_rmsd(mol3d, kept_atoms: dict[int, Point3D], *, tolerance) -> CheckResult
+# graft.py (PR 9): ContextEnergy(ctx, frag, graft_atoms, conf_ids, *, force_field, steps, cutoff=6 Å);
+#   score_in_context(..., energy=ContextEnergy) -> score = energy + 100·clash + anchor_rmsd
+# modes/local_rebuild.py (PR 9): peptide_bonds(heavy, units, fixed), validate_structure(...)
 
 # bounds.py
 def template_bounds_matrix(mol, anchors: dict[int, Point3D], tolerance: float
@@ -613,7 +630,7 @@ class MinimizationOptions:
     enabled: bool = True
     force_field: Literal["MMFF94", "MMFF94s", "UFF"] = "MMFF94"   # MMFF* → UFF fallback if params missing
     restraint_tolerance: float = 0.3          # Å, flat-bottom (maxDispl)
-    restraint_force_constant: float = 100.0   # kcal/mol/Å²
+    restraint_force_constant: float = 1000.0  # kcal/mol/Å² (Q22; was 100)
     max_iterations: int = 2000
     context_minimize_steps: int = 200         # short local relaxation used for candidate scoring
 
@@ -1090,6 +1107,9 @@ This tells the user, *before* the run, why mode B is likely to fail.
 
 On failure, if `fallback_to_local_rebuild=True`, mode A runs once. If A then fails, the job fails: a
 fallback never chains back, whatever `on_fragment_failure` says.
+
+*As delivered (PR 9, Q21):* the flag must be sent explicitly by the client; a plan of the fallback A that
+routes to B, or an A fragment failure with `fallback_global`, logs `fallback_not_chained`.
 
 ---
 
@@ -1573,3 +1593,6 @@ shared `scaffolds` collection or the scaffold folder.
 None: every question from rounds 1 and 2 is resolved (see the decision tables at the top).
 
 Q16 (no-template default timeout) is resolved: size-aware, implemented in PR 6 (see *Decision taken (round 3)*).
+
+For PR 13 (raised with Q21): choose the default template mode by peptide length (B below N residues,
+A above), with an automatic switch exposed as a UI setting.

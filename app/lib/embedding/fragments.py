@@ -65,6 +65,50 @@ def fragment_atom_set(spec: FragmentSpec, residue_atoms: Mapping[int, Sequence[i
     return window | extra | caps, window, caps
 
 
+def cut_submol(
+    mol_heavy: Chem.Mol,
+    keep: Iterable[int],
+    *,
+    keep_conformer: bool = False,
+) -> Tuple[Chem.Mol, Dict[int, int], List[int]]:
+    """Heavy-atom sub-molecule of ``keep`` (sanitised, no explicit H atoms).
+
+    Returns ``(submol, sub_to_full, cut atoms as full indices)``. Atoms that lose a heavy
+    neighbour get their valence completed with implicit hydrogens and lose their chiral tag; the
+    others keep the H counts and formal charges of ``mol_heavy``. The cut is made on the Kekulé
+    form: a cut through an aromatic system would otherwise leave aromatic atoms outside a ring.
+    """
+    keep = set(int(a) for a in keep)
+    src = Chem.Mol(mol_heavy)
+    if not keep_conformer:
+        src.RemoveAllConformers()
+    Chem.Kekulize(src, clearAromaticFlags=True)
+    for atom in src.GetAtoms():
+        atom.SetIntProp(FULL_IDX_PROP, atom.GetIdx())
+
+    cut = sorted(
+        a for a in keep
+        if any(nb.GetIdx() not in keep for nb in src.GetAtomWithIdx(a).GetNeighbors())
+    )
+    rw = Chem.RWMol(src)
+    for idx in sorted(set(range(src.GetNumAtoms())) - keep, reverse=True):
+        rw.RemoveAtom(idx)
+
+    sub_to_full: Dict[int, int] = {}
+    cut_set = set(cut)
+    for atom in rw.GetAtoms():
+        full = atom.GetIntProp(FULL_IDX_PROP)
+        sub_to_full[atom.GetIdx()] = full
+        if full in cut_set:
+            atom.SetNoImplicit(False)
+            atom.SetNumExplicitHs(0)
+            atom.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
+            atom.SetNumRadicalElectrons(0)
+    sub = rw.GetMol()
+    Chem.SanitizeMol(sub)
+    return sub, sub_to_full, cut
+
+
 def extract_fragment(
     rd_mol_heavy: Chem.Mol,
     spec: FragmentSpec,
@@ -87,33 +131,7 @@ def extract_fragment(
     if missing_anchors:
         raise ValueError(f"fragment {spec.fragment_id}: anchors outside the fragment {missing_anchors}")
 
-    src = Chem.Mol(rd_mol_heavy)
-    src.RemoveAllConformers()
-    # Kekulé form: a cut through an aromatic system would otherwise leave aromatic atoms outside a ring.
-    Chem.Kekulize(src, clearAromaticFlags=True)
-    for atom in src.GetAtoms():
-        atom.SetIntProp(FULL_IDX_PROP, atom.GetIdx())
-
-    cut = sorted(
-        a for a in keep
-        if any(nb.GetIdx() not in keep for nb in src.GetAtomWithIdx(a).GetNeighbors())
-    )
-    rw = Chem.RWMol(src)
-    for idx in sorted(set(range(src.GetNumAtoms())) - keep, reverse=True):
-        rw.RemoveAtom(idx)
-
-    frag_to_full: Dict[int, int] = {}
-    cut_set = set(cut)
-    for atom in rw.GetAtoms():
-        full = atom.GetIntProp(FULL_IDX_PROP)
-        frag_to_full[atom.GetIdx()] = full
-        if full in cut_set:
-            atom.SetNoImplicit(False)
-            atom.SetNumExplicitHs(0)
-            atom.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
-            atom.SetNumRadicalElectrons(0)
-    frag = rw.GetMol()
-    Chem.SanitizeMol(frag)
+    frag, frag_to_full, cut = cut_submol(rd_mol_heavy, keep)
     frag = Chem.AddHs(frag, addCoords=False)
     full_to_frag = {full: f for f, full in frag_to_full.items()}
 

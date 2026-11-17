@@ -1,9 +1,12 @@
-"""Placement, scoring and grafting of fragment conformers (plan §4.6, PR 8).
+"""Placement, scoring and grafting of fragment conformers (plan §4.6, PR 8; energy term PR 9).
 
 Conformers are embedded around the anchors' centroid, superposed onto the template anchor
 points, scored in the context of the atoms already placed in the full molecule, and the best one
-is copied into the full molecule. The force-field term of the score (context minimisation) comes
-with the minimisation step (PR 9); until then ``energy`` stays ``None``.
+is copied into the full molecule.
+
+The energy term (:class:`ContextEnergy`) minimises the grafted atoms for
+``context_minimize_steps`` in their placed neighbourhood (every other atom fixed) and keeps the
+minimised coordinates in the fragment conformer, so the chosen candidate is grafted relaxed.
 """
 
 from __future__ import annotations
@@ -16,7 +19,8 @@ from rdkit import Chem
 from rdkit.Chem import rdMolTransforms
 from rdkit.Geometry import Point3D
 
-from app.lib.embedding.fragments import Fragment
+from app.lib.embedding.fragments import Fragment, cut_submol
+from app.lib.embedding.minimize import MMFF_VARIANTS, hydrogens_of, minimize_movable, mmff_properties
 from app.lib.embedding.validate import stereo_mismatches
 
 ANCHOR_RMSD_FLAG = 0.5     # Å; a candidate above this is flagged (§4.6)
@@ -24,6 +28,7 @@ CLASH_WEIGHT = 100.0       # w in score = energy + w * clash_score
 STEREO_PENALTY = 1e6       # a candidate that inverts a stereocentre is never preferred
 MIN_BOND_SEPARATION = 4    # clash pairs must be more than three bonds apart
 MAX_REPORTED_CLASHES = 10
+CONTEXT_CUTOFF = 6.0       # Å; placed atoms this close to a grafted atom of any candidate form the context
 
 
 @dataclass
@@ -46,6 +51,8 @@ class Candidate:
         out["anchor_rmsd"] = round(self.anchor_rmsd, 4)
         out["clash_score"] = round(self.clash_score, 4)
         out["score"] = round(self.score, 4)
+        if self.energy is not None:
+            out["energy"] = round(self.energy, 3)
         return out
 
 
@@ -126,11 +133,81 @@ def _candidate_positions(frag: Fragment, conf_id: int, atoms: Iterable[int]) -> 
     return {a: np.array(list(conf.GetAtomPosition(frag.full_to_frag[a]))) for a in atoms}
 
 
+class ContextEnergy:
+    """Force-field energy of a fragment's grafted atoms in their placed neighbourhood (§4.6).
+
+    The context is the grafted atoms plus every placed atom within ``cutoff`` of a grafted atom
+    of any candidate, so all candidates of a fragment share one topology (energies compare, and
+    the MMFF typing is done once). Cut bonds are completed with hydrogens; hydrogens are placed
+    with ``addCoords``. Only the grafted atoms and their hydrogens move.
+    """
+
+    def __init__(self, ctx: "GraftContext", frag: Fragment, graft_atoms: Iterable[int],
+                 conf_ids: Iterable[int], *, force_field: str = "MMFF94", steps: int = 200,
+                 cutoff: float = CONTEXT_CUTOFF):
+        self.graft = sorted(graft_atoms)
+        self.steps = int(steps)
+        self.force_field = force_field
+        self.used_force_field: Optional[str] = None
+        self._props: Any = None
+        self._typed = False
+        others = sorted(ctx.placed - set(self.graft))
+        near: Set[int] = set()
+        if self.graft and others:
+            cand = np.concatenate([
+                np.array(list(_candidate_positions(frag, cid, self.graft).values())) for cid in conf_ids
+            ]) if conf_ids else np.zeros((0, 3))
+            if len(cand):
+                o = ctx.positions()[others]
+                dmin = np.min(np.linalg.norm(o[:, None, :] - cand[None, :, :], axis=-1), axis=1)
+                near = {others[i] for i in np.nonzero(dmin < cutoff)[0]}
+        self.atoms = sorted(set(self.graft) | near)
+        self.sub, self.sub_to_full, _cut = cut_submol(ctx.mol, self.atoms, keep_conformer=True)
+        self.full_to_sub = {f: s for s, f in self.sub_to_full.items()}
+
+    def evaluate(self, frag: Fragment, cand: "Candidate") -> Optional[float]:
+        """Minimise the candidate's grafted atoms in the context, write the minimised positions
+        back into the fragment conformer and return the energy (``None`` without parameters)."""
+        if not self.graft:
+            return None
+        sub = Chem.Mol(self.sub)
+        conf = sub.GetConformer()
+        for a, xyz in _candidate_positions(frag, cand.conf_id, self.graft).items():
+            conf.SetAtomPosition(self.full_to_sub[a], Point3D(*map(float, xyz)))
+        mol_h = Chem.AddHs(sub, addCoords=True)
+        if not self._typed:
+            self._typed = True
+            if self.force_field in MMFF_VARIANTS:
+                self._props = mmff_properties(mol_h, self.force_field)
+                if self._props is None:
+                    self.force_field = "UFF"
+        heavy = [self.full_to_sub[a] for a in self.graft]
+        movable = set(heavy) | hydrogens_of(mol_h, heavy)
+        energy, name = minimize_movable(mol_h, movable, steps=self.steps, force_field=self.force_field,
+                                        mmff_props=self._props)
+        if energy is None:
+            return None
+        self.used_force_field = name
+        pos = mol_h.GetConformer().GetPositions()
+        fconf = frag.mol.GetConformer(int(cand.conf_id))
+        for a, s in zip(self.graft, heavy):
+            fconf.SetAtomPosition(frag.full_to_frag[a], Point3D(*map(float, pos[s])))
+        return energy
+
+
 def score_in_context(ctx: GraftContext, frag: Fragment, cand: Candidate, graft_atoms: Iterable[int], *,
-                     clash_factor: float) -> Candidate:
-    """Clash score of the grafted atoms against the placed atoms, stereo check of the grafted
-    stereocentres, and the combined score (lower is better)."""
+                     clash_factor: float, energy: Optional[ContextEnergy] = None) -> Candidate:
+    """Energy of the grafted atoms (with ``energy``: context minimisation first, the candidate
+    keeps the minimised coordinates), clash score of the grafted atoms against the placed atoms,
+    stereo check of the grafted stereocentres, and the combined score (lower is better)."""
     graft_atoms = sorted(graft_atoms)
+    if energy is not None:
+        try:
+            cand.energy = energy.evaluate(frag, cand)
+        except Exception:  # noqa: BLE001 - a scoring term must not abort the rebuild
+            cand.energy = None
+        if cand.energy is None and "energy_unavailable" not in cand.flags:
+            cand.flags.append("energy_unavailable")
     new = _candidate_positions(frag, cand.conf_id, graft_atoms)
     others = sorted(ctx.placed - set(graft_atoms))
     clash, pairs = 0.0, []
