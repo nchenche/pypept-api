@@ -64,6 +64,13 @@ Context: written after a read-only exploration of both repositories and a few RD
 |---|---|---|
 | Q23 | pp-editor branch for PRs 10–12 | Commit on pp-editor's existing `improvement/conformer-generation-for-longer-peptides` (= `development` `a0201dd` + docs `d3b1195`) rather than a new branch; mirror each PR head to `improvement/embedding-pr<N>-<slug>`. Asked by the user before PR 10. |
 
+### Decisions taken during implementation (PR 12, 2026-11-19)
+
+| # | Topic | Decision |
+|---|---|---|
+| Q24 | Pre-flight conflicts in the mapping summary | Only `geometry` conflicts and cis bonds that will be forced trans raise the summary badge (warning), and only when the plan routes to mode B. `hbond` and `bond_length` conflicts are listed as expected with an experimental template (collapsed, "Show"). In mode A every pre-flight item is informational. Asked by the user: PTH chain P alone gives 23 conflicts (9 H-bond, 13 bond length, 1 geometry of 0.054 Å). |
+| Q25 | Per-residue plan markers in mode B | Markers on the template cells only when the plan's `mode` is `local_rebuild`. In mode B the popover says what local rebuild would do (counts) and the cells keep their look. Asked by the user. |
+
 ### Related unmerged branches (found during implementation)
 
 | Branch | Content | How this plan handles it |
@@ -1406,6 +1413,25 @@ options use the defaults.
 - The API emits no `crosslink` / `cap_fallback` entries: caps come from `fragment_result.caps` and the
   rebuild plan's `synthetic_caps`; crosslink notices render only if such entries appear.
 - Extra entry point: an "Embedding log" button in the 3D side Log panel.
+
+*As delivered (PR 12, pp-editor `5586807`):*
+
+- The mapping report request carries `embedding_options` = the Generate 3D template payload with
+  `template.template_mode` always explicit (`buildMappingReportOptions`). The server resolves the plan
+  as `local_rebuild`, so without it the plan would describe mode A while the job runs the endpoint's
+  mode. The report waits for the options schema only when none is cached; a failed schema load sends
+  no options.
+- `rebuild_plan` and `preflight` are whole-peptide keys of the report. Every enabled chain's summary gets
+  them; plan residues are matched to cells by `chain` = seq_idx and `index` = cell index (template
+  slot = index − offset).
+- `TemplateSequence`: a bar under the cell (secondary colour = full rebuild, dashed info colour = side
+  chain only, grey = unmapped; none for keep). The cell tooltip adds "Local rebuild: <label> <action>
+  (<reasons>)" and the atoms without template coordinates / geometry issues.
+- `TemplateMappingSummary`: sections "3D generation plan" (mode with route reasons, counts and % rebuilt,
+  fragments with targets and synthetic caps, plan errors/warnings) and "Pre-flight (template
+  restraints)" (Q24). Plan errors count as errors only in mode A (`blocking` is mode A only). The OK
+  marker becomes a button that opens the plan. Plan errors are not added to the Generate 3D blocking
+  dialog (`blockingIssues` still reads `issues` only).
 
 ---
 

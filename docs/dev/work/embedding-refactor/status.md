@@ -2,71 +2,70 @@
 
 Plan: [`plan.md`](plan.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-11-17 (after PR 11)
+State: `active` · Last updated: 2026-11-19 (after PR 12)
 
 ## Next step
 
-**PR 12: rebuild plan and pre-flight in the mapping summary (frontend, pp-editor)** (plan §11 row 12).
-Same pp-editor branch (`improvement/conformer-generation-for-longer-peptides`, head `99eb845`).
+**PR 13: "after" benchmark and `local_rebuild` as the template default (API)** (plan §11 row 13).
+Back in this repo, branch `improvement/conformer-generation-for-longer-peptides` (head after these docs).
 
 Read in the plan:
 
-- §9 *Frontend changes* item 6 (`TemplateMappingSummary`, `TemplateSequence`);
-- §8 *API changes*, row `POST …/template_mapping_report` (accepts `embedding_options`; response gains
-  `rebuild_plan` and `preflight`);
-- §4.2 *Residue classification* (actions keep / rebuild_sidechain / rebuild_full / unmapped and their
-  reasons) and §5 *Pre-flight conflict check*.
+- §13 *Benchmark plan* (runs table "After", metrics, acceptance targets Q14);
+- §15 *Open questions* and Q21 (idea: default mode by peptide length, B below N residues and A above,
+  with an automatic switch exposed as a UI setting);
+- §16 *Deviations*: the `ENDPOINT_MODES` item (Q19, `template_job_mode`), and §9 *As delivered (PR 10)*
+  (the frontend follows `endpoint_modes` without a change).
 
-Deliverables (in `/home/nche/projects/pp-editor/frontend`):
+Deliverables:
 
-1. `useTemplateMappingReport` sends the template part of the saved embedding options (at least
-   `template.template_mode`, built like the Generate 3D payload: `buildEmbeddingOptionsPayload(schema,
-   settings, TEMPLATE_ENDPOINT)`) so the plan matches the mode the job will use; today it sends none.
-2. `TemplateSequence`: per-residue action from `rebuild_plan.residues[]` (`action`, `reasons`,
-   `details`, `slot_status`) as a colour/marker, reasons in the tooltip.
-3. `TemplateMappingSummary`: plan line (mode, route reasons, counts, fragments, blocking errors) and
-   `preflight.conflicts` (`label_i`, `label_j`, `distance`, `lower`, `upper`, `violation`, `kind`) and
-   `cis_bonds` as warnings next to the existing issues.
-4. Vitest from a mapping report recorded from the local API (fixture in `frontend/test/fixtures/`, as in
-   PRs 10–11; template `218b5179-…` chain P, BILN `S-V-S-E-I-Q-L-M-H-meN-L-G-dK-H`, see Handoff).
+1. Before coding, ask the user (AskUserQuestion, record as Q26): plain `local_rebuild` default, or the
+   length-based automatic choice from Q21 (and N).
+2. `scripts/bench_embedding.py`: add a way to send `embedding_options` per run (today only
+   `--embed-params`), then run the §13 "After" scenarios (mode C, B coordMap, B bounds_tolerance,
+   A with k = 1, 2, 3 and each anchor set, presets). Write `bench/after-pr13-<date>.{json,md}` and
+   `bench/comparison-pr13.md` against `baseline-2026-11-13` and `after-pr6-2026-11-13`; check Q14.
+3. Make the template default follow the decision: `embedding_options_service.ENDPOINT_MODES` and
+   `template_job_mode` (mode A without an explicit `template_mode`), with tests; the explicit-only rule
+   for `fallback_to_local_rebuild` (Q21) stays unless the user says otherwise.
+4. Update `docs/architecture-and-lifecycle.md` and README (template modes, defaults).
+5. Check pp-editor without code change: the options dialog shows the new default, and the mapping
+   summary plan (PR 12) reports mode A for a default user.
 
-Out of scope: any API change; making `local_rebuild` the default (PR 13).
+Out of scope: `conformer.py` cleanup (PR 14); frontend changes unless the length-based switch needs a
+UI setting (then ask whether it belongs in PR 13 or a follow-up).
 
-Done when: new tests pass and `npm test` shows only the 4 known failures; new files lint clean;
-the summary shows a real report from the local API.
+Done when: comparison committed with the acceptance targets checked; the full API suite shows only the
+2 known failures; the default change is documented.
 
 ## Handoff from the last session
 
-- Done: PR 11 in pp-editor, commit `99eb845` on `improvement/conformer-generation-for-longer-peptides`,
-  mirrored to `improvement/embedding-pr11-log-dialog`. API repo untouched apart from these docs.
-  - `src/utils/conformerJobsApi.js`: `getConformerJobEmbedLog({jobId, sinceSeq})`,
-    `getConformerJobEmbedLogUrl({jobId, sinceSeq, download})`.
-  - `src/utils/embedLog.js`: pure helpers (`mergeEmbedLog` by `seq`, `summarizeEmbedCalls`,
-    `groupEmbedCalls` iteration → fragment, `causeGlossary`, `capNotices`, `readLiveEmbedding`,
-    `formatLiveEmbedding`/`formatLiveCounts`, labels).
-  - `src/hooks/useEmbedLog.js`: full fetch, then `since_seq` every 1 s while `live`, one final fetch when
-    `live` turns off; `initialDelayMs` option.
-  - `useConformerJob` returns `liveEmbedding`, `embedLog`, `embedLogCounts` (passed through
-    `useGenerate3D`).
-  - `src/components/output/EmbeddingLog/`: `EmbeddingLogDialog` (container: own fetch or the caller's
-    live log, glossary from `useEmbeddingOptionsSchema`, Download JSON), `EmbeddingLogView`,
-    `CauseChips`.
-  - Entry points: Log icon per `ConformerJobsPanel` row (action column 100 → 128 px); "Log" button +
-    live counts line in the 3D canvas progress overlay; "Embedding log" button in the 3D side Log panel.
-  - Tests: 24 new (`embedLog.test.js` 7, `conformerJobsApi.test.js` +2, `useEmbedLog.test.jsx` 7,
-    `EmbeddingLogDialog.test.jsx` 8). Fixtures `test/fixtures/embedLogLocalRebuild.json` (meN variant,
-    stereo hint) and `embedLogNoTemplateTimeouts.json` (30-mer, `timeout_s` 3, 16 timed-out calls,
-    canceled). Full suite: 95 passed, 4 failed (known, same assertions as before), 1 skipped.
-- Live check (API :5000 and Vite :5174 were running; left running): finished local-rebuild job opened
-  from the jobs row (all sections, download returns the attachment); a running no-template job resumed in
-  the editor showed live counts in the overlay, `since_seq` polls about 1/s, the live dialog appended
-  rows, and polling stopped once the job ended.
-- Left behind: in the integrated browser's session `13342457…`, the data notice was accepted and two jobs
-  exist (local rebuild `adfbf8e3…`, canceled no-template `ddc993b0…`, now its current job). Jobs of session
-  `pr11-fixture-session` in Mongo (fixtures source) expire through the TTL.
+- Done: PR 12 in pp-editor, commit `5586807` on `improvement/conformer-generation-for-longer-peptides`,
+  mirrored to `improvement/embedding-pr12-mapping-plan`. API repo untouched apart from these docs.
+  - `src/utils/embeddingOptions.js`: `buildMappingReportOptions(schema, settings)` (template payload with
+    `template.template_mode` always explicit).
+  - `src/hooks/useTemplateMappingReport.js`: `embeddingOptions` param, part of the request signature.
+    `PeptideEditorMain` passes it and waits for the schema only when none is cached.
+  - `src/utils/rebuildPlan.js`: pure helpers (`planResiduesByIndex`, `residueActionText`,
+    `planSummary`, `preflightSummary`, labels for actions, reasons and route reasons).
+  - `TemplateSequence`: marker bar per cell (mode A only, Q25), action in the cell tooltip; PropTypes
+    added (file lint 106 → 51 problems with `PeptideEditorMain` and `embeddingOptions`).
+  - `TemplateMappingSummary`: "3D generation plan" and "Pre-flight" sections in the popover (Q24); the OK
+    marker opens the plan.
+  - Tests: 14 new (`rebuildPlan.test.js` 5, `embeddingOptions.test.js` +3, `useTemplateMappingReport`
+    +1, `TemplateMappingSummary.test.jsx` +5). Fixtures `test/fixtures/mappingReportLocalRebuild.json`
+    and `mappingReportGlobalRestrained.json`. Full suite: 109 passed, 4 failed (known, lines
+    140/254/325/372), 1 skipped. `npm run lint`: 1386 problems (was 1450).
+- Live check (API :5000 and Vite :5174 running, left running): headless Chrome driven over CDP
+  (script in the session scratchpad, not kept): restore of template `218b5179` chain P with the meN/dK
+  BILN through the `pp-conformer-job-resume` event. With saved `template_mode=local_rebuild` the request
+  carried it, 3 markers (meN10, dK13 full; H14 side chain), popover plan "local rebuild (A) … Fragment
+  F1: M8–H14" and pre-flight; with no saved settings the request carried `global_restrained`, no
+  markers, badge 2 (chirality + geometry conflict).
+- Left behind: session `pr12-live-check` (browser profile in the scratchpad only).
 - Half-done / uncommitted: none.
-- Exact next action: start PR 12 by recording a `template_mapping_report` response (with
-  `embedding_options.template.template_mode = "local_rebuild"`) from the local API as a fixture.
+- Exact next action: ask the user the PR 13 default question (Q26), then add `embedding_options` to the
+  benchmark CLI.
 
 ## Progress
 
@@ -87,8 +86,8 @@ the summary shows a real report from the local API.
 | 9 — minimisation + validation, A↔B fallbacks | `73fda35` (mirror `improvement/embedding-pr9-minimize-validate`) | done (+26 tests); Q21, Q22; 8FLQ mode A 0 clashes |
 | 10 — options dialog (pp-editor) | pp-editor `fff099c` (mirror `improvement/embedding-pr10-options-dialog`) | done (+27 frontend tests); live round-trip checked |
 | 11 — log dialog (pp-editor) | pp-editor `99eb845` (mirror `improvement/embedding-pr11-log-dialog`) | done (+24 frontend tests); live check on running and finished jobs |
-| 12 — rebuild plan in mapping summary (pp-editor) | — | **next** |
-| 13 — "after" benchmark, `local_rebuild` default | — | |
+| 12 — rebuild plan in mapping summary (pp-editor) | pp-editor `5586807` (mirror `improvement/embedding-pr12-mapping-plan`) | done (+14 frontend tests); Q24, Q25; live check modes A and B |
+| 13 — "after" benchmark, `local_rebuild` default | — | **next** |
 | 14 — cleanup of `conformer.py` | — | |
 
 Benchmark after PR 6: summary and per-case tables in [`bench/comparison-pr6.md`](bench/comparison-pr6.md)
@@ -148,6 +147,11 @@ Backend PRs 3–9: plan §16 *Deviations recorded during implementation*. Still 
   otherwise fetches a fresh one. The plan's `crosslink` / `cap_fallback` entries (§7.2) are not emitted
   by the API; caps come from `fragment_result.caps` and the rebuild plan's `synthetic_caps`, and the
   crosslink notices render only if such entries appear. Details in plan §9 *As delivered (PR 11)*.
+- PR 12 (frontend): the mapping report always sends `template.template_mode` (the report resolves its
+  plan as `local_rebuild`, so omitting it would describe mode A under a mode B job). Plan errors are
+  shown in the summary but not added to the Generate 3D blocking dialog. Details in plan §9 *As
+  delivered (PR 12)*. PR 13: when the default becomes mode A, `clientDefaults` follows `endpoint_modes`,
+  so the report request follows too.
 - `embedding_options_service.ENDPOINT_MODES` maps the template endpoint to `global_restrained` until
   PR 13; mode A runs only on an explicit `template.template_mode="local_rebuild"` (Q19,
   `template_job_mode`).
@@ -227,3 +231,17 @@ Backend PRs 3–9: plan §16 *Deviations recorded during implementation*. Still 
   - A user value equal to the preset baseline is not sent. Only `embedding.timeout_scale` can hit this:
     presets set it per mode (`embedding_by_mode`), so an explicit 1.0 under `fast` is dropped and the
     server uses 0.5 in mode B.
+- Frontend (PR 12):
+  - The report's `rebuild_plan` / `preflight` are whole-peptide keys, not per chain; plan residue
+    `index` is the designed index in the chain (= cell index), template slot = index − offset.
+  - The API always builds the plan with options resolved as `local_rebuild`; `requested_mode` comes from
+    `template.template_mode` in the request.
+  - `embedding_options.embedding.force_trans_amides` must be a string enum (`"auto"`, `"true"`, `"false"`); a JSON
+    boolean gives a 400.
+  - Live check without the integrated browser: `/usr/bin/google-chrome --headless=new
+    --remote-debugging-port=…` driven by a Node 22 script (global `WebSocket`, CDP). The data notice
+    appears a few seconds after load and makes the rest `aria-hidden`: click "Accept" before
+    interacting. Restore a mapping by dispatching `pp-conformer-job-resume` with `{biln, templateId,
+    scaffoldMappings: [{enabled, chainId, start, end, offset, manualMasks}]}` after the notice, or the
+    auto-mapping may pick another chain. MUI hover tooltips did not open in headless Chrome; test them
+    in jsdom (`fireEvent.mouseOver` + `findByText`).
