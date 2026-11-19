@@ -50,7 +50,11 @@ def _template(designed, *, cis: bool, shift=150.0):
 
 
 def _run(monkeypatch, template, embedding_options=None, seed=3):
+    """Template job in mode B (local rebuild is the default since PR 13, decision Q26)."""
     from app.services import pypept_service
+
+    embedding_options = dict(embedding_options or {})
+    embedding_options["template"] = {"template_mode": "global_restrained", **embedding_options.get("template", {})}
 
     pdb_text, chains = template
     monkeypatch.setattr(pypept_service, "get_template_chains", lambda tid: (pdb_text, chains, {"_id": tid}))

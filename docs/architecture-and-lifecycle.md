@@ -225,10 +225,14 @@ Related endpoints:
   - `mode`: `local_rebuild`, or `global_restrained` with `route_reasons` (rebuild fraction above
     `template.max_rebuild_fraction`, a whole chain unmapped, or requested). `blocking` is true when
     local rebuild would fail, i.e. a crosslink absent from the template is too long to close.
-  Template jobs run the global restrained mode by default. A job that sends
-  `embedding_options.template.template_mode = "local_rebuild"` explicitly runs the local rebuild
-  instead (opt-in until it becomes the default): unchanged residues keep their template coordinates,
-  each fragment of the plan is embedded with its anchors as coordMap, superposed on the template,
+  Template jobs run the local rebuild by default (since PR 13 of the embedding refactor; before,
+  it was opt-in). A job that sends `embedding_options.template.template_mode = "global_restrained"`
+  runs the global restrained mode instead (whole-molecule embedding with the template backbone as
+  coordMap). In the local rebuild, unchanged residues keep their template coordinates,
+  each fragment of the plan is embedded with its anchors as coordMap (`template.n_fragment_conformers`
+  conformers per call, size-aware per-call timeout; a call that returns no conformer, in practice
+  one that ran out of time, is retried with half as many conformers, logged as a
+  `fragment_conformers_reduced` notice), superposed on the template,
   scored against the atoms already placed (clashes, stereo, and the force-field energy after a short
   local minimisation) and grafted. Hydrogens are then added and the whole molecule is minimised
   (MMFF94, UFF fallback) with flat-bottom position restraints on every template atom

@@ -306,10 +306,10 @@ def test_force_trans_amides_auto_needs_template_information():
     emb = resolve_options(None, mode="local_rebuild").options.embedding
     assert emb.force_trans_amides == "auto"
     with pytest.raises(ValueError):
-        build_embed_params(emb)
+        build_embed_params(emb, timeout_s=30)
     with pytest.raises(ValueError):
         build_embed_params(resolve_options(None, mode="global_restrained").options.embedding, timeout_s=30)
-    assert build_embed_params(emb, force_trans_amides=False).forceTransAmides is False
+    assert build_embed_params(emb, force_trans_amides=False, timeout_s=30).forceTransAmides is False
 
 
 def test_factory_creates_independent_objects_and_converts_timeout():

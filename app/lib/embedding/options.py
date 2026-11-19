@@ -232,7 +232,9 @@ MODE_EMBEDDING_DEFAULTS: Dict[str, Dict[str, Any]] = {
     },
     "local_rebuild": {
         **LEGACY_EMBEDDING,
-        "timeout_s": 10.0,
+        # Size-aware per call (fragment atoms); a call that returns nothing is retried with half
+        # as many conformers (decision Q27).
+        "timeout_s": None,
         "force_trans_amides": "auto",
         "enforce_chirality": True,
         "num_threads": None,  # resolved to half of the CPU cores (decision Q8)

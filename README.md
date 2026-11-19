@@ -215,6 +215,7 @@ The conformer generation endpoint is asynchronous: the HTTP request enqueues wor
 1) **Client submits a job**
 	- `POST /api/core/molecules/generate_conformer` (or `/generate_3d_from_template`)
 	- Optional `embedding_options` (see `GET /api/core/molecules/embedding_options/schema`); the legacy `embed_params` is still accepted. Invalid options are rejected with `400` and `data.errors = [{path, message}]` before any job is created. Requests without options use the defaults.
+	- Template jobs (`/generate_3d_from_template`) run the **local rebuild** by default: unchanged residues keep their template coordinates and only the edited residues (± `template.flank_size` neighbours) are re-embedded and grafted. Send `embedding_options.template.template_mode = "global_restrained"` for the former whole-molecule embedding restrained to the template backbone. `GET .../embedding_options/schema` returns the default mode per endpoint in `endpoint_modes`.
 	- Server creates a Mongo `conformer_jobs` document with state `queued` and enqueues a Celery task.
 	- Response is `202 Accepted` with `{job_id, status_url, cancel_url}`.
 

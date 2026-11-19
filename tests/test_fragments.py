@@ -271,8 +271,11 @@ def test_embedded_fragment_anchor_rmsd_below_threshold():
     full = _embedded()
     spec = _spec(full)
     frag = extract_fragment(full, spec)
+    from app.lib.embedding.options import effective_timeout_s
+
     emb = resolve_options(None, mode="local_rebuild").options.embedding
-    params = build_embed_params(emb, seed=11, coord_map=frag.coord_map, force_trans_amides=True)
+    params = build_embed_params(emb, seed=11, coord_map=frag.coord_map, force_trans_amides=True,
+                                timeout_s=effective_timeout_s(emb, frag.mol.GetNumAtoms()))
     ids = list(AllChem.EmbedMultipleConfs(frag.mol, numConfs=3, params=params))
     assert ids
     cands = place_candidates(frag, ids)

@@ -325,6 +325,7 @@ def run_local_rebuild(
 
         conf_ids: List[int] = []
         attempts = 0
+        n_confs = tpl.n_fragment_conformers
         for attempt in range(tpl.fragment_attempts):
             if emb.time_budget_s is not None and time.monotonic() - t0 > emb.time_budget_s:
                 if embed_log is not None:
@@ -350,11 +351,19 @@ def run_local_rebuild(
                 },
             )
             conf_ids = run_embed_call(
-                frag.mol, params, num_confs=tpl.n_fragment_conformers, ctx=call_ctx, log=embed_log,
+                frag.mol, params, num_confs=n_confs, ctx=call_ctx, log=embed_log,
                 progress=progress, embedding_start_t=t0, coord_map_size=len(frag.coord_map),
             )
             if conf_ids:
                 break
+            # A multi-conformer call that returns nothing has in practice run out of time, and RDKit
+            # then drops every conformer of the call: ask for half as many next time (decision Q27).
+            if n_confs > 1 and attempt + 1 < tpl.fragment_attempts:
+                reduced = max(1, n_confs // 2)
+                if embed_log is not None:
+                    embed_log.notice("fragment_conformers_reduced", fragment_id=spec.fragment_id,
+                                     attempt=attempt + 1, from_conformers=n_confs, to_conformers=reduced)
+                n_confs = reduced
         if not conf_ids:
             raise _fail(spec, labels, "embedding_failed",
                         f"no conformer after {attempts} embedding attempt(s)", attempts=attempts)

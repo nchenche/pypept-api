@@ -1438,7 +1438,7 @@ def template_mapping_report(
 
     ``rebuild_plan`` describes what the local rebuild mode does with this mapping: the action
     per residue, the fragments with their boundary atoms, anchors, caps and crosslinks, and the
-    mode it routes to (plan §4). Jobs follow it when local rebuild is requested (opt-in, PR 8).
+    mode it routes to (plan §4). Template jobs follow it by default (decision Q26).
     """
     rd_mol, pp_mol, pp_seq = get_molecule(biln, db_name=db_name, owner_id=owner_id)
     n_chains = pp_seq.s_chains["s_nChains"]
@@ -1487,13 +1487,12 @@ def generate_conformer_from_template(
 
     ``report`` (optional) is filled with ``template_warnings``: unresolved slots,
     rejected backbone atoms and inconsistent breaks found while building the mapping.
-    Options are resolved in mode ``global_restrained``; ``embed_params``, ``num_confs`` and
-    ``mapping_ratios`` are legacy inputs mapped onto them. Every embedding call is recorded
-    in ``embed_log`` when given.
+    ``embed_params``, ``num_confs`` and ``mapping_ratios`` are legacy inputs mapped onto the
+    options. Every embedding call is recorded in ``embed_log`` when given.
 
-    Local rebuild (mode A, plan §4) runs instead when the client sends
-    ``embedding_options.template.template_mode = "local_rebuild"`` (opt-in until PR 13). Its
-    options are then resolved in mode ``local_rebuild``; the job falls back to mode B when the
+    The job runs the local rebuild (mode A, plan §4) by default (decision Q26, PR 13), with
+    options resolved in mode ``local_rebuild``. ``embedding_options.template.template_mode =
+    "global_restrained"`` runs mode B instead (options resolved in that mode). Mode A falls back to mode B when the
     rebuild plan routes there, or on a fragment failure with
     ``template.on_fragment_failure = "fallback_global"``. ``report`` then also carries
     ``rebuild_plan``, ``pipeline_mode``, ``local_rebuild`` (per-fragment summary),
@@ -1596,7 +1595,9 @@ def generate_conformer_from_template(
         )
         if not result and fallback_to_a:
             # B -> A once (plan §5 Fallback); A never falls back to B again.
-            resolved_fb = resolve_options(embedding_options, mode="local_rebuild", **legacy_inputs)
+            # The client asked for mode B (template_mode), which would route the plan back to B.
+            resolved_fb = resolve_options(
+                _with_template_mode(embedding_options, "local_rebuild"), mode="local_rebuild", **legacy_inputs)
             _fallback_to_local(embed_log, resolved_fb)
             rebuilt = _local_rebuild_job(
                 rd_mol, pp_mol, mapping_context, anchors, resolved_fb, resolved,
@@ -1628,6 +1629,13 @@ def generate_conformer_from_template(
     if progress_callback is not None:
         progress_callback({"stage": "success", "message": "Done"})
     return result, rd_mol or None
+
+
+def _with_template_mode(embedding_options: dict | None, template_mode: str) -> dict:
+    """``embedding_options`` with ``template.template_mode`` replaced (the input is not modified)."""
+    options = dict(embedding_options or {})
+    options["template"] = {**(options.get("template") or {}), "template_mode": template_mode}
+    return options
 
 
 def _fallback_to_global(

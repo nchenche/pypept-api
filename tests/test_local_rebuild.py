@@ -27,18 +27,21 @@ from app.lib.embedding.modes.local_rebuild import (
 from app.lib.embedding.options import resolve_options
 from app.lib.embedding.rebuild_plan import RebuildPlan
 from app.lib.embedding.validate import graph_stereo, stereo_mismatches
-from app.services.embedding_options_service import template_job_mode
+from app.services.embedding_options_service import ENDPOINT_MODES, template_job_mode
 
 OPT_IN = {"template": {"template_mode": "local_rebuild"}}
+MODE_B = {"template": {"template_mode": "global_restrained"}}
 
 
 # --------------------------------------------------------------------------
 # Units (no Mongo)
 # --------------------------------------------------------------------------
 
-def test_local_rebuild_is_opt_in():
-    assert template_job_mode(resolve_options(None, mode="global_restrained")) == "global_restrained"
-    assert template_job_mode(resolve_options({"preset": "thorough"}, mode="global_restrained")) == "global_restrained"
+def test_local_rebuild_is_the_template_default():
+    # Decision Q26 (PR 13): mode A unless the client asks for mode B.
+    assert template_job_mode(resolve_options(None, mode="global_restrained")) == "local_rebuild"
+    assert template_job_mode(resolve_options({"preset": "thorough"}, mode="global_restrained")) == "local_rebuild"
+    assert ENDPOINT_MODES["generate_3d_from_template"] == "local_rebuild"
     assert template_job_mode(resolve_options(OPT_IN, mode="global_restrained")) == "local_rebuild"
     explicit_b = {"template": {"template_mode": "global_restrained"}}
     assert template_job_mode(resolve_options(explicit_b, mode="global_restrained")) == "global_restrained"
@@ -213,7 +216,7 @@ def test_ala_to_phe_rebuilds_one_fragment_and_keeps_the_rest(library, monkeypatc
     # Runtime: the rebuild itself is much faster than the global restrained mode on the same job
     # (mode B has no minimisation; on a 12-mer A's final minimisation alone costs ~1.7 s).
     ok_a, *_rest, elapsed_a = _run(monkeypatch, MUTANT, {**OPT_IN, "minimization": {"enabled": False}})
-    ok_b, _mol_b, _log_b, report_b, _ev, elapsed_b = _run(monkeypatch, MUTANT)
+    ok_b, _mol_b, _log_b, report_b, _ev, elapsed_b = _run(monkeypatch, MUTANT, MODE_B)
     assert ok_a and ok_b and report_b["pipeline_mode"] == "global_restrained" and "rebuild_plan" not in report_b
     assert elapsed_a < elapsed_b
 
@@ -268,6 +271,31 @@ def test_plan_routing_falls_back_to_global_restrained(library, monkeypatch):
 
 def _failing_embed(monkeypatch):
     monkeypatch.setattr(mode_a, "run_embed_call", lambda *a, **k: [])
+
+
+def test_empty_fragment_call_halves_the_conformers_of_the_next_attempt(library, monkeypatch):
+    # Q27: RDKit drops every conformer of a call that times out; ask for fewer next time.
+    real = mode_a.run_embed_call
+    requested = []
+
+    def flaky(mol, params, *, num_confs, **kw):
+        requested.append(num_confs)
+        return [] if len(requested) < 3 else real(mol, params, num_confs=num_confs, **kw)
+
+    monkeypatch.setattr(mode_a, "run_embed_call", flaky)
+    options = {"template": {"template_mode": "local_rebuild", "n_fragment_conformers": 10}}
+    ok, mol, log, report, _ev, _t = _run(monkeypatch, MUTANT, options)
+    assert ok and mol is not None and report["pipeline_mode"] == "local_rebuild"
+    assert requested == [10, 5, 2]
+    assert [(n["details"]["from_conformers"], n["details"]["to_conformers"])
+            for n in _entries(log, "notice", "fragment_conformers_reduced")] == [(10, 5), (5, 2)]
+
+
+def test_local_rebuild_timeout_is_size_aware_by_default():
+    from app.lib.embedding.options import auto_timeout_s, effective_timeout_s, resolve_options
+
+    emb = resolve_options(None, mode="local_rebuild").options.embedding
+    assert emb.timeout_s is None and effective_timeout_s(emb, 400) == auto_timeout_s(400)
 
 
 def test_fragment_failure_fails_the_job_by_default(library, monkeypatch):
@@ -358,7 +386,8 @@ def _failing_mode_b(monkeypatch):
 
 def test_mode_b_failure_falls_back_to_local_rebuild_when_requested(library, monkeypatch):
     _failing_mode_b(monkeypatch)
-    ok, mol, log, report, _ev, _t = _run(monkeypatch, MUTANT, {"template": {"fallback_to_local_rebuild": True}})
+    options = {"template": {"template_mode": "global_restrained", "fallback_to_local_rebuild": True}}
+    ok, mol, log, report, _ev, _t = _run(monkeypatch, MUTANT, options)
     assert ok and mol is not None
     assert log.header["mode"] == "global_restrained" and report["pipeline_mode"] == "local_rebuild"
     assert log.summary()["fallbacks"] == [
@@ -370,7 +399,7 @@ def test_mode_b_failure_falls_back_to_local_rebuild_when_requested(library, monk
 
 def test_mode_b_failure_without_the_explicit_flag_fails(library, monkeypatch):
     _failing_mode_b(monkeypatch)
-    ok, mol, log, report, _ev, _t = _run(monkeypatch, MUTANT)
+    ok, mol, log, report, _ev, _t = _run(monkeypatch, MUTANT, MODE_B)
     assert not ok and mol is None
     assert not log.summary()["fallbacks"] and "rebuild_plan" not in report
     skipped, = _entries(log, "notice", "fallback_skipped")
@@ -380,7 +409,8 @@ def test_mode_b_failure_without_the_explicit_flag_fails(library, monkeypatch):
 def test_fallbacks_never_chain(library, monkeypatch):
     _failing_mode_b(monkeypatch)
     # B fails -> A, whose plan routes back to B: the job fails.
-    options = {"template": {"fallback_to_local_rebuild": True, "max_rebuild_fraction": 0.0}}
+    options = {"template": {"template_mode": "global_restrained", "fallback_to_local_rebuild": True,
+                            "max_rebuild_fraction": 0.0}}
     ok, _mol, log, _report, _ev, _t = _run(monkeypatch, MUTANT, options)
     assert not ok
     assert [f["to"] for f in log.summary()["fallbacks"]] == ["local_rebuild"]
@@ -398,7 +428,7 @@ def test_fallbacks_never_chain(library, monkeypatch):
 def test_fragment_failure_after_mode_b_is_not_chained(library, monkeypatch):
     _failing_mode_b(monkeypatch)
     _failing_embed(monkeypatch)
-    options = {"template": {"fallback_to_local_rebuild": True, "on_fragment_failure": "fallback_global",
-                            "fragment_attempts": 1}}
+    options = {"template": {"template_mode": "global_restrained", "fallback_to_local_rebuild": True,
+                            "on_fragment_failure": "fallback_global", "fragment_attempts": 1}}
     with pytest.raises(FragmentRebuildError):
         _run(monkeypatch, MUTANT, options)
