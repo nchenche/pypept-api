@@ -171,6 +171,14 @@ def test_run_embed_call_reports_partial_multiple_conformers(monkeypatch):
     assert log.entries[0]["outcome"] == "partial" and log.entries[0]["conformers_obtained"] == 1
 
 
+def test_run_embed_call_drops_the_minus_one_id_of_a_timed_out_multiple_embedding(monkeypatch):
+    # RDKit 2025.09 returns [-1] (and adds no conformer) when EmbedMultipleConfs times out.
+    monkeypatch.setattr(runner_mod.AllChem, "EmbedMultipleConfs", lambda mol, numConfs, params: [-1])
+    log = EmbedLog()
+    assert run_embed_call(_mol(), build_embed_params(_emb()), num_confs=3, log=log) == []
+    assert log.entries[0]["outcome"] == "failed" and log.entries[0]["conformers_obtained"] == 0
+
+
 def test_progress_callback_errors_are_swallowed_and_silent_without_legacy_mode():
     def boom(_evt):
         raise RuntimeError("ui down")

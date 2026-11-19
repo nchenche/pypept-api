@@ -125,7 +125,9 @@ def run_embed_call(
     conf_ids: List[int] = []
     try:
         if num_confs > 1:
-            conf_ids = list(AllChem.EmbedMultipleConfs(mol, numConfs=num_confs, params=params))
+            # A timed-out call returns [-1] and adds no conformer (RDKit 2025.09).
+            conf_ids = [int(c) for c in AllChem.EmbedMultipleConfs(mol, numConfs=num_confs, params=params)
+                        if c >= 0]
         else:
             cid = AllChem.EmbedMolecule(mol, params)
             conf_ids = [cid] if cid >= 0 else []

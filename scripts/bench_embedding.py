@@ -7,6 +7,8 @@ Examples:
     python scripts/bench_embedding.py list
     python scripts/bench_embedding.py run --label baseline --seeds 3 --jobs 16
     python scripts/bench_embedding.py run --filter '^L10-' --seeds 1 --max-wall 300
+    python scripts/bench_embedding.py run --label after-pr13 --scenarios C,B-coordmap,A-default
+    python scripts/bench_embedding.py run --filter tpl --embedding-options '{"template": {"flank_size": 1}}'
     python scripts/bench_embedding.py report docs/dev/work/embedding-refactor/bench/baseline-2026-11-13.json
     python scripts/bench_embedding.py compare docs/dev/work/embedding-refactor/bench/baseline-*.json docs/dev/work/embedding-refactor/bench/after-*.json
 
@@ -52,6 +54,36 @@ DEFAULT_OUT_DIR = REPO / "docs" / "dev" / "work" / "embedding-refactor" / "bench
 # they send nothing (``--embed-params null``, the default). Use the legacy value to reproduce the baseline.
 LEGACY_JOB_EMBED_PARAMS = {"use_random_coords": True, "timeout": 50}
 CELERY_SOFT_TIME_LIMIT_S = 1800
+
+# Named `embedding_options` sets (plan §13 "After" runs). `kinds` limits a scenario to no-template
+# or template cases. `legacy` sends no embedding_options (the endpoint default), as before PR 13.
+# Mode A sends `embedding.num_threads = 1`: its default (half the cores, Q8) would oversubscribe
+# the host when runs execute in parallel; the other modes already use 1 thread.
+_A1 = {"embedding": {"num_threads": 1}}
+
+
+def _mode_a(**template: Any) -> Dict[str, Any]:
+    return {**_A1, "template": {"template_mode": "local_rebuild", **template}}
+
+
+SCENARIOS: Dict[str, Dict[str, Any]] = {
+    "legacy": {"kinds": ("no_template", "template"), "options": None},
+    "C": {"kinds": ("no_template",), "options": None},
+    "B-coordmap": {"kinds": ("template",),
+                   "options": {"template": {"template_mode": "global_restrained", "restraint_mode": "coordmap"}}},
+    "B-bounds": {"kinds": ("template",),
+                 "options": {"template": {"template_mode": "global_restrained",
+                                          "restraint_mode": "bounds_tolerance"}}},
+    "A-default": {"kinds": ("template",), "options": _mode_a()},
+    **{f"A-k{k}-{anchors}": {"kinds": ("template",), "options": _mode_a(flank_size=k, anchor_atom_set=anchors)}
+       for k in (1, 2, 3) for anchors in ("backbone", "backbone_cb", "flank_heavy")},
+    "A-fast": {"kinds": ("template",), "options": {**_mode_a(), "preset": "fast"}},
+    "A-thorough": {"kinds": ("template",), "options": {**_mode_a(), "preset": "thorough"}},
+    "B-fast": {"kinds": ("template",),
+               "options": {"preset": "fast", "template": {"template_mode": "global_restrained"}}},
+    "B-thorough": {"kinds": ("template",),
+                   "options": {"preset": "thorough", "template": {"template_mode": "global_restrained"}}},
+}
 
 LENGTHS = (10, 20, 30, 40)
 DISULFIDE_LOOP = {10: 5, 20: 10, 30: 15, 40: 20}
@@ -499,7 +531,10 @@ def compute_metrics(mol, case: Case, tpl: Optional[Dict[str, Any]]) -> Dict[str,
 
 
 def run_child(case: Case, seed: int, cache: Path, out_path: Path, calls_path: Path,
-              embed_params: Optional[Dict[str, Any]] = None) -> None:
+              embed_params: Optional[Dict[str, Any]] = None,
+              embedding_options: Optional[Dict[str, Any]] = None) -> None:
+    import resource
+
     import numpy as np
 
     random.seed(seed)
@@ -521,7 +556,7 @@ def run_child(case: Case, seed: int, cache: Path, out_path: Path, calls_path: Pa
         if case.kind == "no_template":
             ok, mol = svc.generate_conformer(
                 biln=case.biln, constraints=[], no_hydrogens=False, is_protonated=True, ph_value=7.4,
-                embed_params=embed_params, progress_callback=progress,
+                embed_params=embed_params, progress_callback=progress, embedding_options=embedding_options,
             )
         else:
             tpl = load_template(cache, case.template["key"])
@@ -531,9 +566,10 @@ def run_child(case: Case, seed: int, cache: Path, out_path: Path, calls_path: Pa
                 biln=case.biln, template_id=f"bench-{case.template['key']}",
                 scaffold_mappings=[_mapping_for(case.template)], no_hydrogens=False,
                 is_protonated=False, ph_value=7.4, embed_params=embed_params,
-                progress_callback=progress, report=report,
+                progress_callback=progress, report=report, embedding_options=embedding_options,
             )
             result["template_warnings"] = report.get("template_warnings", [])
+            result["pipeline"] = _pipeline_info(report)
         result["wall_s"] = round(time.monotonic() - t0, 3)
         result["outcome"] = "success" if ok and mol is not None else "failed"
         if result["outcome"] == "success":
@@ -545,7 +581,25 @@ def run_child(case: Case, seed: int, cache: Path, out_path: Path, calls_path: Pa
         result["traceback"] = traceback.format_exc()[-4000:]
     result["progress_events"] = progress_events
     result["n_calls"] = len(calls)
+    result["peak_rss_mb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)
     out_path.write_text(json.dumps(result))
+
+
+def _pipeline_info(report: Dict[str, Any]) -> Dict[str, Any]:
+    """Mode actually run, plan routing and mode A validation, from the service report."""
+    plan = report.get("rebuild_plan") or {}
+    validation = report.get("validation")
+    info: Dict[str, Any] = {
+        "pipeline_mode": report.get("pipeline_mode"),
+        "plan_mode": plan.get("mode"),
+        "route_reasons": plan.get("route_reasons"),
+        "n_targets": plan.get("n_targets"),
+        "n_fragments": len(plan.get("fragments") or []) if plan else None,
+    }
+    if validation is not None:
+        info["validation_passed"] = validation.get("passed")
+        info["validation_failed_checks"] = [c["name"] for c in validation.get("checks", []) if not c.get("passed")]
+    return info
 
 
 # ---------------------------------------------------------------------------
@@ -567,13 +621,14 @@ def summarise_calls(calls: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 def run_one(case: Case, seed: int, *, cache: Path, max_wall: float,
-            embed_params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    run_dir = cache / "runs" / f"{case.id}-s{seed}-{time.time_ns()}"
+            embed_params: Optional[Dict[str, Any]] = None, scenario: str = "legacy",
+            embedding_options: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    run_dir = cache / "runs" / f"{case.id}-{scenario}-s{seed}-{time.time_ns()}"
     run_dir.mkdir(parents=True, exist_ok=True)
     out_path, calls_path, log_path = run_dir / "result.json", run_dir / "calls.jsonl", run_dir / "child.log"
     cmd = [sys.executable, str(Path(__file__).resolve()), "_child", "--case", json.dumps(asdict(case)),
            "--seed", str(seed), "--cache", str(cache), "--out", str(out_path), "--calls", str(calls_path),
-           "--embed-params", json.dumps(embed_params)]
+           "--embed-params", json.dumps(embed_params), "--embedding-options", json.dumps(embedding_options)]
     env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1")
     t0 = time.monotonic()
     timed_out, returncode = False, None
@@ -596,6 +651,7 @@ def run_one(case: Case, seed: int, *, cache: Path, max_wall: float,
                   "wall_s": None, "returncode": returncode}
         if not timed_out:
             result["log_tail"] = log_path.read_text()[-3000:]
+    result["scenario"] = scenario
     result["process_s"] = total_s
     result["calls"] = summarise_calls(calls)
     result["log"] = str(log_path)
@@ -607,39 +663,63 @@ def _median(values: List[Any]) -> Optional[float]:
     return round(statistics.median(vals), 3) if vals else None
 
 
-def summarise(cases: List[Case], runs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    by_case: Dict[str, List[Dict[str, Any]]] = {}
+def row_key(case_id: str, scenario: Optional[str]) -> str:
+    """Summary row id: the case, plus the scenario unless it is the legacy (pre-PR 13) one."""
+    return case_id if scenario in (None, "legacy") else f"{case_id} [{scenario}]"
+
+
+def summarise(cases: List[Case], runs: List[Dict[str, Any]],
+              scenarios: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    by_key: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
     for r in runs:
-        by_case.setdefault(r["case_id"], []).append(r)
+        by_key.setdefault((r["case_id"], r.get("scenario", "legacy")), []).append(r)
     rows = []
     for case in cases:
-        rs = by_case.get(case.id)
-        if not rs:
-            continue
-        ok = [r for r in rs if r["outcome"] == "success"]
-
-        def metric(name: str) -> Optional[float]:
-            return _median([r.get("metrics", {}).get(name) for r in ok])
-
-        totals: Dict[str, int] = {}
-        for r in rs:
-            for k, v in r["calls"]["failure_totals"].items():
-                totals[k] = totals.get(k, 0) + v
-        rows.append({
-            "case_id": case.id, "kind": case.kind, "length": case.length, "variant": case.variant,
-            "runs": len(rs), "success": len(ok),
-            "outcomes": {o: sum(1 for r in rs if r["outcome"] == o) for o in sorted({r["outcome"] for r in rs})},
-            # Timed-out runs count as the wall limit (lower bound of their real duration).
-            "median_time_s": _median([r.get("wall_s") or r.get("process_s") for r in rs]),
-            "median_time_success_s": _median([r.get("wall_s") for r in ok]),
-            "median_calls": _median([r["calls"]["n_calls"] for r in rs]),
-            "median_backbone_rmsd": metric("backbone_rmsd"),
-            "median_kept_heavy_rmsd": metric("kept_heavy_rmsd"),
-            "median_clashes": metric("clashes"),
-            "median_stereo_mismatches": metric("stereo_mismatches"),
-            "top_failure_causes": dict(sorted(totals.items(), key=lambda kv: -kv[1])[:3]),
-        })
+        for scenario in (scenarios or ["legacy"]):
+            rows.extend(_summary_row(case, scenario, by_key.get((case.id, scenario))))
     return rows
+
+
+def _summary_row(case: Case, scenario: str, rs: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    if not rs:
+        return []
+    ok = [r for r in rs if r["outcome"] == "success"]
+
+    def metric(name: str) -> Optional[float]:
+        return _median([r.get("metrics", {}).get(name) for r in ok])
+
+    totals: Dict[str, int] = {}
+    for r in rs:
+        for k, v in r["calls"]["failure_totals"].items():
+            totals[k] = totals.get(k, 0) + v
+    pipelines = [r.get("pipeline") or {} for r in rs]
+    modes: Dict[str, int] = {}
+    for info in pipelines:
+        if info.get("pipeline_mode"):
+            modes[info["pipeline_mode"]] = modes.get(info["pipeline_mode"], 0) + 1
+    validated = [info["validation_passed"] for info in pipelines if "validation_passed" in info]
+    return [{
+        "row": row_key(case.id, scenario), "case_id": case.id, "scenario": scenario,
+        "kind": case.kind, "length": case.length, "variant": case.variant,
+        "runs": len(rs), "success": len(ok),
+        "outcomes": {o: sum(1 for r in rs if r["outcome"] == o) for o in sorted({r["outcome"] for r in rs})},
+        # Timed-out runs count as the wall limit (lower bound of their real duration).
+        "median_time_s": _median([r.get("wall_s") or r.get("process_s") for r in rs]),
+        "max_time_s": max((r.get("wall_s") or r.get("process_s") or 0) for r in rs),
+        "median_time_success_s": _median([r.get("wall_s") for r in ok]),
+        "median_calls": _median([r["calls"]["n_calls"] for r in rs]),
+        "median_backbone_rmsd": metric("backbone_rmsd"),
+        "median_kept_heavy_rmsd": metric("kept_heavy_rmsd"),
+        "median_clashes": metric("clashes"),
+        "median_stereo_mismatches": metric("stereo_mismatches"),
+        "median_peak_rss_mb": _median([r.get("peak_rss_mb") for r in rs]),
+        "pipeline_modes": modes,
+        "validation_passed": f"{sum(validated)}/{len(validated)}" if validated else None,
+        "top_failure_causes": dict(sorted(totals.items(), key=lambda kv: -kv[1])[:3]),
+    }]
+
+
+_MODE_SHORT = {"local_rebuild": "A", "global_restrained": "B"}
 
 
 def to_markdown(doc: Dict[str, Any]) -> str:
@@ -651,15 +731,18 @@ def to_markdown(doc: Dict[str, Any]) -> str:
         f"- Seeds: {meta['seeds']}; parallel runs: {meta['jobs']}; wall limit per run: {meta['max_wall_s']} s; "
         f"host: {meta['cpu_count']} CPUs",
         f"- Embed params sent: `{json.dumps(meta['embed_params'])}`",
+        *[f"- Scenario `{name}`: embedding_options `{json.dumps(opts)}`"
+          for name, opts in (meta.get("scenarios") or {}).items()],
         "- Time = service call wall time; timed-out runs count as the wall limit (lower bound).",
     ]
     if not meta.get("complete", True):
         lines.append(f"- **Partial results**: {meta.get('finished_runs')} / {meta.get('planned_runs')} runs finished.")
     lines += [
         "",
-        "| Case | Runs | Outcomes | Median time (s) | Median embed calls | Backbone RMSD (Å) "
-        "| Kept heavy RMSD (Å) | Clashes | Stereo mismatches | Top failure causes |",
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "| Case | Runs | Outcomes | Median time (s) | Max time (s) | Median embed calls | Backbone RMSD (Å) "
+        "| Kept heavy RMSD (Å) | Clashes | Stereo mismatches | Pipeline | Validation | Peak RSS (MB) "
+        "| Top failure causes |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
 
     def fmt(v: Any) -> str:
@@ -668,11 +751,13 @@ def to_markdown(doc: Dict[str, Any]) -> str:
     for row in doc["summary"]:
         causes = ", ".join(f"{k} {v}" for k, v in row["top_failure_causes"].items()) or "–"
         outcomes = ", ".join(f"{k} {v}" for k, v in row["outcomes"].items())
+        modes = ", ".join(f"{_MODE_SHORT.get(k, k)} {v}" for k, v in (row.get("pipeline_modes") or {}).items())
         lines.append(
-            f"| `{row['case_id']}` | {row['runs']} | {outcomes} | {fmt(row['median_time_s'])} "
-            f"| {fmt(row['median_calls'])} | {fmt(row['median_backbone_rmsd'])} "
+            f"| `{row.get('row', row['case_id'])}` | {row['runs']} | {outcomes} | {fmt(row['median_time_s'])} "
+            f"| {fmt(row.get('max_time_s'))} | {fmt(row['median_calls'])} | {fmt(row['median_backbone_rmsd'])} "
             f"| {fmt(row['median_kept_heavy_rmsd'])} | {fmt(row['median_clashes'])} "
-            f"| {fmt(row['median_stereo_mismatches'])} | {causes} |"
+            f"| {fmt(row['median_stereo_mismatches'])} | {modes or '–'} | {fmt(row.get('validation_passed'))} "
+            f"| {fmt(row.get('median_peak_rss_mb'))} | {causes} |"
         )
     return "\n".join(lines) + "\n"
 
@@ -697,6 +782,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     if embed_params is not None and not isinstance(embed_params, dict):
         print("--embed-params must be a JSON object or null", file=sys.stderr)
         return 2
+    scenarios = _parse_scenarios(args.scenarios, args.embedding_options)
+    if scenarios is None:
+        return 2
     cache = Path(args.cache)
     template_errors = ensure_templates(
         cases, cache, jobs=args.jobs, attempt_timeout_s=args.template_timeout, max_attempts=args.template_attempts,
@@ -704,14 +792,16 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     seeds = list(range(args.seed_base, args.seed_base + args.seeds))
     runnable = [c for c in cases if not (c.template and c.template["key"] in template_errors)]
-    jobs = [(c, s) for c in runnable for s in seeds]
-    print(f"[run] {len(runnable)} cases x {len(seeds)} seeds = {len(jobs)} runs, {args.jobs} parallel, "
+    jobs = [(c, name, s) for c in runnable for name in scenarios
+            if c.kind in SCENARIOS.get(name, {"kinds": (c.kind,)})["kinds"] for s in seeds]
+    print(f"[run] {len(runnable)} cases x {len(scenarios)} scenarios x {len(seeds)} seeds -> {len(jobs)} runs, {args.jobs} parallel, "
           f"wall limit {args.max_wall} s", flush=True)
 
     runs: List[Dict[str, Any]] = [
-        {"case_id": c.id, "seed": s, "outcome": "template_unavailable", "wall_s": None, "process_s": None,
-         "error": template_errors[c.template["key"]], "calls": summarise_calls([])}
-        for c in cases if c not in runnable for s in seeds
+        {"case_id": c.id, "seed": s, "scenario": name, "outcome": "template_unavailable", "wall_s": None,
+         "process_s": None, "error": template_errors[c.template["key"]], "calls": summarise_calls([])}
+        for c in cases if c not in runnable for name in scenarios
+        if c.kind in SCENARIOS.get(name, {"kinds": (c.kind,)})["kinds"] for s in seeds
     ]
     date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     out = Path(args.out) if args.out else DEFAULT_OUT_DIR / f"{args.label}-{date}.json"
@@ -720,36 +810,57 @@ def cmd_run(args: argparse.Namespace) -> int:
         "label": args.label, "date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "git_commit": _git_commit(), "rdkit": rdkit.__version__, "python": platform.python_version(),
         "cpu_count": os.cpu_count(), "jobs": args.jobs, "seeds": seeds, "max_wall_s": args.max_wall,
-        "embed_params": embed_params, "filter": args.filter, "planned_runs": len(jobs),
+        "embed_params": embed_params, "scenarios": scenarios, "filter": args.filter, "planned_runs": len(jobs),
         "template_errors": template_errors,
         "templates": _template_meta(cache, cases),
     }
     order = {c.id: i for i, c in enumerate(cases)}
+    scenario_order = {name: i for i, name in enumerate(scenarios)}
 
     def _write(complete: bool) -> None:
-        ordered = sorted(runs, key=lambda r: (order[r["case_id"]], r["seed"]))
+        ordered = sorted(runs, key=lambda r: (order[r["case_id"]], scenario_order[r["scenario"]], r["seed"]))
         doc = {
             "meta": {**meta, "complete": complete, "finished_runs": len(ordered)},
             "cases": [asdict(c) for c in cases],
-            "summary": summarise(cases, ordered),
+            "summary": summarise(cases, ordered, list(scenarios)),
             "runs": ordered,
         }
         out.write_text(json.dumps(doc, indent=1))
         out.with_suffix(".md").write_text(to_markdown(doc))
 
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futures = [pool.submit(run_one, c, s, cache=cache, max_wall=args.max_wall, embed_params=embed_params)
-                   for c, s in jobs]
+        futures = [pool.submit(run_one, c, s, cache=cache, max_wall=args.max_wall, embed_params=embed_params,
+                               scenario=name, embedding_options=scenarios[name])
+                   for c, name, s in jobs]
         for n, fut in enumerate(as_completed(futures), 1):
             res = fut.result()
             runs.append(res)
             _write(complete=False)
-            print(f"[{n}/{len(jobs)}] {res['case_id']} seed={res['seed']} {res['outcome']} "
+            print(f"[{n}/{len(jobs)}] {row_key(res['case_id'], res['scenario'])} seed={res['seed']} {res['outcome']} "
                   f"time={res.get('wall_s') or res.get('process_s')} calls={res['calls']['n_calls']}", flush=True)
 
     _write(complete=True)
     print(f"[run] wrote {out} and {out.with_suffix('.md')}")
     return 0
+
+
+def _parse_scenarios(names: str, custom: Optional[str]) -> Optional[Dict[str, Any]]:
+    """``--scenarios`` names (and ``--embedding-options`` as the ``custom`` scenario) -> options."""
+    out: Dict[str, Any] = {}
+    for name in [n.strip() for n in names.split(",") if n.strip()]:
+        if name not in SCENARIOS:
+            print(f"unknown scenario {name!r}; known: {', '.join(SCENARIOS)}", file=sys.stderr)
+            return None
+        out[name] = SCENARIOS[name]["options"]
+    if custom is not None:
+        options = json.loads(custom)
+        if not isinstance(options, dict):
+            print("--embedding-options must be a JSON object", file=sys.stderr)
+            return None
+        if names == "legacy":
+            out = {}
+        out["custom"] = options
+    return out
 
 
 def cmd_list(_args: argparse.Namespace) -> int:
@@ -763,7 +874,7 @@ def cmd_list(_args: argparse.Namespace) -> int:
 def compare_markdown(paths: List[str]) -> str:
     """Success and median time per case across result files (cases of the last file)."""
     docs = [json.loads(Path(path).read_text()) for path in paths]
-    summaries = [{r["case_id"]: r for r in doc["summary"]} for doc in docs]
+    summaries = [{r.get("row", r["case_id"]): r for r in doc["summary"]} for doc in docs]
     labels = [doc["meta"]["label"] for doc in docs]
     lines = [
         "# Embedding benchmark comparison",
@@ -776,12 +887,13 @@ def compare_markdown(paths: List[str]) -> str:
         "| Case | " + " | ".join(labels) + " |",
         "|---|" + "---|" * len(labels),
     ]
-    for case_id in summaries[-1]:
+    for key, last in summaries[-1].items():
         cells = []
         for summary in summaries:
-            row = summary.get(case_id)
+            # Older files have one row per case: compare every scenario of a case against it.
+            row = summary.get(key) or summary.get(last["case_id"])
             cells.append("–" if row is None else f"{row['success']}/{row['runs']}, {row['median_time_s']:.0f}")
-        lines.append(f"| `{case_id}` | " + " | ".join(cells) + " |")
+        lines.append(f"| `{key}` | " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
 
@@ -800,7 +912,7 @@ def cmd_report(args: argparse.Namespace) -> int:
 
 def cmd_child(args: argparse.Namespace) -> int:
     run_child(Case(**json.loads(args.case)), args.seed, Path(args.cache), Path(args.out), Path(args.calls),
-              embed_params=json.loads(args.embed_params))
+              embed_params=json.loads(args.embed_params), embedding_options=json.loads(args.embedding_options))
     return 0
 
 
@@ -824,6 +936,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_run.add_argument("--embed-params", default="null",
                        help='JSON embed_params sent with every run (default: none, as the endpoints since PR 5; '
                             'baseline: \'{"use_random_coords": true, "timeout": 50}\')')
+    p_run.add_argument("--scenarios", default="legacy",
+                       help=f"comma-separated embedding_options sets, run on the cases of their kind: "
+                            f"{', '.join(SCENARIOS)} (default: legacy = no embedding_options)")
+    p_run.add_argument("--embedding-options", default=None,
+                       help="JSON embedding_options for an extra `custom` scenario (alone unless --scenarios is given)")
     p_run.set_defaults(func=cmd_run)
 
     sub.add_parser("list", help="list benchmark cases").set_defaults(func=cmd_list)
@@ -844,6 +961,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_child.add_argument("--out", required=True)
     p_child.add_argument("--calls", required=True)
     p_child.add_argument("--embed-params", default="null")
+    p_child.add_argument("--embedding-options", default="null")
     p_child.set_defaults(func=cmd_child)
 
     args = parser.parse_args(argv)
