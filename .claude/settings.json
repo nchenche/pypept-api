@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "additionalDirectories": ["/home/nche/projects/pp-editor", "/home/nche/projects/pypept-db"],
+    "allow": [
+      "Bash(/home/nche/.virtualenvs/pypept-api/bin/python -m pytest:*)",
+      "Bash(git status:*)", "Bash(git log:*)", "Bash(git diff:*)",
+      "Bash(git branch:*)", "Bash(git show:*)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [{
+      "matcher": "startup|resume|clear|compact",
+      "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/session-context.sh" }]
+    }]
+  }
+}

@@ -85,9 +85,13 @@ Related repositories, each with a `.github/copilot-instructions.md` pointing bac
 | `/home/nche/projects/pp-editor/frontend` | Frontend code (React 18, Vite, MUI 6). Tests: `npm test`. Lint: `npm run lint`. |
 | `/home/nche/projects/pypept-db` | `pypeptdb` library (no pointer yet) |
 
-## Prompts
+## Prompts and skills
 
-These prompts live in `.github/prompts/`. In VS Code chat, type `/` to run one.
+These prompts live in `.github/prompts/` and are the single source of truth. In VS Code Copilot chat, type `/`
+to run one. In Claude Code, the skills of the same name in `.claude/skills/` wrap them: run `/work-new`,
+`/work-next` or `/work-handoff`. Claude Code also prints the open workstreams at session start through the
+hook `.claude/hooks/session-context.sh`. `CLAUDE.md` imports `.github/copilot-instructions.md`, so edit the
+conventions there.
 
 | Prompt | Use |
 |---|---|

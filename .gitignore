@@ -169,3 +169,6 @@ cython_debug/
 # no .pdb extension files
 **.pdb
 **.cif
+
+# Claude Code (personal settings only; .claude/settings.json, skills and hooks are shared)
+.claude/settings.local.json
