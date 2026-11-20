@@ -2,59 +2,34 @@
 
 Plan: [`plan.md`](plan.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-11-20 (after PR 13)
+State: `done` · Last updated: 2026-11-20 (after PR 14, workstream closed)
 
 ## Next step
 
-**PR 14: cleanup of `app/lib/conformer.py` (API)** (plan §11 row 14). Last PR of the workstream.
-Branch `improvement/conformer-generation-for-longer-peptides` (head after these docs).
+None: the workstream is **closed** (`done`). All planned PRs are delivered except PR 1b, which was
+dropped (Q29). Nothing is pushed or merged (Q30).
 
-Read in the plan:
+If the work is resumed, a new session should:
 
-- §1.3 finding 12 (*`conformer.py` contains dead or broken code*);
-- §11 row 14 and Q11 (*Decisions taken, round 2*);
-- §16, PR 3 item: `assign_chirality_geometric`, `embed_from_scaffold_mappings` and the demo code run at
-  import were **already removed** in PR 3.
-
-Deliverables:
-
-1. Remove what is still dead in `app/lib/conformer.py` (1039 lines): `load_templates_from_specs`,
-   `_set_atom_mapping_with_masks`, `update_bounds_matrix_from_templates`, `plot_bounds_matrix`,
-   `specs_from_scaffold_mappings`, and the imports only they use (`click`, `matplotlib`, `requests`,
-   `app.prototypes.*`: `ROOT_PATH`, `load_template_fragment_as_rdkit`, `compute_mcs_match`). Check each
-   with shell `grep -rn` first (app/lib is skipped by ripgrep). Only the untracked local prototype
-   `app/lib/conformer_test.py` uses them; tell the user before breaking it (it is not in git).
-2. Check that importing `app.lib.conformer` no longer pulls matplotlib/click (e.g. `python -X importtime`).
-3. Full API suite: only the 2 known failures; no behaviour change (no benchmark needed).
-4. Close the workstream: state `done` in `INDEX.md` and here; say which branches to merge or push, and
-   ask the user (nothing pushed so far). PR 1b (`pypept-db` RDKit floor) is still not started: ask whether
-   to do it or drop it.
-
-Out of scope: further mode A tuning (see *Open follow-ups* below); frontend changes.
-
-Done when: dead code and imports removed, suite green apart from the 2 known failures, workstream closed.
+- merge or push the branches listed in *Repository and branches* below (only when the user asks);
+- or open a new workstream for one of the *Open follow-ups* (for example, mode A speed on short
+  peptides with several edits).
 
 ## Handoff from the last session
 
-- Done: PR 13 in this repo, commits `b777148`, `6a5c106`, `c8f3481`, `70cdc1f` (mirror
-  `improvement/embedding-pr13-after-benchmark`). Decisions Q26 (plain `local_rebuild` default; A→B stays
-  `fail`, B→A explicit-only), Q27 (adaptive fragment conformers, size-aware timeout), Q28 (non-planar
-  tertiary amide = warning). The user asked to keep digging in PR 13 rather than defer the mode A failures.
-  - Benchmark: [`bench/comparison-pr13.md`](bench/comparison-pr13.md). Mode A default 84/84 template runs
-    (baseline 55/84, mode B 81/84), kept-heavy RMSD 0.16–0.30 Å. Q14 met except the time target on edited
-    30-mers (26–198% of baseline). Short peptides with 3–5 edits are slower in A than in B (27–82 s vs
-    2–86 s).
-  - Root causes fixed: `-1` conformer id on timeout; all-or-nothing `EmbedMultipleConfs` timeout (Q27);
-    pyramidal anchored sp2 centres from template noise (`planarize_trigonal_anchors`); RDKit chirality
-    enforcement on large fragments (mode A `enforce_chirality=false`); B→A fallback routed back to B.
-  - Tests: 570 (+4), only the 2 known failures.
-  - pp-editor: no code change. Checked with this branch's API on a temporary port (:5055, stopped): the
-    dialog default is `local_rebuild`, a default user sends no options (server runs A), the mapping report
-    asks for A, and the report on template `218b5179` chain P plans mode A.
-- Left behind: the live API on :5000 (started before this session) still runs the **old** code
-  (`endpoint_modes` says `global_restrained`): restart it to see the new default. Vite :5174 untouched.
+- Done: PR 14 in this repo, commit `72f772d` (mirror `improvement/embedding-pr14-cleanup`).
+  - `app/lib/conformer.py` went from 1039 to 683 lines. The dead template helpers, `Template` /
+    `TemplateSpec`, `pdb_ref` and the unused imports are gone; `pypept_service` no longer imports
+    `Template`, `translate_fragment_inplace` or `pdb_ref`. Full list: plan §16 *PR 14*.
+  - Importing `app.lib.conformer` no longer loads `matplotlib`, `requests` or `app.prototypes`
+    (`click` still comes in through Flask).
+  - Tests: 570, only the 2 known failures. No behaviour change, so no benchmark was run.
+  - The untracked prototype `app/lib/conformer_test.py` is self-contained and unaffected.
+- Decisions at close: Q29 (PR 1b dropped), Q30 (branches left local).
+- Left behind: the live API on :5000 may still run pre-PR 13 code (`endpoint_modes` says
+  `global_restrained`); restart it to get the `local_rebuild` default.
 - Half-done / uncommitted: none.
-- Exact next action: start PR 14 deliverable 1 (grep each dead helper in `app/lib/conformer.py`).
+- Exact next action: none planned (see *Next step*).
 
 ### Open follow-ups (not planned in a PR)
 
@@ -70,7 +45,7 @@ Done when: dead code and imports removed, suite green apart from the 2 known fai
 |---|---|---|
 | Plan | `498d2bf` | approved (rounds 1–3) |
 | 1 — capabilities + pin | `188a021` | done (10 tests) |
-| 1b — `pypept-db` RDKit floor | not started (separate repo `/home/nche/projects/pypept-db`) | verified safe (Q15) |
+| 1b — `pypept-db` RDKit floor | — (separate repo `/home/nche/projects/pypept-db`) | dropped (Q29); verified safe (Q15) |
 | 2 — benchmark harness + baseline | `1d66270`, `6704d87`; results `88db06d` | done; [`bench/baseline-2026-11-13.md`](bench/baseline-2026-11-13.md) |
 | 2b — centre template coordMap | `a666be8` (mirror `improvement/embedding-pr2b-center-coordmap`) | done; 8FLQ 0/2 → 4/4 successes |
 | 3 — options + factory + legacy adapter | `9583229` (mirror `improvement/embedding-pr3-options`) | done (42 tests); full suite 369, only the 2 known failures |
@@ -85,7 +60,7 @@ Done when: dead code and imports removed, suite green apart from the 2 known fai
 | 11 — log dialog (pp-editor) | pp-editor `99eb845` (mirror `improvement/embedding-pr11-log-dialog`) | done (+24 frontend tests); live check on running and finished jobs |
 | 12 — rebuild plan in mapping summary (pp-editor) | pp-editor `5586807` (mirror `improvement/embedding-pr12-mapping-plan`) | done (+14 frontend tests); Q24, Q25; live check modes A and B |
 | 13 — "after" benchmark, `local_rebuild` default | `b777148`, `6a5c106`, `c8f3481`, `70cdc1f` (mirror `improvement/embedding-pr13-after-benchmark`) | done (+4 tests); Q26–Q28; [`bench/comparison-pr13.md`](bench/comparison-pr13.md): mode A 84/84 |
-| 14 — cleanup of `conformer.py` | — | **next** |
+| 14 — cleanup of `conformer.py` | `72f772d` (mirror `improvement/embedding-pr14-cleanup`) | done; −356 lines, no behaviour change; 570 tests, only the 2 known failures |
 
 Benchmark after PR 6: [`bench/comparison-pr6.md`](bench/comparison-pr6.md) (40-mers no template
 0/12 → 12/12; 8FLQ template 0/12 → 12/12). After PR 13: [`bench/comparison-pr13.md`](bench/comparison-pr13.md)
@@ -97,7 +72,12 @@ Benchmark after PR 6: [`bench/comparison-pr6.md`](bench/comparison-pr6.md) (40-m
   order.
 - After each PR, mirror the head to `improvement/embedding-pr<N>-<slug>`:
   `git branch -f improvement/embedding-pr7-rebuild-plan HEAD`.
-- Nothing is pushed. Do not push without asking.
+- Nothing is pushed (Q30). Do not push without asking. To merge at the end:
+  - pypept-api: `improvement/conformer-generation-for-longer-peptides` (all backend PRs, 1–9, 13, 14,
+    and the workstream docs) into `main`;
+  - pp-editor: `improvement/conformer-generation-for-longer-peptides` (PRs 10–12) into `development`;
+  - the `improvement/embedding-pr<N>-*` branches are per-PR mirrors of the same history, so they
+    do not need merging and can be deleted once the work branches are merged.
 - Frontend (PRs 10–12):
   - Root project: `/home/nche/projects/pp-editor` (the git root).
   - Frontend work: `/home/nche/projects/pp-editor/frontend` (React 18, Vite, MUI 6, react-hook-form,
@@ -114,7 +94,7 @@ Benchmark after PR 6: [`bench/comparison-pr6.md`](bench/comparison-pr6.md) (40-m
 - Tests:
   `/home/nche/.virtualenvs/pypept-api/bin/python -m pytest -p no:cacheprovider tests --junitxml=/tmp/junit.xml -q`.
   - The output is noisy with Mongo logs, so read the counts from the junit XML.
-  - Expected after PR 13: **570 tests**, of which only these 2 fail (they failed before this work):
+  - Expected after PR 14: **570 tests**, of which only these 2 fail (they failed before this work):
     `tests/test_molecule_stereo_endpoints.py::test_stereo_analyze_and_apply_alanine` and
     `::test_stereo_apply_threonine_two_centers`.
 - Local Mongo at `localhost:27017`, db `pepedit`, holding the monomer library. `tests/test_template_mode_b.py`

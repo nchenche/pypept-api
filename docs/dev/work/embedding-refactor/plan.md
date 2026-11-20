@@ -79,6 +79,13 @@ Context: written after a read-only exploration of both repositories and a few RD
 | Q27 | Mode A fragment timeouts | A fragment call that returns no conformer (in practice a timeout, after which RDKit drops every conformer of the call) is retried with **half as many conformers** (notice `fragment_conformers_reduced`), and mode A uses the **size-aware** per-call timeout instead of 10 s. Asked by the user: 24/84 runs failed on 3 timeouts in a row. |
 | Q28 | Non-planar tertiary amide | A non-planar ω on a tertiary amide (N-methyl, X–Pro) is a validation **warning** (`non_planar_tertiary_amide`), not an error; secondary amides keep the error. Asked by the user: an N-methyl residue on a helical NH backbone strains the preceding amide to ω ≈ 148°, which failed 3/28 hard runs. |
 
+### Decisions taken at close (PR 14, 2026-11-20)
+
+| # | Topic | Decision |
+|---|---|---|
+| Q29 | PR 1b (`pypept-db` RDKit floor) | **Dropped.** Never started; Q15 found the current pypept-db pins safe with RDKit 2025.09. The workstream closes without it. Asked by the user. |
+| Q30 | Branches at close | **Left local.** Nothing is pushed or merged; the branches to merge are listed in `status.md` (*Repository and branches*). Asked by the user. |
+
 ### Related unmerged branches (found during implementation)
 
 | Branch | Content | How this plan handles it |
@@ -1761,3 +1768,17 @@ Moved from `status.md` after PR 10 (the status keeps only the items that still a
   - `add_hydrogens_with_coords` was not added: `add_hydrogens_like` (PR 8) already does it.
   - The prototype helpers stay in the local, untracked `app/lib/conformer_test.py`; `minimize.py` has
     its own versions.
+
+### PR 14
+
+- Besides the five helpers named in §1.3 #12, PR 14 also removed other dead names in `conformer.py`:
+  `_resolve_pdb_source`, `_get_overlap_match_lengths`, `translate_fragment_inplace`, `write_pdb`,
+  the `Template` / `TemplateSpec` dataclasses and `pdb_ref` (the last three were imported by
+  `pypept_service` but never used there). It also removed the unused imports (`datetime`, `threading`,
+  `time`, `deepcopy`, `DistanceGeometry`, `UFFGetMoleculeForceField`, `AllChem`, `Path`, `Config`).
+  The module went from 1039 to 683 lines.
+- Importing `app.lib.conformer` no longer loads `matplotlib`, `requests` or `app.prototypes`. `click`
+  is still loaded, but through Flask (`app/__init__.py` → `flask.cli`), not through this module.
+- The untracked prototype `app/lib/conformer_test.py` does not import `app.lib.conformer` and is
+  unaffected.
+
