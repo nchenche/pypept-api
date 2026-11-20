@@ -326,7 +326,26 @@ def get_phi_psi(label: str, chirality: str):
         # unknown/other: treat as coil
         return (None, None)
 
+def _has_3d_conformer(mol: Chem.Mol) -> bool:
+    """True when ``mol`` has a conformer with real 3D coordinates (not a flat 2D depiction)."""
+    if mol.GetNumConformers() == 0:
+        return False
+    conf = mol.GetConformer()
+    if not conf.Is3D():
+        return False
+    return float(np.ptp(conf.GetPositions()[:, 2])) > 1e-3
+
+
 def preset_backbone_dihedrals(mol: Chem.Mol, backbone: Dict, dssp: List[str], *, embed_log: EmbedLog | None = None):
+    # The BILN molecule from pypeptdb carries a 2D depiction (z = 0) when it was not replaced
+    # (no protonation, or protonation failed). Dihedrals set on it give anchors with depiction
+    # geometry (N-CA-C ~120°, bonds ~1.5 Å) that the coordMap would then impose: drop it and
+    # pregenerate a 3D conformer, as when there is none.
+    if mol.GetNumConformers() and not _has_3d_conformer(mol):
+        logger.info("Starting conformer is a flat 2D depiction; generating a 3D one instead.")
+        if embed_log is not None:
+            embed_log.notice("ss_preset_flat_conformer", n_atoms=mol.GetNumAtoms())
+        mol.RemoveAllConformers()
     try:
         logger.info("Accessing existing conformer...")
         conf = mol.GetConformer()
