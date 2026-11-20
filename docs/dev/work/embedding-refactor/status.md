@@ -2,70 +2,67 @@
 
 Plan: [`plan.md`](plan.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-11-19 (after PR 12)
+State: `active` · Last updated: 2026-11-20 (after PR 13)
 
 ## Next step
 
-**PR 13: "after" benchmark and `local_rebuild` as the template default (API)** (plan §11 row 13).
-Back in this repo, branch `improvement/conformer-generation-for-longer-peptides` (head after these docs).
+**PR 14: cleanup of `app/lib/conformer.py` (API)** (plan §11 row 14). Last PR of the workstream.
+Branch `improvement/conformer-generation-for-longer-peptides` (head after these docs).
 
 Read in the plan:
 
-- §13 *Benchmark plan* (runs table "After", metrics, acceptance targets Q14);
-- §15 *Open questions* and Q21 (idea: default mode by peptide length, B below N residues and A above,
-  with an automatic switch exposed as a UI setting);
-- §16 *Deviations*: the `ENDPOINT_MODES` item (Q19, `template_job_mode`), and §9 *As delivered (PR 10)*
-  (the frontend follows `endpoint_modes` without a change).
+- §1.3 finding 12 (*`conformer.py` contains dead or broken code*);
+- §11 row 14 and Q11 (*Decisions taken, round 2*);
+- §16, PR 3 item: `assign_chirality_geometric`, `embed_from_scaffold_mappings` and the demo code run at
+  import were **already removed** in PR 3.
 
 Deliverables:
 
-1. Before coding, ask the user (AskUserQuestion, record as Q26): plain `local_rebuild` default, or the
-   length-based automatic choice from Q21 (and N).
-2. `scripts/bench_embedding.py`: add a way to send `embedding_options` per run (today only
-   `--embed-params`), then run the §13 "After" scenarios (mode C, B coordMap, B bounds_tolerance,
-   A with k = 1, 2, 3 and each anchor set, presets). Write `bench/after-pr13-<date>.{json,md}` and
-   `bench/comparison-pr13.md` against `baseline-2026-11-13` and `after-pr6-2026-11-13`; check Q14.
-3. Make the template default follow the decision: `embedding_options_service.ENDPOINT_MODES` and
-   `template_job_mode` (mode A without an explicit `template_mode`), with tests; the explicit-only rule
-   for `fallback_to_local_rebuild` (Q21) stays unless the user says otherwise.
-4. Update `docs/architecture-and-lifecycle.md` and README (template modes, defaults).
-5. Check pp-editor without code change: the options dialog shows the new default, and the mapping
-   summary plan (PR 12) reports mode A for a default user.
+1. Remove what is still dead in `app/lib/conformer.py` (1039 lines): `load_templates_from_specs`,
+   `_set_atom_mapping_with_masks`, `update_bounds_matrix_from_templates`, `plot_bounds_matrix`,
+   `specs_from_scaffold_mappings`, and the imports only they use (`click`, `matplotlib`, `requests`,
+   `app.prototypes.*`: `ROOT_PATH`, `load_template_fragment_as_rdkit`, `compute_mcs_match`). Check each
+   with shell `grep -rn` first (app/lib is skipped by ripgrep). Only the untracked local prototype
+   `app/lib/conformer_test.py` uses them; tell the user before breaking it (it is not in git).
+2. Check that importing `app.lib.conformer` no longer pulls matplotlib/click (e.g. `python -X importtime`).
+3. Full API suite: only the 2 known failures; no behaviour change (no benchmark needed).
+4. Close the workstream: state `done` in `INDEX.md` and here; say which branches to merge or push, and
+   ask the user (nothing pushed so far). PR 1b (`pypept-db` RDKit floor) is still not started: ask whether
+   to do it or drop it.
 
-Out of scope: `conformer.py` cleanup (PR 14); frontend changes unless the length-based switch needs a
-UI setting (then ask whether it belongs in PR 13 or a follow-up).
+Out of scope: further mode A tuning (see *Open follow-ups* below); frontend changes.
 
-Done when: comparison committed with the acceptance targets checked; the full API suite shows only the
-2 known failures; the default change is documented.
+Done when: dead code and imports removed, suite green apart from the 2 known failures, workstream closed.
 
 ## Handoff from the last session
 
-- Done: PR 12 in pp-editor, commit `5586807` on `improvement/conformer-generation-for-longer-peptides`,
-  mirrored to `improvement/embedding-pr12-mapping-plan`. API repo untouched apart from these docs.
-  - `src/utils/embeddingOptions.js`: `buildMappingReportOptions(schema, settings)` (template payload with
-    `template.template_mode` always explicit).
-  - `src/hooks/useTemplateMappingReport.js`: `embeddingOptions` param, part of the request signature.
-    `PeptideEditorMain` passes it and waits for the schema only when none is cached.
-  - `src/utils/rebuildPlan.js`: pure helpers (`planResiduesByIndex`, `residueActionText`,
-    `planSummary`, `preflightSummary`, labels for actions, reasons and route reasons).
-  - `TemplateSequence`: marker bar per cell (mode A only, Q25), action in the cell tooltip; PropTypes
-    added (file lint 106 → 51 problems with `PeptideEditorMain` and `embeddingOptions`).
-  - `TemplateMappingSummary`: "3D generation plan" and "Pre-flight" sections in the popover (Q24); the OK
-    marker opens the plan.
-  - Tests: 14 new (`rebuildPlan.test.js` 5, `embeddingOptions.test.js` +3, `useTemplateMappingReport`
-    +1, `TemplateMappingSummary.test.jsx` +5). Fixtures `test/fixtures/mappingReportLocalRebuild.json`
-    and `mappingReportGlobalRestrained.json`. Full suite: 109 passed, 4 failed (known, lines
-    140/254/325/372), 1 skipped. `npm run lint`: 1386 problems (was 1450).
-- Live check (API :5000 and Vite :5174 running, left running): headless Chrome driven over CDP
-  (script in the session scratchpad, not kept): restore of template `218b5179` chain P with the meN/dK
-  BILN through the `pp-conformer-job-resume` event. With saved `template_mode=local_rebuild` the request
-  carried it, 3 markers (meN10, dK13 full; H14 side chain), popover plan "local rebuild (A) … Fragment
-  F1: M8–H14" and pre-flight; with no saved settings the request carried `global_restrained`, no
-  markers, badge 2 (chirality + geometry conflict).
-- Left behind: session `pr12-live-check` (browser profile in the scratchpad only).
+- Done: PR 13 in this repo, commits `b777148`, `6a5c106`, `c8f3481`, `70cdc1f` (mirror
+  `improvement/embedding-pr13-after-benchmark`). Decisions Q26 (plain `local_rebuild` default; A→B stays
+  `fail`, B→A explicit-only), Q27 (adaptive fragment conformers, size-aware timeout), Q28 (non-planar
+  tertiary amide = warning). The user asked to keep digging in PR 13 rather than defer the mode A failures.
+  - Benchmark: [`bench/comparison-pr13.md`](bench/comparison-pr13.md). Mode A default 84/84 template runs
+    (baseline 55/84, mode B 81/84), kept-heavy RMSD 0.16–0.30 Å. Q14 met except the time target on edited
+    30-mers (26–198% of baseline). Short peptides with 3–5 edits are slower in A than in B (27–82 s vs
+    2–86 s).
+  - Root causes fixed: `-1` conformer id on timeout; all-or-nothing `EmbedMultipleConfs` timeout (Q27);
+    pyramidal anchored sp2 centres from template noise (`planarize_trigonal_anchors`); RDKit chirality
+    enforcement on large fragments (mode A `enforce_chirality=false`); B→A fallback routed back to B.
+  - Tests: 570 (+4), only the 2 known failures.
+  - pp-editor: no code change. Checked with this branch's API on a temporary port (:5055, stopped): the
+    dialog default is `local_rebuild`, a default user sends no options (server runs A), the mapping report
+    asks for A, and the report on template `218b5179` chain P plans mode A.
+- Left behind: the live API on :5000 (started before this session) still runs the **old** code
+  (`endpoint_modes` says `global_restrained`): restart it to see the new default. Vite :5174 untouched.
 - Half-done / uncommitted: none.
-- Exact next action: ask the user the PR 13 default question (Q26), then add `embedding_options` to the
-  benchmark CLI.
+- Exact next action: start PR 14 deliverable 1 (grep each dead helper in `app/lib/conformer.py`).
+
+### Open follow-ups (not planned in a PR)
+
+- Mode A speed on short peptides with several edits: a disulfide loop pulls the whole peptide into one
+  fragment, embedded with 10 conformers; B embeds one. Idea: fewer fragment conformers when the fragment
+  covers most of the molecule.
+- Mode B could also planarise its anchors (`planarize_trigonal_anchors`); not needed by the benchmark.
+- The sweep in `bench/after-pr13-sweep-2026-11-19.md` ran before the `c8f3481` fixes.
 
 ## Progress
 
@@ -87,11 +84,12 @@ Done when: comparison committed with the acceptance targets checked; the full AP
 | 10 — options dialog (pp-editor) | pp-editor `fff099c` (mirror `improvement/embedding-pr10-options-dialog`) | done (+27 frontend tests); live round-trip checked |
 | 11 — log dialog (pp-editor) | pp-editor `99eb845` (mirror `improvement/embedding-pr11-log-dialog`) | done (+24 frontend tests); live check on running and finished jobs |
 | 12 — rebuild plan in mapping summary (pp-editor) | pp-editor `5586807` (mirror `improvement/embedding-pr12-mapping-plan`) | done (+14 frontend tests); Q24, Q25; live check modes A and B |
-| 13 — "after" benchmark, `local_rebuild` default | — | **next** |
-| 14 — cleanup of `conformer.py` | — | |
+| 13 — "after" benchmark, `local_rebuild` default | `b777148`, `6a5c106`, `c8f3481`, `70cdc1f` (mirror `improvement/embedding-pr13-after-benchmark`) | done (+4 tests); Q26–Q28; [`bench/comparison-pr13.md`](bench/comparison-pr13.md): mode A 84/84 |
+| 14 — cleanup of `conformer.py` | — | **next** |
 
-Benchmark after PR 6: summary and per-case tables in [`bench/comparison-pr6.md`](bench/comparison-pr6.md)
-(40-mers no template 0/12 → 12/12; 8FLQ template 0/12 → 12/12; synthetic 40-mer templates 1/18 → 9/18).
+Benchmark after PR 6: [`bench/comparison-pr6.md`](bench/comparison-pr6.md) (40-mers no template
+0/12 → 12/12; 8FLQ template 0/12 → 12/12). After PR 13: [`bench/comparison-pr13.md`](bench/comparison-pr13.md)
+(template runs: baseline 55/84, mode B 81/84, mode A default 84/84 at 0.16–0.30 Å kept-heavy RMSD).
 
 ## Repository and branches
 
@@ -116,7 +114,7 @@ Benchmark after PR 6: summary and per-case tables in [`bench/comparison-pr6.md`]
 - Tests:
   `/home/nche/.virtualenvs/pypept-api/bin/python -m pytest -p no:cacheprovider tests --junitxml=/tmp/junit.xml -q`.
   - The output is noisy with Mongo logs, so read the counts from the junit XML.
-  - Expected after PR 9: **566 tests**, of which only these 2 fail (they failed before this work):
+  - Expected after PR 13: **570 tests**, of which only these 2 fail (they failed before this work):
     `tests/test_molecule_stereo_endpoints.py::test_stereo_analyze_and_apply_alanine` and
     `::test_stereo_apply_threonine_two_centers`.
 - Local Mongo at `localhost:27017`, db `pepedit`, holding the monomer library. `tests/test_template_mode_b.py`
@@ -135,6 +133,12 @@ Benchmark after PR 6: summary and per-case tables in [`bench/comparison-pr6.md`]
   - Results are written to `docs/dev/work/embedding-refactor/bench/`.
   - Cache at `~/.cache/pepedit-bench`: templates (40-mer self-templates already built) and runs.
   - `--embed-params` defaults to null. The baseline used `{"use_random_coords": true, "timeout": 50}`.
+  - `--scenarios C,B-coordmap,A-default,…` runs named `embedding_options` sets (see `SCENARIOS` in the
+    script; each runs only on cases of its kind); `--embedding-options '<json>'` adds a `custom` one.
+    `A-*` scenarios send `embedding.num_threads = 1`: the mode A default (half the cores) would
+    oversubscribe the host with `--jobs 16`. The template set is 28 cases (84 runs with 3 seeds).
+  - Full "after" runs take ~1 h (mode B on 40-mers runs up to its 1500 s budget); `--filter tpl
+    --scenarios A-default` alone takes ~15 min.
 
 ## Deviations from the plan
 
@@ -150,13 +154,23 @@ Backend PRs 3–9: plan §16 *Deviations recorded during implementation*. Still 
 - PR 12 (frontend): the mapping report always sends `template.template_mode` (the report resolves its
   plan as `local_rebuild`, so omitting it would describe mode A under a mode B job). Plan errors are
   shown in the summary but not added to the Generate 3D blocking dialog. Details in plan §9 *As
-  delivered (PR 12)*. PR 13: when the default becomes mode A, `clientDefaults` follows `endpoint_modes`,
-  so the report request follows too.
-- `embedding_options_service.ENDPOINT_MODES` maps the template endpoint to `global_restrained` until
-  PR 13; mode A runs only on an explicit `template.template_mode="local_rebuild"` (Q19,
-  `template_job_mode`).
+  delivered (PR 12)*. Since PR 13 `clientDefaults` follows `endpoint_modes` (`local_rebuild`), checked
+  without frontend change.
+- PR 13: mode A defaults changed (size-aware timeout, `enforce_chirality=false`), anchors planarised,
+  B → A fallback forces `local_rebuild`; details in plan §16 *PR 13*.
 
 ## Gotchas
+
+- PR 13 (mode A):
+  - `EmbedMultipleConfs` returns `[-1]` (no conformer added) when the call times out, and one timeout
+    covers all the requested conformers: a timed-out call loses every conformer.
+  - coordMap atoms are held fixed: an anchored sp2 centre that is even 0.05 Å pyramidal makes ETKDG's
+    planarity check after the ETK stage fail on every attempt (`ETK_MINIMIZATION` in the thousands,
+    0.1 s once planarised). Flattened by `planarize_trigonal_anchors`.
+  - To reproduce a mode A fragment outside the job, capture `extract_fragment` and `build_embed_params`
+    by monkeypatching `app.lib.embedding.modes.local_rebuild` (they are imported names there).
+  - The "cis" self-templates (`self-L*-cis`) are separate embeddings: their failures need not involve
+    the cis bond (L20/L30 failed at the C-terminal side chain, from pyramidal anchors).
 
 - `.gitignore` has a `lib/` rule, so new files under `app/lib/` need `git add -f`. A `git add` that
   lists tracked `app/lib/` paths without `-f` aborts the whole add. The ripgrep-based search tool also
@@ -217,8 +231,6 @@ Backend PRs 3–9: plan §16 *Deviations recorded during implementation*. Still 
   - jsdom: `getByRole(..., {name})` and `getByLabelText` are very slow on the options dialog (~0.7 s per
     query before `unmountOnExit`); the dialog tests select inputs by id (`emb-opt-<section>-<field>`,
     non-alphanumerics → `-`).
-  - The integrated browser's Playwright has no `page.request` (Storage.getCookies missing): call the API
-    with `page.evaluate(fetch)`.
   - Vitest fetch mocks in `useConformerJob.test.jsx` are sequenced (`mockResolvedValueOnce`): any extra
     request made by the hook steals a response. Route new mocks by URL instead (see
     `useEmbedLog.test.jsx` `makeServer`). Check that the 4 known failures keep their assertion lines
@@ -227,7 +239,6 @@ Backend PRs 3–9: plan §16 *Deviations recorded during implementation*. Still 
     the running RDKit call returns (up to its timeout). On success/failure the task flushes the log
     before updating the state. The dialog shows an info line and Reload for this case.
   - ESLint 8 needs `--ext .js,.jsx` to lint a folder.
-  - The integrated browser's Playwright snippet has no `URL` global outside `page.evaluate`; split strings.
   - A user value equal to the preset baseline is not sent. Only `embedding.timeout_scale` can hit this:
     presets set it per mode (`embedding_by_mode`), so an explicit 1.0 under `fast` is dropped and the
     server uses 0.5 in mode B.

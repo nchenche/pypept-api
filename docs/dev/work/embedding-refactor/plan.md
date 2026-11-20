@@ -71,6 +71,14 @@ Context: written after a read-only exploration of both repositories and a few RD
 | Q24 | Pre-flight conflicts in the mapping summary | Only `geometry` conflicts and cis bonds that will be forced trans raise the summary badge (warning), and only when the plan routes to mode B. `hbond` and `bond_length` conflicts are listed as expected with an experimental template (collapsed, "Show"). In mode A every pre-flight item is informational. Asked by the user: PTH chain P alone gives 23 conflicts (9 H-bond, 13 bond length, 1 geometry of 0.054 Å). |
 | Q25 | Per-residue plan markers in mode B | Markers on the template cells only when the plan's `mode` is `local_rebuild`. In mode B the popover says what local rebuild would do (counts) and the cells keep their look. Asked by the user. |
 
+### Decisions taken during implementation (PR 13, 2026-11-19/20)
+
+| # | Topic | Decision |
+|---|---|---|
+| Q26 | Default template mode | **Plain `local_rebuild`** for every peptide length (no length-based switch, Q21's idea dropped): `ENDPOINT_MODES["generate_3d_from_template"] = "local_rebuild"`, and `template_job_mode` follows `template.template_mode` (Q19's explicit-only rule removed). Mode B runs on `template_mode = "global_restrained"` or by plan routing. Asked by the user after the first "after" run: A was 5–25× faster than B on 40-mers and 8FLQ, with a kept-heavy RMSD of 0.2 Å vs 2 Å. Also asked: `template.on_fragment_failure` stays `fail` (no automatic A → B) and `fallback_to_local_rebuild` stays explicit-only (Q21). |
+| Q27 | Mode A fragment timeouts | A fragment call that returns no conformer (in practice a timeout, after which RDKit drops every conformer of the call) is retried with **half as many conformers** (notice `fragment_conformers_reduced`), and mode A uses the **size-aware** per-call timeout instead of 10 s. Asked by the user: 24/84 runs failed on 3 timeouts in a row. |
+| Q28 | Non-planar tertiary amide | A non-planar ω on a tertiary amide (N-methyl, X–Pro) is a validation **warning** (`non_planar_tertiary_amide`), not an error; secondary amides keep the error. Asked by the user: an N-methyl residue on a helical NH backbone strains the preceding amide to ω ≈ 148°, which failed 3/28 hard runs. |
+
 ### Related unmerged branches (found during implementation)
 
 | Branch | Content | How this plan handles it |
@@ -1662,8 +1670,8 @@ None: every question from rounds 1 and 2 is resolved (see the decision tables at
 
 Q16 (no-template default timeout) is resolved: size-aware, implemented in PR 6 (see *Decision taken (round 3)*).
 
-For PR 13 (raised with Q21): choose the default template mode by peptide length (B below N residues,
-A above), with an automatic switch exposed as a UI setting.
+The PR 13 question raised with Q21 (default mode by peptide length) is resolved by Q26: plain
+`local_rebuild`, no length switch.
 
 ---
 
@@ -1684,9 +1692,18 @@ Moved from `status.md` after PR 10 (the status keeps only the items that still a
   on `CHECK_CHIRAL_CENTERS2`.
 - PR 6: coordMap stays the default `restraint_mode`. `bounds_tolerance` gives an RMSD of about
   1.3–1.6 Å, because its bounds are soft and mirror-symmetric.
-- `embedding_options_service.ENDPOINT_MODES` maps the template endpoint to `global_restrained` until
-  PR 13; mode A runs only on an explicit `template.template_mode="local_rebuild"` (Q19,
-  `template_job_mode`).
+- Until PR 13, `embedding_options_service.ENDPOINT_MODES` mapped the template endpoint to
+  `global_restrained` and mode A ran only on an explicit `template.template_mode="local_rebuild"` (Q19).
+  PR 13 made `local_rebuild` the default (Q26).
+- PR 13 (benchmark-driven fixes, details in [`bench/comparison-pr13.md`](bench/comparison-pr13.md)):
+  - mode A defaults changed: `timeout_s` size-aware (was 10 s, Q27) and `enforce_chirality = false`
+    (was true; stereo checked after embedding, as mode B since PR 6);
+  - fully anchored sp2 centres are planarised before fragment embedding (`planarize_trigonal_anchors`,
+    notice `anchors_planarized`): template noise made ETKDG's planarity check reject every attempt;
+  - the B → A fallback forces `template_mode = "local_rebuild"` in its own options (an explicit B
+    request routed its plan back to B);
+  - `run_embed_call` drops the `-1` id of a timed-out `EmbedMultipleConfs`;
+  - the benchmark CLI gained `--scenarios` / `--embedding-options` (named `embedding_options` sets).
 - PR 7 (details in plan §2.1 and the *As delivered* notes of §4.2 and §4.4):
   - `FragmentSpec` holds `chains` plus **global** residue indices (monomer index), so windows can span
     chains.
