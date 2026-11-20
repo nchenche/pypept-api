@@ -232,12 +232,12 @@ Related endpoints:
   each fragment of the plan is embedded with its anchors as coordMap (`template.n_fragment_conformers`
   conformers per call, size-aware per-call timeout; a call that returns no conformer, in practice
   one that ran out of time, is retried with half as many conformers, logged as a
-  `fragment_conformers_reduced` notice), superposed on the template,
+  `fragment_conformers_reduced` notice; fully anchored sp2 centres are first moved onto the plane of their neighbours, `anchors_planarized` notice, and chirality is checked after embedding, not enforced by RDKit), superposed on the template,
   scored against the atoms already placed (clashes, stereo, and the force-field energy after a short
   local minimisation) and grafted. Hydrogens are then added and the whole molecule is minimised
   (MMFF94, UFF fallback) with flat-bottom position restraints on every template atom
   (`minimization.restraint_tolerance`, `restraint_force_constant`). The structure is then validated:
-  stereo, peptide ω (against the template), clashes and template fidelity. On a validation error,
+  stereo, peptide ω (against the template; a non-planar or cis tertiary amide such as X–Pro or an N-methyl residue is a warning, not an error), clashes and template fidelity. On a validation error,
   each fragment involved is grafted once more with its next-best candidate. The job uses the global
   restrained mode when the plan routes there, or after a fragment failure with
   `template.on_fragment_failure = "fallback_global"` (logged as a fallback). With `warn`, a structure
