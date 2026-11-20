@@ -236,7 +236,9 @@ MODE_EMBEDDING_DEFAULTS: Dict[str, Dict[str, Any]] = {
         # as many conformers (decision Q27).
         "timeout_s": None,
         "force_trans_amides": "auto",
-        "enforce_chirality": True,
+        # As in mode B (PR 6): RDKit's enforcement rejected every attempt on large fragments with a
+        # D-residue (FINAL_CHIRAL_BOUNDS); candidates are checked for stereo after embedding instead.
+        "enforce_chirality": False,
         "num_threads": None,  # resolved to half of the CPU cores (decision Q8)
         "prune_rms_thresh": 0.5,
         "attempt_schedule": None,

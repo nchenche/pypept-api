@@ -291,11 +291,13 @@ def test_empty_fragment_call_halves_the_conformers_of_the_next_attempt(library, 
             for n in _entries(log, "notice", "fragment_conformers_reduced")] == [(10, 5), (5, 2)]
 
 
-def test_local_rebuild_timeout_is_size_aware_by_default():
+def test_local_rebuild_embedding_defaults():
+    # Q27: size-aware per-call timeout. PR 13: chirality checked after embedding, as in mode B.
     from app.lib.embedding.options import auto_timeout_s, effective_timeout_s, resolve_options
 
     emb = resolve_options(None, mode="local_rebuild").options.embedding
     assert emb.timeout_s is None and effective_timeout_s(emb, 400) == auto_timeout_s(400)
+    assert emb.enforce_chirality is False
 
 
 def test_fragment_failure_fails_the_job_by_default(library, monkeypatch):

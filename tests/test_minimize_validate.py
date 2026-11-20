@@ -197,6 +197,11 @@ def test_omega_check_tolerance_and_planarity():
     assert res.is_error and res.details["errors"][0]["issue"] == "non_planar"
     assert abs(dihedral_deg(*(mol.GetConformer().GetPositions()[a] for a in bond["atoms"])) - 140.0) < 1e-3
 
+    # Q28: a non-planar tertiary amide (N-methyl, X-Pro) is a warning, not an error.
+    res = check_omegas(mol, [dict(bond, tertiary_n=True)], {}, 20.0)
+    assert res.severity == "warning" and not res.is_error
+    assert res.details["warnings"][0]["issue"] == "non_planar_tertiary_amide" and res.atoms == []
+
 
 def test_clash_check_detects_an_injected_overlap():
     mol = _embedded_h("AKDFA")

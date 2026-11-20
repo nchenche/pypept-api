@@ -21,7 +21,7 @@ from rdkit.Chem import rdDistGeom
 
 from app.lib.embedding.bounds import bounds_digest, template_bounds
 from app.lib.embedding.failures import EmbedLog
-from app.lib.embedding.fragments import Fragment, extract_fragment
+from app.lib.embedding.fragments import Fragment, extract_fragment, planarize_trigonal_anchors
 from app.lib.embedding.graft import (
     Candidate,
     ContextEnergy,
@@ -316,9 +316,16 @@ def run_local_rebuild(
         n_atoms = frag.mol.GetNumAtoms()
         timeout_s = effective_timeout_s(emb, n_atoms)
 
+        # Flatten fully anchored sp2 centres (template noise), else ETKDG rejects every attempt.
+        coord_map, shifts = planarize_trigonal_anchors(frag.mol, frag.coord_map)
+        anchor_points = planarize_trigonal_anchors(frag.mol, frag.anchor_points)[0]
+        if shifts and embed_log is not None:
+            embed_log.notice("anchors_planarized", fragment_id=spec.fragment_id, n_atoms=len(shifts),
+                             max_shift=round(max(shifts.values()), 3))
+
         bounds_mat = None
-        if tpl.template_bounds and force_trans_amides and len(frag.anchor_points) >= 2:
-            bounds_mat, info = template_bounds(frag.mol, frag.anchor_points,
+        if tpl.template_bounds and force_trans_amides and len(anchor_points) >= 2:
+            bounds_mat, info = template_bounds(frag.mol, anchor_points,
                                                use_macrocycle_14config=use_macrocycle_14config)
             if embed_log is not None:
                 embed_log.notice("template_bounds", fragment_id=spec.fragment_id, **info)
@@ -336,7 +343,7 @@ def run_local_rebuild(
             n_calls += 1
             attempts += 1
             params = build_embed_params(
-                emb, seed=seed, coord_map=frag.coord_map or None, bounds_mat=bounds_mat,
+                emb, seed=seed, coord_map=coord_map or None, bounds_mat=bounds_mat,
                 force_trans_amides=force_trans_amides, timeout_s=timeout_s, track_failures=track,
             )
             call_ctx = EmbedCallContext(

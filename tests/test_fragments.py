@@ -383,3 +383,38 @@ def test_graft_scope_targets_or_window_never_moves_anchors_or_caps():
     assert not window & set(spec.anchors)
     with pytest.raises(ValueError):
         graft_atoms_for(frag, _res(full), "everything")
+
+
+# --------------------------------------------------------------------------
+# Anchor planarisation (PR 13): template noise leaves anchored sp2 centres slightly pyramidal,
+# which ETKDG's planarity check after the ETK stage rejects on every attempt.
+# --------------------------------------------------------------------------
+
+def _pyramidal_amide():
+    """N-methylacetamide with its carbonyl carbon lifted 0.06 Å out of the O/CA/N plane."""
+    mol = Chem.AddHs(Chem.MolFromSmiles("CC(=O)NC"))
+    AllChem.EmbedMolecule(mol, randomSeed=7)
+    pos = mol.GetConformer().GetPositions()
+    c, o, ca, n = 1, 2, 0, 3
+    normal = np.cross(pos[ca] - pos[o], pos[n] - pos[o])
+    normal /= np.linalg.norm(normal)
+    plane_c = pos[c] - np.dot(pos[c] - pos[o], normal) * normal
+    points = {i: Point3D(*pos[i]) for i in (0, 2, 3, 4)}
+    points[c] = Point3D(*(plane_c + 0.06 * normal))
+    return mol, points, normal
+
+
+def test_planarize_trigonal_anchors_moves_only_fully_anchored_sp2_centres():
+    from app.lib.embedding.fragments import planarize_trigonal_anchors
+
+    mol, points, _normal = _pyramidal_amide()
+    flat, shifts = planarize_trigonal_anchors(mol, points)
+    assert list(shifts) == [1] and abs(shifts[1] - 0.06) < 1e-6
+    p = {i: np.array([v.x, v.y, v.z]) for i, v in flat.items()}
+    normal = np.cross(p[0] - p[2], p[3] - p[2])
+    assert abs(np.dot(p[1] - p[2], normal / np.linalg.norm(normal))) < 1e-9
+    assert all(flat[i] is points[i] for i in (0, 2, 3, 4))       # other anchors untouched
+    assert points[1] is not flat[1]                                 # the input is not modified
+
+    del points[3]                                                   # N not anchored: C can move freely
+    assert planarize_trigonal_anchors(mol, points)[1] == {}

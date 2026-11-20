@@ -155,7 +155,7 @@ def check_omegas(
 
     With a template ω (keyed by the atom quadruple): error when the cis/trans class changes or
     ω moves by more than ``tol_deg``. Without: trans is expected (within ``tol_deg`` of 180°);
-    a cis bond is an error, a warning on a tertiary amide (X-Pro, N-methyl).
+    a cis or non-planar bond is an error, a warning on a tertiary amide (X-Pro, N-methyl; Q28).
     """
     pos = mol3d.GetConformer(conf_id).GetPositions()
     errors, warnings, atoms = [], [], []
@@ -178,8 +178,13 @@ def check_omegas(
                 errors.append({**item, "issue": "cis_without_template"})
                 atoms.extend(quad)
         elif _angle_diff(omega, 180.0) > tol_deg:
-            errors.append({**item, "issue": "non_planar"})
-            atoms.extend(quad)
+            if bond.get("tertiary_n"):
+                # Decision Q28: an N-methylated residue on a backbone built for an NH residue
+                # (e.g. in a helix) strains this bond; the structure is kept with a warning.
+                warnings.append({**item, "issue": "non_planar_tertiary_amide"})
+            else:
+                errors.append({**item, "issue": "non_planar"})
+                atoms.extend(quad)
     details = {"measured": measured, "tolerance_deg": tol_deg,
                "errors": errors[:MAX_REPORTED], "warnings": warnings[:MAX_REPORTED],
                "n_errors": len(errors), "n_warnings": len(warnings)}

@@ -45,6 +45,39 @@ class Fragment:
         return len(self.frag_to_full)
 
 
+def planarize_trigonal_anchors(
+    mol: Chem.Mol, points: Mapping[int, Point3D],
+) -> Tuple[Dict[int, Point3D], Dict[int, float]]:
+    """Anchor points with every fully anchored trigonal (sp2, three neighbours) centre moved onto
+    the plane of its three neighbours, and the shift of each moved centre (Å).
+
+    Template coordinates leave such centres slightly pyramidal (0.01–0.07 Å on the benchmark
+    templates). With all four atoms held by the coordMap, ETKDG cannot flatten them and its
+    planarity check after the ETK stage rejects every attempt (``ETK_MINIMIZATION``). The input
+    mapping is not modified."""
+    out: Dict[int, Point3D] = dict(points)
+    shifts: Dict[int, float] = {}
+    for atom in mol.GetAtoms():
+        if atom.GetHybridization() != Chem.HybridizationType.SP2 or atom.GetDegree() != 3:
+            continue
+        idx = atom.GetIdx()
+        nbrs = [n.GetIdx() for n in atom.GetNeighbors()]
+        if idx not in points or any(n not in points for n in nbrs):
+            continue
+        centre = points[idx]
+        a, b, c = (points[n] for n in nbrs)
+        normal = (b - a).CrossProduct(c - a)
+        if normal.Length() < 1e-8:
+            continue
+        normal.Normalize()
+        dist = (centre - a).DotProduct(normal)
+        if abs(dist) < 1e-6:
+            continue
+        out[idx] = centre - normal * dist
+        shifts[idx] = abs(dist)
+    return out, shifts
+
+
 def residue_atoms_from_pdb_info(mol: Chem.Mol, residues: Iterable[int]) -> Dict[int, List[int]]:
     """Heavy atoms of each global residue index (PDB residue number - 1)."""
     wanted = set(residues)
