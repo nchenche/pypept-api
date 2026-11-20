@@ -27,7 +27,6 @@ from app.lib.molecules import handle_protonation, protonate_romol_for_ph
 from app.lib.conformer import (
     AtomMapping,
     ScaffoldMapping,
-    Template,
     assign_mapping_chains,
     build_slot_mapping,
     align_conformers_to_points,
@@ -37,11 +36,9 @@ from app.lib.conformer import (
     set_offset_backbones,
     embed_with_iterative_coordmap,
     preset_backbone_dihedrals,
-    translate_fragment_inplace,
     translate_fragments,
     iterative_embed,
     get_mappings,
-    pdb_ref,
 )
 from rdkit.Chem import rdDistGeom
 

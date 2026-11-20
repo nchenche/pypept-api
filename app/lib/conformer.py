@@ -1,27 +1,15 @@
-import click
-import matplotlib.pyplot as plt
-from pathlib import Path
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import List, Dict, Tuple, Optional, Callable, Any
-import threading
-import time
 import random
-from rdkit import Chem, DistanceGeometry
-from rdkit.Chem import AllChem, rdMolTransforms
-from rdkit.Chem.rdForceFieldHelpers import UFFGetMoleculeForceField
+from rdkit import Chem
 from rdkit.Chem import rdMolTransforms
 from rdkit.Geometry import Point3D
 import numpy as np
-
-from copy import deepcopy
-import requests
 
 from pypeptdb.core.sequence import Sequence, correct_pdb_atoms
 from pypeptdb.core.molecule import Molecule
 from pypeptdb.core.conformer import Conformer
 
-from app.config import Config
 from app.lib.embedding.failures import EmbedLog
 from app.lib.embedding.params import build_embed_params, etkdgv3_defaults
 from app.lib.embedding.runner import EmbedCallContext, run_embed_call
@@ -37,15 +25,9 @@ from app.lib.embedding.schedule import (
     legacy_seed,
     mutating_params_factory,
 )
-from app.prototypes import ROOT_PATH
-from app.prototypes.lib.pdb_template import load_template_fragment_as_rdkit
-from app.prototypes.map_pdbmol2res import compute_mcs_match
-
 
 from pypeptdb.log import get_logger
 logger = get_logger(__name__)
-
-pdb_ref = ROOT_PATH / "data"
 
 
 @dataclass
@@ -67,22 +49,6 @@ class ScaffoldMapping:
     seq_idx: Optional[int] = None  # 0-based BILN chain index this mapping applies to
     start_icode: Optional[str] = None  # insertion code of the start slot (None: first slot with `start`)
     end_icode: Optional[str] = None    # insertion code of the end slot (None: last slot with `end`)
-
-@dataclass
-class Template:
-    rdmol: Chem.Mol
-    amap: Dict[int, int]
-    pdb_block: str
-    bb_atoms: Tuple[Tuple[int, ...], ...]
-    conformer: Chem.Conformer
-    bb_dihedrals: List[float] = None
-    
-@dataclass
-class TemplateSpec:
-    pdb_id: str
-    chain_id: str
-    residues: str
-    offset: int = 0
 
 
 # reference angles for L-amino acids
@@ -676,222 +642,6 @@ def get_molecule(
     Conformer.fix_hydrogen_atom_names(romol)
     return romol, mol, seq
 
-def _get_overlap_match_lengths(l1: List, l2: List) -> int:
-    return min(len(l1), len(l2))
-
-def load_templates_from_specs(
-    specs: List[TemplateSpec]
-) -> List[Template]:
-    """Load templates from given specifications.
-
-    `TemplateSpec.pdb_id` can be either:
-      - a 4-letter PDB code (e.g. '1crn'), or
-      - a path to a local .pdb file (e.g. '/path/to/file.pdb').
-    """
-    backbone_smarts = Chem.MolFromSmarts("[N:1]-[C:2]-[C:3](=[O:4])")
-    templates: List[Template] = []
-
-    for spec in specs:
-        pdb_source_path = _resolve_pdb_source(spec.pdb_id)
-
-        mol_template, amap, pdb_block = load_template_fragment_as_rdkit(
-            pdb_source=pdb_source_path,
-            chain_id=spec.chain_id,
-            residues=spec.residues,
-            keep_hetatm=False,
-            sanitize=True,
-            remove_hs=False,
-        )
-        template = Template(
-            rdmol=mol_template,
-            amap=amap,
-            pdb_block=pdb_block,
-            bb_atoms=mol_template.GetSubstructMatches(backbone_smarts),
-            conformer=mol_template.GetConformer(),
-        )
-        # template.bb_dihedrals = [
-        #     rdMolTransforms.GetDihedralDeg(template.conformer, *bb_atom)
-        #     for bb_atom in template.bb_atoms
-        # ]
-        templates.append(template)
-    return templates
-
-def plot_bounds_matrix(rd_mol, bounds_matrix, title="Distance Bounds Matrix", max_dist_visual=20.0, output_path: Path | None = None):
-    """
-    Plots the Distance Bounds Matrix with Residue and Chain annotations.
-    
-    Args:
-        rd_mol: The RDKit molecule (must contain PDBResidueInfo).
-        bounds_matrix: The NxN numpy array from AllChem.GetMoleculeBoundsMatrix.
-        title: Title of the plot.
-        max_dist_visual: Cap the colorbar at this distance (in Angstroms) 
-                         to prevent 'infinity' or long-range bounds from washing out details.
-    """
-    
-    # 1. Extract Labels and Chain Boundaries
-    atom_labels = []
-    tick_locs = []
-    tick_labels = []
-    chain_boundaries = []
-    
-    last_chain = None
-    last_residue_uid = None # Unique ID to track residue changes
-    
-    for idx, atom in enumerate(rd_mol.GetAtoms()):
-        info = atom.GetPDBResidueInfo()
-        
-        if info:
-            chain = info.GetChainId()
-            res_name = info.GetResidueName()
-            res_num = info.GetResidueNumber()
-            atom_name = info.GetName().strip()
-            
-            # Create a label for hover or detailed inspection
-            label = f"{chain}:{res_name}{res_num}.{atom_name}"
-            
-            # Track residue changes for Axis Ticks
-            res_uid = f"{chain}_{res_num}"
-            if res_uid != last_residue_uid:
-                tick_locs.append(idx)
-                # Label format: "A:ALA12"
-                tick_labels.append(f"{chain}:{res_name}{res_num}")
-                last_residue_uid = res_uid
-            
-            # Track chain changes for Grid Lines
-            if last_chain is not None and chain != last_chain:
-                chain_boundaries.append(idx)
-            last_chain = chain
-            
-        else:
-            # Fallback if no PDB info
-            label = f"Idx:{idx}"
-            if idx % 10 == 0: # Arbitrary ticking for non-PDB mols
-                tick_locs.append(idx)
-                tick_labels.append(str(idx))
-        
-        atom_labels.append(label)
-
-    # 2. Prepare Data for Plotting
-    # We clip the data for visualization because unconstrained bounds might be 1000.0+
-    # This ensures the color scale focuses on the relevant constraints (0 to 20A)
-    plot_data = np.clip(bounds_matrix, 0, max_dist_visual)
-
-    # 3. Create Plot
-    fig, ax = plt.subplots(figsize=(10, 8))
-    
-    # Plot heatmap
-    # cmap='viridis' is good (Dark=0/Low, Yellow=High)
-    im = ax.imshow(plot_data, cmap='viridis', origin='upper', interpolation='nearest')
-    
-    # 4. Configure Axes
-    # Only show a subset of ticks to avoid clutter
-    # If molecule is huge (>100 residues), sample ticks further
-    if len(tick_locs) > 50:
-        display_step = len(tick_locs) // 30
-        visual_ticks = tick_locs[::display_step]
-        visual_labels = tick_labels[::display_step]
-    else:
-        visual_ticks = tick_locs
-        visual_labels = tick_labels
-
-    ax.set_xticks(visual_ticks)
-    ax.set_xticklabels(visual_labels, rotation=90, fontsize=8)
-    ax.set_yticks(visual_ticks)
-    ax.set_yticklabels(visual_labels, fontsize=8)
-    
-    # 5. Add Grid Lines for Chain Boundaries
-    for boundary in chain_boundaries:
-        # Horizontal line
-        ax.axhline(boundary - 0.5, color='white', linewidth=2, linestyle='--')
-        # Vertical line
-        ax.axvline(boundary - 0.5, color='white', linewidth=2, linestyle='--')
-        # Add text label for the boundary
-        ax.text(boundary, 0, "Chain Break", color='white', rotation=90, verticalalignment='bottom')
-
-    # 6. Add Colorbar and Labels
-    cbar = plt.colorbar(im)
-    cbar.set_label(f'Distance (Å) [Capped at {max_dist_visual}Å]')
-    
-    ax.set_title(f"{title}\n(Upper Right = Max Bounds | Lower Left = Min Bounds)")
-    ax.set_xlabel("Atom Index (Residues)")
-    ax.set_ylabel("Atom Index (Residues)")
-    
-    plt.tight_layout()
-    if output_path:
-        plt.savefig(output_path)
-    else:
-        plt.show()
-
-def _resolve_pdb_source(pdb_id_or_path: str) -> Path:
-    """
-    Resolve a PDB identifier into a local .pdb file path.
-
-    - If `pdb_id_or_path` is an existing .pdb file path -> return it.
-    - If it's a 4-letter PDB code -> use cached file in ROOT_PATH/data or
-      download from RCSB and cache there, then return the cached path.
-    """
-    cand = Path(pdb_id_or_path)
-
-    # Case 1: explicit path to a .pdb file
-    if cand.suffix.lower() == ".pdb" and cand.exists():
-        return cand
-
-    # Case 2: treat as 4-letter PDB ID, cache under ROOT_PATH/data
-    code = pdb_id_or_path.strip().lower()
-    local_path = Config.SCAFFOLD_FOLDER / f"{code}.pdb"
-
-    if local_path.exists():
-        return local_path
-
-    if len(code) == 4 and code.isalnum():
-        url = f"https://files.rcsb.org/download/{code}.pdb"
-        resp = requests.get(url, timeout=30)
-        resp.raise_for_status()
-        local_path.write_text(resp.text)
-        return local_path
-
-    raise FileNotFoundError(
-        f"Cannot resolve PDB source '{pdb_id_or_path}'. "
-        "Expected an existing .pdb file path or a 4-letter PDB ID."
-    )
-
-def _set_atom_mapping_with_masks(
-    backbone_chain: List[Dict[str, int]],
-    template: Template,
-    match_length: int,
-    manual_masks: List[int],
-) -> AtomMapping:
-    """
-    Like _set_atom_mapping, but skips template/backbone positions listed in manual_masks
-    (0-based indices into the template/backbone segment).
-    """
-    cmap: Dict[int, Point3D] = {}
-    index_map: List[Tuple[int, int]] = []
-    masks = set(manual_masks or [])
-
-    # Ensure we don't go out of bounds
-    L = min(match_length, len(backbone_chain), len(template.bb_atoms))
-
-    for j in range(L):        
-        if j in masks:
-            continue  # skip this residue position entirely        
-        bb_atom = backbone_chain[j]
-        if not bb_atom:
-            continue  # skip if no backbone atoms found for this residue (i.e. non-aa)
-        
-        tgt_bb_atom = template.bb_atoms[j]
-
-        # N, CA, C, O in order of bb_atom.values()
-        for k, atom_idx in enumerate(bb_atom.values()):
-            if atom_idx is None:
-                continue
-            tgt_atom_idx = tgt_bb_atom[k]
-            p = template.conformer.GetAtomPosition(int(tgt_atom_idx))
-            cmap[int(atom_idx)] = Point3D(p.x, p.y, p.z)
-            index_map.append((int(atom_idx), int(tgt_atom_idx)))
-
-    return AtomMapping(position_map=cmap, index_map=index_map)
-
 def set_offset_backbones(bb_by_chain: Dict[int, List[Tuple[int,...]]], offsets: List[int]):
     """ 
     """
@@ -903,40 +653,6 @@ def set_offset_backbones(bb_by_chain: Dict[int, List[Tuple[int,...]]], offsets: 
             else:
                 bb_by_chain[i] = []                    
     return bb_by_chain
-
-def specs_from_scaffold_mappings(
-    pdb_id: str,
-    scaffold_mappings: List[ScaffoldMapping],
-) -> List[TemplateSpec]:
-    """
-    Convert scaffold mappings into TemplateSpec entries (one per enabled chain).
-    """
-    specs: List[TemplateSpec] = []
-    for sm in scaffold_mappings:
-        if not sm.enabled:
-            continue
-
-        # residues as "start-end", e.g. "1-9"
-        residues_str = f"{sm.start}-{sm.end}"
-        spec = TemplateSpec(
-            pdb_id=pdb_id,
-            chain_id=sm.chain_id,
-            residues=residues_str,
-            offset=sm.offset,
-        )
-        specs.append(spec)
-    return specs
-
-def translate_fragment_inplace(mol, frag_idx, translation):
-    conf = mol.GetConformer()
-    for atom_idx in frag_idx:
-        pos = conf.GetAtomPosition(atom_idx)
-        conf.SetAtomPosition(
-            atom_idx,
-            Point3D(
-                pos.x + translation[0], pos.y + translation[1], pos.z + translation[2]
-            ),
-        )
 
 def translate_fragments(mol, padding=10.0):
     frags = Chem.GetMolFrags(mol, asMols=False)
@@ -965,75 +681,3 @@ def translate_fragments(mol, padding=10.0):
         
         # 4. Update offset for next fragment: width + gap
         current_offset += frag_width + padding
-
-def update_bounds_matrix_from_templates(rd_mol, atom_mappings_by_chain, templates_by_chain):
-    """
-    Updates the distance bounds matrix of rd_mol to enforce template geometries
-    for mapped regions (1-2 up to 1-5 interactions).
-    """
-    n_atoms = rd_mol.GetNumAtoms()
-    
-    # 1. Initialize the bounds matrix from topological distance data
-    #    This calculates the default bounds based on connectivity (1-2, 1-3, etc.)
-    bounds_mat = AllChem.GetMoleculeBoundsMatrix(rd_mol)
-    
-    # 2. Iterate through mapped chains
-    for chain_idx, atom_mapping in atom_mappings_by_chain.items():
-        template = templates_by_chain[chain_idx]
-        template_conf = template.rdmol.GetConformer()
-        
-        # Get the sorted list of mapped atom indices (query indices)
-        # We need them sorted to easily check for 1-2, 1-3 relationships in sequence
-        # Assuming mapped atoms are sequential backbone atoms here.
-        # If your mapping is not sequential, you need to be careful with the loop below.
-        mapped_query_indices = sorted(list(atom_mapping.position_map.keys()))
-        
-        # We also need a way to map query_idx back to template_idx to get coordinates
-        # atom_mapping.index_map is usually [(query_idx, template_idx), ...]
-        query_to_temp = dict(atom_mapping.index_map)
-
-        # 3. Apply constraints for 1-k relationships (local geometry)
-        max_neighbor_distance = 5 # 1-2, 1-3, 1-4, 1-5
-        
-        for i in range(len(mapped_query_indices)):
-            q_idx_i = mapped_query_indices[i]
-            
-            # Look ahead up to 5 atoms in the mapped sequence
-            for j in range(1, max_neighbor_distance + 1):
-                if i + j >= len(mapped_query_indices):
-                    break
-                    
-                q_idx_j = mapped_query_indices[i+j]
-                
-                # Verify these two atoms are actually mapped to the template
-                if q_idx_i in query_to_temp and q_idx_j in query_to_temp:
-                    t_idx_i = query_to_temp[q_idx_i]
-                    t_idx_j = query_to_temp[q_idx_j]
-                    
-                    # Get positions from template
-                    pos_i = template_conf.GetAtomPosition(t_idx_i)
-                    pos_j = template_conf.GetAtomPosition(t_idx_j)
-                    
-                    # Calculate template distance
-                    dist = (pos_i - pos_j).Length()
-                    
-                    # Update the bounds matrix
-                    # bounds_mat[i, j] is the UPPER bound (max distance)
-                    # bounds_mat[j, i] is the LOWER bound (min distance)
-                    
-                    # We allow a small tolerance (slack) so we don't make it impossible
-                    slack = [0.2, 0.5]  # Angstroms
-                    
-                    # Set Lower Bound (j, i)
-                    if dist - slack[0] > bounds_mat[q_idx_j, q_idx_i]:
-                        bounds_mat[q_idx_j, q_idx_i] = dist - slack[0]
-                        
-                    # Set Upper Bound (i, j)
-                    if dist + slack[1] < bounds_mat[q_idx_i, q_idx_j]:
-                        bounds_mat[q_idx_i, q_idx_j] = dist + slack[1]
-    return bounds_mat
-
-def write_pdb(mol, filename):
-    pdb_string = Chem.MolToPDBBlock(mol)
-    with open(filename, "w") as f:
-        f.write(pdb_string)
