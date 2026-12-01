@@ -1,19 +1,24 @@
-"""Ideal SS builder (`app/lib/embedding/ss_segments.py`): geometry of ideal segments and segment finding.
+"""Ideal SS segments (`app/lib/embedding/ss_segments.py`): builder, segment finding, bounds, mirror fix.
 
-Pure geometry on SMILES peptides: no Mongo, no embedding.
+SMILES peptides only: no Mongo. Only the mirror-fix tests embed (small Ala peptides).
 """
 import numpy as np
 import pytest
 from rdkit import Chem
-from rdkit.Geometry import Point3D
+from rdkit.Chem import AllChem
 
 from app.lib.conformer import get_phi_psi
+from app.lib.embedding.failures import EmbedLog
 from app.lib.embedding.ss_segments import (
     DroppedSegment,
     SSSegment,
     find_segments,
     ideal_backbone,
+    make_mirror_fix,
+    mirror_fix,
+    segment_bounds,
 )
+from app.lib.embedding.validate import graph_stereo, stereo_mismatches
 
 L_ALA = "N[C@@H](C)C(=O)"
 D_ALA = "N[C@H](C)C(=O)"
@@ -218,3 +223,99 @@ def test_non_amino_acid_residue_breaks_a_run():
     segs, dropped = find_segments(mol, bb, ["HHHHH"])
     assert [(s.start, s.end) for s in segs] == [(0, 1), (3, 4)]
     assert dropped == []
+
+
+# --- segment_bounds --------------------------------------------------------------------------
+
+CYS_SS = "N[C@@H](CS1)C(=O)"
+
+
+def test_bounds_hold_the_ideal_anchor_distances():
+    mol = Chem.AddHs(Chem.MolFromSmiles(_peptide(*[L_ALA] * 8)))
+    segs, _ = find_segments(mol, _backbone(mol), ["--HHHHHH"])
+    bm, kept, dropped = segment_bounds(mol, segs, tolerance=0.25)
+    assert bm is not None and kept == segs and dropped == []
+    a = segs[0].anchors
+    for i in a:
+        for j in a:
+            if i < j:
+                d = (a[i] - a[j]).Length()
+                lower, upper = bm[j, i], bm[i, j]
+                assert lower - 1e-6 <= d <= upper + 1e-6
+                assert upper - lower <= 0.5 + 1e-6
+
+
+def test_no_segment_gives_no_bounds():
+    mol = Chem.AddHs(Chem.MolFromSmiles(_peptide(*[L_ALA] * 3)))
+    assert segment_bounds(mol, []) == (None, [], [])
+
+
+def test_strand_inside_a_disulfide_loop_is_dropped_as_conflict():
+    # A A C A A A C A A (Cys3–Cys7): a strand on residues 3-6 cannot close the loop
+    mol = Chem.AddHs(Chem.MolFromSmiles(_peptide(L_ALA, L_ALA, CYS_SS, L_ALA, L_ALA, L_ALA, CYS_SS, L_ALA, L_ALA)))
+    segs, _ = find_segments(mol, _backbone(mol), ["EEEEEEEEE"])
+    assert [(s.start, s.end) for s in segs] == [(0, 1), (2, 5), (6, 8)]
+    bm, kept, dropped = segment_bounds(mol, segs)
+    assert bm is not None
+    assert [(s.start, s.end) for s in kept] == [(6, 8), (0, 1)]  # longest first
+    assert dropped == [DroppedSegment(chain=0, code="E", start=2, end=5, reason="conflict")]
+    assert dropped[0].label == "E3-6"
+
+
+# --- mirror_fix ------------------------------------------------------------------------------
+
+
+def _embedded(mol, invert=()):
+    """``mol`` with one conformer embedded from a copy whose CA tags at ``invert`` are flipped."""
+    src = Chem.Mol(mol)
+    for idx in invert:
+        src.GetAtomWithIdx(idx).InvertChirality()
+    assert AllChem.EmbedMolecule(src, randomSeed=7) == 0
+    out = Chem.Mol(mol)
+    out.RemoveAllConformers()
+    out.AddConformer(Chem.Conformer(src.GetConformer()), assignId=True)
+    return out
+
+
+def _ala4():
+    mol = Chem.AddHs(Chem.MolFromSmiles(_peptide(*[L_ALA] * 4)))
+    return mol, [r["CA"] for r in _backbone(mol)[0]]
+
+
+def test_correct_conformer_is_accepted_unchanged():
+    mol, _ = _ala4()
+    mol = _embedded(mol)
+    before = mol.GetConformer().GetPositions()
+    assert mirror_fix(mol, 0, graph_stereo(mol)) is None
+    assert np.allclose(mol.GetConformer().GetPositions(), before)
+
+
+def test_mirror_image_is_reflected_and_accepted():
+    mol, cas = _ala4()
+    mol = _embedded(mol, invert=cas)  # the enantiomer's geometry
+    ref = graph_stereo(mol)
+    assert len(stereo_mismatches(mol, ref, 0)) == 4
+    z_before = mol.GetConformer().GetPositions()[:, 2]
+    log = EmbedLog()
+    assert make_mirror_fix(ref, embed_log=log)(mol, 0) is None
+    assert stereo_mismatches(mol, ref, 0) == []
+    assert np.allclose(mol.GetConformer().GetPositions()[:, 2], -z_before)
+    notices = [e for e in log.entries if e.get("type") == "notice"]
+    assert [n["code"] for n in notices] == ["ss_conformer_reflected"]
+
+
+def test_partial_inversion_is_rejected_without_reflection():
+    mol, cas = _ala4()
+    mol = _embedded(mol, invert=cas[1:2])
+    before = mol.GetConformer().GetPositions()
+    details = mirror_fix(mol, 0, graph_stereo(mol))
+    assert details["reason"] == "stereo_inverted"
+    assert (details["inverted"], details["stereocentres"], details["reflected"]) == (1, 4, False)
+    assert np.allclose(mol.GetConformer().GetPositions(), before)
+
+
+def test_mostly_inverted_is_reflected_then_rejected():
+    mol, cas = _ala4()
+    mol = _embedded(mol, invert=cas[:3])
+    details = mirror_fix(mol, 0)  # reference from the graph
+    assert (details["inverted"], details["stereocentres"], details["reflected"]) == (1, 4, True)
