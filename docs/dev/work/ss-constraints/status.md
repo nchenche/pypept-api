@@ -2,52 +2,53 @@
 
 Plan: [`plan.md`](plan.md) · Study: [`study.md`](study.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-12-01 (step 3 done; step 4 next)
+State: `active` · Last updated: 2026-12-01 (step 4 done; step 5 next)
 
 ## Next step
 
-**Step 4: SS quality report** (plan §3 row 4; design in plan §2.3 point 5; metric definitions in
-[`probes/ss_metrics.py`](probes/ss_metrics.py) and study §4).
+**Step 5: SS benchmark** (plan §3 row 5; cases and acceptance criteria in plan §5; study §3 on load
+sensitivity; F7 for the expected all-E L40 failure).
 
-- Goal: every no-template job with SS constraints (both `ss_method` values) logs how well the result
-  matches the requested SS, with the same metric code the benchmark (step 5) will use.
-- Deliverables:
-  - A metrics function (e.g. `ss_quality(mol, backbone_by_chain, constraints, kept=None)` in
-    `app/lib/embedding/ss_segments.py` or a new `ss_quality.py`), ported from `probes/ss_metrics.py`:
-    helix i→i+4 O···N (n, mean, fraction in 2.7–3.3 Å), φ/ψ MAE/max on H/E residues (Pro and
-    residues without neighbours skipped; on kept segments when `kept` is given), heavy-atom clashes
-    (> 3 bonds apart, < 2.5 Å), inverted stereocentres (`stereo_mismatches`), segments kept/dropped.
-  - `generate_conformer`: after a successful embedding (before `RemoveHs`), add
-    `embed_log.add({"type": "ss_quality", ...})` for both methods (legacy: no kept/dropped).
-    Look at how mode A logs `{"type": "validation", ...}` (`modes/local_rebuild.py` ~line 443) and
-    how `app/tasks/conformer_tasks.py` ~line 257 copies `report["validation"]` into the task result;
-    the no-template task (~line 82–124) has no `report`: decide whether to expose `ss_quality` in the
-    task result there too (plan says "and task report").
-  - Tests: unit tests of the metrics on the ideal builder output (helix fraction 1.0, MAE 0); service
-    test that both methods log one `ss_quality` entry (extend `tests/test_ss_ideal_service.py`).
-- Out of scope: benchmark scenarios (step 5), default switch (step 6), frontend (step 7).
-- Done when: new tests pass; full suite 601 + new tests, only the 2 known failures.
+- Goal: measure `ideal_segments` against `legacy` on the plan §5 grid and give the §5 verdict
+  (gate for step 6).
+- Deliverables in `scripts/bench_embedding.py`:
+  - SS cases: lengths 10/20/30/40 × {disulfide, none} × patterns {H, E, capH, halfH} (definitions in
+    `probes/ss_study.py`: `peptide(n, disulfide)`, `ss_patterns`), e.g. a new `Case.kind = "ss"`
+    with an `ss` string, ids like `L40-noss-capH`. Keep them out of the default case list or behind
+    `--filter` so existing runs do not change.
+  - Scenarios `SS-legacy` (`{"embedding": {"ss_method": "legacy"}}`) and `SS-ideal`
+    (`{"embedding": {"ss_method": "ideal_segments"}}`) for that kind.
+  - `run_child`: for SS cases call `generate_conformer(..., constraints=[case.ss], report=report)`
+    and store `result["ss_quality"] = report.get("ss_quality")` (the metric code of step 4,
+    `app/lib/embedding/ss_quality.py`); add the SS columns to the summary/markdown (helix
+    `fraction_ok`, φ/ψ MAE, clashes, stereo_inverted, wall time).
+  - Full run: 2 seeds, 1800 s wall cap, legacy and ideal in the **same sweep** (same `--jobs`);
+    results JSON + markdown in `docs/dev/work/ss-constraints/bench/`. Host has 32 cores (`nproc`); the
+    legacy L40 no-disulfide runs hit the 1800 s cap (study F1), so expect a multi-hour wall: run in the
+    background and record the command.
+  - §5 verdict in `plan.md` §5 (or a `bench/README.md` linked from it): each of the 4 criteria
+    pass/fail with numbers.
+- Out of scope: changing the default (step 6), frontend (step 7), long isolated strand (F7, Q4).
+- Done when: the run is complete, results committed, verdict written; full suite 610 (+ any new
+  benchmark tests), only the 2 known failures.
 
 ## Handoff from the last session
 
-- Done: step 3, `5fa26f7`.
-  - Options `embedding.ss_method` (`legacy` default | `ideal_segments`, `SS_METHODS` in
-    `options.py`) and advanced `embedding.ss_bounds_tolerance` (0.25 Å, 0.05–2.0), modes `no_template`.
-    The schema picks them up automatically; existing schema tests unchanged.
-  - `generate_conformer`: new helper `_ideal_ss_setup` (just above it) returns
-    `(coord_map, bounds_mat, accept)`; the embedding call now goes through a `runtime` dict
-    (`_embedding_runtime(..., bounds_mat=ss_bounds_mat)` + `accept`). The legacy block is untouched
-    (`elif constraints:`).
-  - Notices: `ss_segment_dropped` `{chain, ss, residues: "H2-6", reason}`, `ss_segments`
-    `{method, tolerance, kept: [{chain, residues}], dropped, coord_map: {chain, residues, anchors}}`,
-    `ss_no_segment_kept` `{dropped}`; plus `ss_conformer_reflected` / `attempt_rejected` from step 2.
-  - Probe (seed 1, one run each, same host): L10 H 2.1 s vs legacy 5.6 s, L10 E 1.6 vs 4.5,
-    L10 disulfide capH 2.6 vs 3.3 (in-loop `H2-6` dropped as conflict), L16 H 8.9 vs 13.9; φ/ψ exact
-    on held segments, 0 inverted stereocentres. Script:
-    `/tmp/claude-1000/.../scratchpad/probe3.py` (not kept; easy to redo from the service test).
-  - `tests/test_ss_ideal_service.py` (6 tests, live `pepedit` monomer DB like the stereo-consistency tests).
+- Done: step 4, `d4fea94`.
+  - `app/lib/embedding/ss_quality.py`: `ss_quality(mol, backbone_by_chain, segments, *, method,
+    dropped=(), conf_id=-1, reference_stereo=None)` → `{method, conf_id, segments, dropped,
+    helix_hbonds: {n, ok, fraction_ok, mean}, phi_psi: {n, mae, max}, heavy_clashes, stereo_inverted}`;
+    helpers `phi_psi_errors`, `helix_hbond_distances`, `heavy_clashes`. φ/ψ targets are
+    `ss_segments.residue_targets` (made public), so Pro φ = −65° counts for both methods.
+  - `generate_conformer(..., report=None)`: after a successful embedding with constraints,
+    `_log_ss_quality` adds one `{"type": "ss_quality", ...}` log entry and `report["ss_quality"]`
+    (first conformer; never raises). `ideal_segments` is measured on its kept segments (dropped
+    listed); `legacy` on every `find_segments` run (≥ 2 residues, split at rings).
+  - `generate_conformer_task` passes `report` and stores `result_ref["ss_quality"]`.
+  - Tests: `tests/test_ss_quality.py` (4), 4 more in `tests/test_ss_ideal_service.py`, 1 in
+    `tests/test_conformer_job_logs.py`.
 - Half-done / uncommitted: none.
-- Exact next action: on `improvement/ss-ideal-segments`, do step 4.
+- Exact next action: on `improvement/ss-ideal-segments`, do step 5.
 
 ## Progress
 
@@ -58,6 +59,7 @@ State: `active` · Last updated: 2026-12-01 (step 3 done; step 4 next)
 | 1 Ideal SS builder | `f91beeb` | done 2026-12-01: 588 tests, 2 known failures |
 | 2 Feasibility and bounds | `e025332` | done 2026-12-01: 595 tests, 2 known failures |
 | 3 Opt-in `ideal_segments` | `5fa26f7` | done 2026-12-01: 601 tests, 2 known failures |
+| 4 SS quality report | `d4fea94` | done 2026-12-01: 610 tests, 2 known failures |
 
 ## Repository and branches
 
@@ -72,7 +74,7 @@ State: `active` · Last updated: 2026-12-01 (step 3 done; step 4 next)
 
 - Interpreter: `/home/nche/.virtualenvs/pypept-api/bin/python`.
 - Tests: `/home/nche/.virtualenvs/pypept-api/bin/python -m pytest -p no:cacheprovider tests --junitxml=/tmp/junit.xml -q`;
-  read the counts from the junit XML (output is noisy). Baseline 2026-12-01 after step 3: **601 tests, 2 failures**,
+  read the counts from the junit XML (output is noisy). Baseline 2026-12-01 after step 4: **610 tests, 2 failures**,
   both known: `tests/test_molecule_stereo_endpoints.py::test_stereo_analyze_and_apply_alanine` and
   `::test_stereo_apply_threonine_two_centers`.
 - Study probes: `docs/dev/work/ss-constraints/probes/` (commands in study §7). They need the monomer DB
@@ -98,6 +100,10 @@ State: `active` · Last updated: 2026-12-01 (step 3 done; step 4 next)
 - Step 3: extra notices `ss_segments` (summary) and `ss_no_segment_kept` (named in plan §2.3 point 4
   only as "a notice").
 - Step 3: the bounds use the method's `useMacrocycle14config` (as mode B does), not the default.
+- Step 4: metrics in a new module `ss_quality.py` (plan left the place open); the task report is an
+  optional `report` dict on `generate_conformer`, as for the template service. φ/ψ counts only angles
+  whose four atoms lie inside one segment, so `legacy` is measured per `find_segments` run (split at
+  rings), not on the whole SS string.
 
 ## Gotchas
 
