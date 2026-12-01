@@ -11,6 +11,11 @@ Examples:
     python scripts/bench_embedding.py run --filter tpl --embedding-options '{"template": {"flank_size": 1}}'
     python scripts/bench_embedding.py report docs/dev/work/embedding-refactor/bench/baseline-2026-11-13.json
     python scripts/bench_embedding.py compare docs/dev/work/embedding-refactor/bench/baseline-*.json docs/dev/work/embedding-refactor/bench/after-*.json
+    python scripts/bench_embedding.py run --label ss --filter '^ss-' --scenarios SS-legacy,SS-ideal --seeds 2 \
+        --out docs/dev/work/ss-constraints/bench/ss-<date>.json
+
+SS cases (``ss-L{n}-{ss|noss}-{H|E|capH|halfH}``, kind ``ss``) run only with the ``SS-*`` scenarios
+(docs/dev/work/ss-constraints/plan.md §5); their Markdown report ends with the §5 verdict.
 
 Every run executes the production service functions (``pypept_service.generate_conformer``
 and ``generate_conformer_from_template``) with the job endpoints' default parameters, in its
@@ -83,7 +88,17 @@ SCENARIOS: Dict[str, Dict[str, Any]] = {
                "options": {"preset": "fast", "template": {"template_mode": "global_restrained"}}},
     "B-thorough": {"kinds": ("template",),
                    "options": {"preset": "thorough", "template": {"template_mode": "global_restrained"}}},
+    # Secondary-structure constraints (ss-constraints workstream, plan §5).
+    "SS-legacy": {"kinds": ("ss",), "options": {"embedding": {"ss_method": "legacy"}}},
+    "SS-ideal": {"kinds": ("ss",), "options": {"embedding": {"ss_method": "ideal_segments"}}},
 }
+# Kinds of a scenario not in SCENARIOS (the `custom` one from --embedding-options).
+DEFAULT_SCENARIO_KINDS = ("no_template", "template")
+
+
+def scenario_kinds(name: str) -> Tuple[str, ...]:
+    return SCENARIOS.get(name, {"kinds": DEFAULT_SCENARIO_KINDS})["kinds"]
+
 
 LENGTHS = (10, 20, 30, 40)
 DISULFIDE_LOOP = {10: 5, 20: 10, 30: 15, 40: 20}
@@ -108,6 +123,7 @@ class Case:
     edits: List[Dict[str, Any]] = field(default_factory=list)
     features: List[str] = field(default_factory=list)
     template: Optional[Dict[str, Any]] = None   # key, source, chain, start, end, parent_biln, cis_pro, ...
+    ss: Optional[str] = None       # kind "ss": one SS code per residue (H, E, -)
 
 
 def _parent_tokens(length: int) -> Tuple[List[str], Dict[str, int]]:
@@ -171,6 +187,39 @@ def _features(edits: List[Dict[str, Any]], base: List[str]) -> List[str]:
     return sorted(set(base) | {e["kind"] for e in edits if e["kind"] != "point"})
 
 
+SS_PATTERN_NAMES = ("H", "E", "capH", "halfH")
+
+
+def ss_pattern(name: str, n: int) -> str:
+    """SS strings of the SS study (probes/ss_study.py)."""
+    return {
+        "H": "H" * n,
+        "E": "E" * n,
+        "capH": "-" + "H" * (n - 2) + "-",
+        "halfH": "H" * (n // 2) + "-" * (n - n // 2),
+    }[name]
+
+
+def build_ss_cases() -> List[Case]:
+    """Lengths x {disulfide, none} x SS patterns, on the native parent (Pro after the loop)."""
+    cases: List[Case] = []
+    for length in LENGTHS:
+        tokens, idx = _parent_tokens(length)
+        for disulfide in (True, False):
+            seq = list(tokens)
+            if not disulfide:
+                for k in (idx["cys1"], idx["cys2"]):
+                    seq[k] = RESIDUE_PATTERN[k % len(RESIDUE_PATTERN)]
+            for name in SS_PATTERN_NAMES:
+                tag = "ss" if disulfide else "noss"
+                cases.append(Case(
+                    f"ss-L{length}-{tag}-{name}", "ss", "-".join(seq), length, "native",
+                    features=sorted({"pro", "ss_" + name} | ({"disulfide"} if disulfide else set())),
+                    ss=ss_pattern(name, length),
+                ))
+    return cases
+
+
 def build_cases() -> List[Case]:
     cases: List[Case] = []
 
@@ -210,7 +259,7 @@ def build_cases() -> List[Case]:
                     "chain": spec["chain"], "start": spec["start"], "end": spec["end"],
                 },
             ))
-    return cases
+    return cases + build_ss_cases()
 
 
 # ---------------------------------------------------------------------------
@@ -553,7 +602,15 @@ def run_child(case: Case, seed: int, cache: Path, out_path: Path, calls_path: Pa
     tpl = None
     t0 = time.monotonic()
     try:
-        if case.kind == "no_template":
+        if case.kind == "ss":
+            report = {}
+            ok, mol = svc.generate_conformer(
+                biln=case.biln, constraints=[case.ss], no_hydrogens=False, is_protonated=True, ph_value=7.4,
+                embed_params=embed_params, progress_callback=progress, embedding_options=embedding_options,
+                report=report,
+            )
+            result["ss_quality"] = report.get("ss_quality")
+        elif case.kind == "no_template":
             ok, mol = svc.generate_conformer(
                 biln=case.biln, constraints=[], no_hydrogens=False, is_protonated=True, ph_value=7.4,
                 embed_params=embed_params, progress_callback=progress, embedding_options=embedding_options,
@@ -698,6 +755,7 @@ def _summary_row(case: Case, scenario: str, rs: Optional[List[Dict[str, Any]]]) 
         if info.get("pipeline_mode"):
             modes[info["pipeline_mode"]] = modes.get(info["pipeline_mode"], 0) + 1
     validated = [info["validation_passed"] for info in pipelines if "validation_passed" in info]
+    ss_extra = _ss_summary(ok) if case.kind == "ss" else {}
     return [{
         "row": row_key(case.id, scenario), "case_id": case.id, "scenario": scenario,
         "kind": case.kind, "length": case.length, "variant": case.variant,
@@ -716,7 +774,125 @@ def _summary_row(case: Case, scenario: str, rs: Optional[List[Dict[str, Any]]]) 
         "pipeline_modes": modes,
         "validation_passed": f"{sum(validated)}/{len(validated)}" if validated else None,
         "top_failure_causes": dict(sorted(totals.items(), key=lambda kv: -kv[1])[:3]),
+        **ss_extra,
     }]
+
+
+def _ss_summary(ok: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """SS quality of the successful runs of one row (step 4 `ss_quality`)."""
+    qs = [r["ss_quality"] for r in ok if r.get("ss_quality")]
+    hb_n = sum(q["helix_hbonds"]["n"] for q in qs)
+    hb_ok = sum(q["helix_hbonds"]["ok"] for q in qs)
+    return {
+        "ss_helix_hbonds": f"{hb_ok}/{hb_n}" if hb_n else None,
+        "ss_helix_fraction_ok": round(hb_ok / hb_n, 3) if hb_n else None,
+        "ss_median_phi_psi_mae": _median([q["phi_psi"]["mae"] for q in qs]),
+        "ss_max_phi_psi_max": max((q["phi_psi"]["max"] for q in qs if q["phi_psi"]["max"] is not None),
+                                  default=None),
+        "ss_median_heavy_clashes": _median([q["heavy_clashes"] for q in qs]),
+        "ss_max_stereo_inverted": max((q["stereo_inverted"] for q in qs), default=None),
+        "ss_segments": sorted({s["residues"] for q in qs for s in q["segments"]}),
+        "ss_dropped": sorted({f"{d['residues']} ({d['reason']})" for q in qs for d in q["dropped"]}),
+    }
+
+
+# Plan §5 acceptance criteria (ss-constraints).
+SS_LEGACY, SS_IDEAL = "SS-legacy", "SS-ideal"
+SS_EXEMPT_FAILURE = re.compile(r"^ss-L40-noss-E$")  # study F7: may fail in both methods
+SS_SPEEDUP_MIN, SS_SPEEDUP_MIN_LENGTH = 1.5, 30
+SS_HELIX_FRACTION_MIN, SS_PHI_PSI_MAE_MAX = 0.90, 5.0
+
+
+def ss_verdict(summary: List[Dict[str, Any]], runs: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Plan §5 criteria for SS-ideal against SS-legacy, from the summary rows and the runs."""
+    rows = {(r["case_id"], r["scenario"]): r for r in summary if r.get("kind") == "ss"}
+    cases = sorted({cid for cid, sc in rows if sc == SS_LEGACY} & {cid for cid, sc in rows if sc == SS_IDEAL})
+    if not cases:
+        return None
+    leg = {c: rows[(c, SS_LEGACY)] for c in cases}
+    new = {c: rows[(c, SS_IDEAL)] for c in cases}
+
+    # 1. every case legacy embeds also embeds (as often), except the F7 case
+    success_bad = [c for c in cases if not SS_EXEMPT_FAILURE.match(c) and new[c]["success"] < leg[c]["success"]]
+    # 2. median time <= legacy on every case; >= 1.5x faster on the median of the L >= 30 cases
+    slower = [c for c in cases if (new[c]["median_time_s"] or 0) > (leg[c]["median_time_s"] or 0)]
+    speedups = [leg[c]["median_time_s"] / new[c]["median_time_s"] for c in cases
+                if new[c]["length"] >= SS_SPEEDUP_MIN_LENGTH and new[c]["median_time_s"]]
+    speedup = round(statistics.median(speedups), 2) if speedups else None
+
+    def pooled(scenario: str) -> Dict[str, Any]:
+        qs = [r["ss_quality"] for r in runs
+              if r.get("scenario") == scenario and r["outcome"] == "success" and r.get("ss_quality")]
+        hb_n = sum(q["helix_hbonds"]["n"] for q in qs)
+        hb_ok = sum(q["helix_hbonds"]["ok"] for q in qs)
+        pp_n = sum(q["phi_psi"]["n"] for q in qs)
+        pp_sum = sum(q["phi_psi"]["mae"] * q["phi_psi"]["n"] for q in qs if q["phi_psi"]["n"])
+        clashes = [q["heavy_clashes"] for q in qs]
+        return {
+            "runs": len(qs),
+            "helix_fraction_ok": round(hb_ok / hb_n, 3) if hb_n else None, "helix_hbonds": f"{hb_ok}/{hb_n}",
+            "phi_psi_mae": round(pp_sum / pp_n, 2) if pp_n else None,
+            "stereo_inverted_runs": sum(1 for q in qs if q["stereo_inverted"]),
+            "median_heavy_clashes": _median(clashes),
+        }
+
+    q_leg, q_new = pooled(SS_LEGACY), pooled(SS_IDEAL)
+    criteria = {
+        "1_success": {"passed": not success_bad, "cases_worse_than_legacy": success_bad},
+        "2_time": {
+            "passed": not slower and speedup is not None and speedup >= SS_SPEEDUP_MIN,
+            "cases_slower_than_legacy": slower,
+            "median_speedup_L_ge_30": speedup,
+        },
+        "3_geometry": {
+            "passed": (q_new["helix_fraction_ok"] or 0) >= SS_HELIX_FRACTION_MIN
+                      and q_new["phi_psi_mae"] is not None and q_new["phi_psi_mae"] <= SS_PHI_PSI_MAE_MAX,
+            "helix_fraction_ok": q_new["helix_fraction_ok"], "phi_psi_mae": q_new["phi_psi_mae"],
+        },
+        "4_stereo_clashes": {
+            "passed": q_new["stereo_inverted_runs"] == 0
+                      and (q_new["median_heavy_clashes"] or 0) <= (q_leg["median_heavy_clashes"] or 0),
+            "stereo_inverted_runs": q_new["stereo_inverted_runs"],
+            "median_heavy_clashes": q_new["median_heavy_clashes"],
+            "legacy_median_heavy_clashes": q_leg["median_heavy_clashes"],
+        },
+    }
+    return {"passed": all(c["passed"] for c in criteria.values()), "criteria": criteria,
+            "pooled": {SS_LEGACY: q_leg, SS_IDEAL: q_new}, "cases": len(cases)}
+
+
+def ss_markdown(doc: Dict[str, Any]) -> List[str]:
+    rows = [r for r in doc["summary"] if r.get("kind") == "ss"]
+    if not rows:
+        return []
+
+    def fmt(v: Any) -> str:
+        return "–" if v is None else str(v)
+
+    lines = [
+        "", "## Secondary-structure quality", "",
+        "Successful runs only. Helix H-bonds: O(i)···N(i+4) in 2.7–3.3 Å inside measured segments "
+        "(`ideal_segments`: kept segments; `legacy`: every H/E run). φ/ψ in degrees.", "",
+        "| Case | Success | Median time (s) | Helix H-bonds | φ/ψ MAE (median) | φ/ψ max | Heavy clashes (median) "
+        "| Stereo inverted (max) | Dropped segments |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for r in rows:
+        lines.append(
+            f"| `{r['row']}` | {r['success']}/{r['runs']} | {fmt(r['median_time_s'])} | {fmt(r['ss_helix_hbonds'])} "
+            f"| {fmt(r['ss_median_phi_psi_mae'])} | {fmt(r['ss_max_phi_psi_max'])} "
+            f"| {fmt(r['ss_median_heavy_clashes'])} | {fmt(r['ss_max_stereo_inverted'])} "
+            f"| {', '.join(r['ss_dropped']) or '–'} |"
+        )
+    verdict = ss_verdict(doc["summary"], doc["runs"])
+    if verdict is not None:
+        lines += ["", f"## Plan §5 verdict: {'PASS' if verdict['passed'] else 'FAIL'} ({verdict['cases']} cases)", ""]
+        for name, c in verdict["criteria"].items():
+            details = ", ".join(f"{k} {json.dumps(v)}" for k, v in c.items() if k != "passed")
+            lines.append(f"- {name}: {'pass' if c['passed'] else 'FAIL'} — {details}")
+        for scenario, q in verdict["pooled"].items():
+            lines.append(f"- pooled `{scenario}`: " + ", ".join(f"{k} {v}" for k, v in q.items()))
+    return lines
 
 
 _MODE_SHORT = {"local_rebuild": "A", "global_restrained": "B"}
@@ -759,6 +935,7 @@ def to_markdown(doc: Dict[str, Any]) -> str:
             f"| {fmt(row['median_stereo_mismatches'])} | {modes or '–'} | {fmt(row.get('validation_passed'))} "
             f"| {fmt(row.get('median_peak_rss_mb'))} | {causes} |"
         )
+    lines += ss_markdown(doc)
     return "\n".join(lines) + "\n"
 
 
@@ -793,7 +970,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     seeds = list(range(args.seed_base, args.seed_base + args.seeds))
     runnable = [c for c in cases if not (c.template and c.template["key"] in template_errors)]
     jobs = [(c, name, s) for c in runnable for name in scenarios
-            if c.kind in SCENARIOS.get(name, {"kinds": (c.kind,)})["kinds"] for s in seeds]
+            if c.kind in scenario_kinds(name) for s in seeds]
     print(f"[run] {len(runnable)} cases x {len(scenarios)} scenarios x {len(seeds)} seeds -> {len(jobs)} runs, {args.jobs} parallel, "
           f"wall limit {args.max_wall} s", flush=True)
 
@@ -801,7 +978,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         {"case_id": c.id, "seed": s, "scenario": name, "outcome": "template_unavailable", "wall_s": None,
          "process_s": None, "error": template_errors[c.template["key"]], "calls": summarise_calls([])}
         for c in cases if c not in runnable for name in scenarios
-        if c.kind in SCENARIOS.get(name, {"kinds": (c.kind,)})["kinds"] for s in seeds
+        if c.kind in scenario_kinds(name) for s in seeds
     ]
     date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     out = Path(args.out) if args.out else DEFAULT_OUT_DIR / f"{args.label}-{date}.json"

@@ -32,7 +32,7 @@ def test_case_set_covers_lengths_features_and_pdb(bench):
 
     features = set().union(*(c.features for c in cases))
     assert {"disulfide", "cis_pro", "d_residue", "n_methyl", "noncanonical"} <= features
-    assert sum(c.kind == "no_template" for c in cases) == sum(c.template is None for c in cases)
+    assert sum(c.kind != "template" for c in cases) == sum(c.template is None for c in cases)
 
 
 @pytest.mark.parametrize("length", [10, 20, 30, 40])
@@ -57,3 +57,48 @@ def test_omega_helper_matches_cis_and_trans(bench):
     cis = [(0, 1, 0), (0, 0, 0), (1.3, 0, 0), (1.3, 1, 0)]
     assert abs(abs(bench.omega_deg(*trans)) - 180.0) < 1e-6
     assert abs(bench.omega_deg(*cis)) < 1e-6
+
+
+def test_ss_cases_and_scenarios(bench):
+    cases = [c for c in bench.build_cases() if c.kind == "ss"]
+    assert len(cases) == 4 * 2 * 4
+    for c in cases:
+        assert c.id.startswith("ss-L") and len(c.ss) == c.length == len(c.biln.split("-"))
+        assert ("C(1,3)" in c.biln) == ("disulfide" in c.features) == ("-ss-" in c.id)
+    l10 = {c.id: c for c in cases if c.length == 10}
+    assert l10["ss-L10-noss-capH"].ss == "-HHHHHHHH-"
+    assert l10["ss-L10-ss-halfH"].ss == "HHHHH-----"
+    assert l10["ss-L10-ss-H"].biln == "A-C(1,3)-L-K-R-L-C(1,3)-A-P-Q"
+    assert l10["ss-L10-noss-H"].biln == "A-E-L-K-R-L-E-A-P-Q"
+    # SS cases only run with the SS scenarios; the other scenarios keep their case set
+    assert bench.scenario_kinds("SS-ideal") == ("ss",)
+    assert "ss" not in bench.scenario_kinds("legacy") and "ss" not in bench.scenario_kinds("custom")
+
+
+def _ss_run(case_id, scenario, seed, wall, *, hb=(6, 6), mae=0.5, stereo=0, clashes=1):
+    return {"case_id": case_id, "scenario": scenario, "seed": seed, "outcome": "success", "wall_s": wall,
+            "process_s": wall, "calls": {"n_calls": 1, "failure_totals": {}},
+            "ss_quality": {"helix_hbonds": {"n": hb[0], "ok": hb[1]}, "phi_psi": {"n": 10, "mae": mae, "max": mae},
+                           "heavy_clashes": clashes, "stereo_inverted": stereo, "segments": [], "dropped": []}}
+
+
+def test_ss_verdict(bench):
+    cases = [c for c in bench.build_ss_cases() if c.id in ("ss-L10-noss-H", "ss-L30-noss-H")]
+    runs = []
+    for c in cases:
+        for seed in (1, 2):
+            runs.append(_ss_run(c.id, "SS-legacy", seed, 100.0, hb=(6, 3), mae=20.0, clashes=3))
+            runs.append(_ss_run(c.id, "SS-ideal", seed, 40.0))
+    summary = bench.summarise(cases, runs, ["SS-legacy", "SS-ideal"])
+    verdict = bench.ss_verdict(summary, runs)
+    assert verdict["passed"], verdict
+    assert verdict["criteria"]["2_time"]["median_speedup_L_ge_30"] == 2.5
+    md = "\n".join(bench.ss_markdown({"summary": summary, "runs": runs}))
+    assert "Plan §5 verdict: PASS" in md
+
+    runs.append(_ss_run("ss-L10-noss-H", "SS-ideal", 3, 500.0, stereo=1))
+    summary = bench.summarise(cases, runs, ["SS-legacy", "SS-ideal"])
+    verdict = bench.ss_verdict(summary, runs)
+    assert not verdict["passed"]
+    assert verdict["criteria"]["2_time"]["cases_slower_than_legacy"] == []  # median of 40, 40, 500
+    assert verdict["criteria"]["4_stereo_clashes"]["stereo_inverted_runs"] == 1
