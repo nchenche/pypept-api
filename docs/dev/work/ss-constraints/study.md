@@ -1,7 +1,7 @@
 # Secondary-structure constraints: study (2026-11-20)
 
-Status: **study only**, not yet a workstream. No `plan.md` or `status.md` exists yet. To go ahead,
-run `/work-new ss-constraints <goal>` with this file as input. Probe scripts and raw results are in
+Status: **study done**; the workstream plan is [`plan.md`](plan.md), progress in [`status.md`](status.md).
+Probe scripts and raw results are in
 [`probes/`](probes/) and [`results/`](results/).
 
 ## 1. Question
@@ -192,6 +192,16 @@ default until the benchmark passes.
 3. **Default.** Switch the no-template SS default to `ideal_segments` once the benchmark passes,
    or keep it opt-in?
 4. **Scope.** Include restrained minimisation and the long-strand fix, or leave them as follow-ups?
+
+### Answers (2026-12-01), to record as `Qn` decisions in `plan.md`
+
+1. `-` is **free**: coil residues are not anchored, and ETKDG samples them (applies to
+   `ideal_segments`; `legacy` keeps its anchored coil).
+2. Impossible segments are **dropped with a log notice** (`ss_segment_dropped`).
+3. `ideal_segments` ships **opt-in** (option `ss_method: legacy | ideal_segments`), then becomes the
+   **default once the benchmark passes**, as a later step of the same workstream. `legacy` stays as a
+   fallback option and may be removed in a later workstream.
+4. Restrained minimisation and the long-strand case (F7) are **follow-ups**, out of scope.
 
 ## 7. Reproduce
 
