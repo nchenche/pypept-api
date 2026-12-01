@@ -56,6 +56,7 @@ from app.lib.embedding.rebuild_plan import ChainMapping, RebuildPlan, build_rebu
 from app.lib.embedding.modes.local_rebuild import FragmentRebuildError, run_local_rebuild
 from app.lib.embedding.template_model import extract_slot_residues
 from app.lib.embedding.schedule import DebugSettings, fixed_seeds, legacy_seed
+from app.lib.embedding.ss_segments import find_segments, make_mirror_fix, segment_bounds
 from app.lib.embedding.validate import graph_stereo, stereo_mismatches
 from app.services.embedding_options_service import local_rebuild_fallback_requested, template_job_mode
 
@@ -1148,6 +1149,50 @@ def template_preflight(
     }
 
 
+def _ideal_ss_setup(
+    rd_mol: Mol,
+    pp_mol: Molecule,
+    constraints: List[str],
+    resolved: ResolvedOptions,
+    embed_log: EmbedLog | None,
+) -> Tuple[Dict[int, Point3D] | None, Any, Any]:
+    """SS constraints as ideal-geometry segments (``embedding.ss_method = "ideal_segments"``).
+
+    No pregeneration: the largest feasible segment is held by coordMap at its ideal coordinates,
+    the other kept segments by the bounds matrix; coil residues are free. Segments that cannot be
+    held (too short, or incompatible with the topology, e.g. inside a short disulfide loop) are
+    dropped with an ``ss_segment_dropped`` notice. Returns ``(coord_map, bounds_mat, accept)``,
+    all ``None`` when no segment is kept (plain embedding).
+    """
+    emb = resolved.options.embedding
+    backbone_by_chain = get_backbones(molecule=pp_mol, add_chirality=True)
+    segments, dropped = find_segments(rd_mol, backbone_by_chain, constraints)
+    use_macrocycle_14config = bool(getattr(rdDistGeom, emb.method)().useMacrocycle14config)
+    bounds_mat, kept, conflicts = segment_bounds(
+        rd_mol, segments, tolerance=emb.ss_bounds_tolerance, use_macrocycle_14config=use_macrocycle_14config,
+    )
+    dropped = sorted(dropped + conflicts, key=lambda d: (d.chain, d.start))
+    for seg in dropped:
+        logger.info(f"SS segment {seg.label} (chain {seg.chain}) dropped: {seg.reason}")
+        if embed_log is not None:
+            embed_log.notice("ss_segment_dropped", chain=seg.chain, ss=seg.code, residues=seg.label,
+                             reason=seg.reason)
+    if embed_log is not None:
+        embed_log.notice(
+            "ss_segments", method="ideal_segments", tolerance=emb.ss_bounds_tolerance,
+            kept=[{"chain": s.chain, "residues": s.label} for s in kept], dropped=len(dropped),
+            coord_map=({"chain": kept[0].chain, "residues": kept[0].label, "anchors": len(kept[0].anchors)}
+                       if kept else None),
+        )
+    if not kept:
+        logger.info("No SS segment can be held; embedding without SS constraints.")
+        if embed_log is not None:
+            embed_log.notice("ss_no_segment_kept", dropped=len(dropped))
+        return None, None, None
+    accept = make_mirror_fix(graph_stereo(rd_mol), embed_log=embed_log)
+    return dict(kept[0].anchors), bounds_mat, accept
+
+
 def generate_conformer(
     biln: str,
     constraints: List[str] = [],
@@ -1209,8 +1254,15 @@ def generate_conformer(
     rd_mol = Chem.AddHs(rd_mol)
     Conformer.fix_hydrogen_atom_names(rd_mol)
     coord_maps = None
+    ss_bounds_mat = None
+    ss_accept = None
 
-    if constraints:
+    if constraints and emb.ss_method == "ideal_segments":
+        logger.info("Setting up secondary structure constraints (ideal segments)")
+        if progress_callback is not None:
+            progress_callback({"stage": "constraints", "message": "Building ideal secondary-structure segments"})
+        coord_maps, ss_bounds_mat, ss_accept = _ideal_ss_setup(rd_mol, pp_mol, constraints, resolved, embed_log)
+    elif constraints:
         ####### SETTING UP SECONDARY STRUCTURE CONSTRAINTS ########
         logger.info("Setting up secondary structure constraints for embedding")
         if progress_callback is not None:
@@ -1250,13 +1302,18 @@ def generate_conformer(
     if progress_callback is not None:
         progress_callback({"stage": "embedding", "message": "Starting iterative embedding"})
 
+    runtime = _embedding_runtime(
+        resolved, embed_log, timeout_s=_resolve_timeout(resolved, rd_mol, embed_log), bounds_mat=ss_bounds_mat,
+    )
+    if ss_accept is not None:
+        runtime["accept"] = ss_accept
     result = iterative_embed(
         rd_mol,
         coord_maps,
         mapping_ratios=[tuple(pair) for pair in emb.attempt_schedule],
         numConfs=emb.num_conformers,
         progress_callback=progress_callback,
-        **_embedding_runtime(resolved, embed_log, timeout_s=_resolve_timeout(resolved, rd_mol, embed_log)),
+        **runtime,
     )
 
     if not result:
