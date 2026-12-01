@@ -2,47 +2,44 @@
 
 Plan: [`plan.md`](plan.md) · Study: [`study.md`](study.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-12-01 (step 6 done, `ideal_segments` is the default; step 7 next)
+State: `done` · Last updated: 2026-12-01 (closed after step 7)
 
 ## Next step
 
-**Step 7: Frontend** (plan §3 row 7; §2.4; decision Q6). Repo: `/home/nche/projects/pp-editor/frontend`.
+None: all plan steps are done. Follow-ups, each for a new workstream or a one-off session:
 
-- Goal: the pp-editor shows what the SS path did (dropped segments, quality) and exposes `ss_method`.
-- Branch: create `improvement/ss-ideal-segments` in pp-editor from
-  `improvement/conformer-generation-for-longer-peptides` (HEAD `5586807` on 2026-12-01). pp-editor
-  has untracked files not from this workstream (`CLAUDE.md`, `.vscode/`, `frontend/.vite/`,
-  lock files): leave them alone.
-- Deliverables:
-  - `src/utils/embedLog.js`: `NOTICE_LABELS` (line ~46, `noticeLabel`) for `ss_segment_dropped`
-    (details `{chain, ss, residues, reason}`: show e.g. "H2-6 dropped (conflict)"; reasons
-    `conflict` = cannot be held with the topology, e.g. inside a disulfide loop; `too_short` = one
-    residue), `ss_segments` (summary; `kept` is a list, which `noticeDetails` drops: render the
-    kept labels), `ss_no_segment_kept`, `ss_conformer_reflected`.
-  - Log view (`src/components/output/EmbeddingLog/EmbeddingLogView.jsx`): render the
-    `{"type": "ss_quality", ...}` entry (helix H-bonds `ok/n`, φ/ψ MAE/max, heavy clashes, stereo
-    inverted, segments, dropped), like the mode A `validation` entry if one is rendered. Also the job
-    result has `result_ref.ss_quality` (no-template jobs) if a result panel shows job details.
-  - Options dialog: `embedding.ss_method` / `ss_bounds_tolerance` come from the schema
-    (`SETTINGS_SECTION_KEYS` includes `embedding`; fields filtered by `x-modes`, line ~279). Check
-    that they render for no-template jobs (enum select; default `ideal_segments`) and that stored
-    settings with the old default still validate.
-  - Tests: vitest next to the existing ones (`src/utils/tests/embedLog.test.js`,
-    `EmbeddingLogDialog.test.jsx`); run `npm test` in `frontend/`.
-- Out of scope: backend changes (unless a field is missing: then note it and add it here in a small
-  separate commit).
-- Done when: `npm test` passes (report the counts); commits in pp-editor; workstream docs here.
+- **Integration**: neither branch is pushed or merged. pypept-api `improvement/ss-ideal-segments`
+  (on top of `improvement/conformer-generation-for-longer-peptides`, itself not merged into `main`);
+  pp-editor `improvement/ss-ideal-segments` (`5152d15`, on top of
+  `improvement/conformer-generation-for-longer-peptides`). Merge both together: the backend now
+  defaults to `ideal_segments`, and the frontend labels assume the new notices.
+- **Long isolated strand** (study F7, Q4): `ss-L40-noss-E` fails within 1800 s in both methods.
+- **Restrained minimisation** after embedding (Q4), e.g. to relax kept segments into the free coil.
+- **Remove `legacy`** (Q3) once `ideal_segments` has run in production for a while.
+- **Disulfide loops**: an in-loop helix or strand is always dropped. A partial segment (e.g. the
+  longest feasible sub-run) could be held instead of none.
+- pp-editor has 4 failing tests in `src/hooks/tests/useConformerJob.test.jsx` (polling/cancel/network
+  mocks), already failing before step 7; not related to this workstream.
 
 ## Handoff from the last session
 
-- Done: step 6, `ae71038`: `embedding.ss_method` defaults to `ideal_segments` (help text updated);
-  `legacy` on request. The schema endpoint reports `default: "ideal_segments"`, enum
-  `[legacy, ideal_segments]`, `x-modes: [no_template]` (checked). Tests updated in
-  `tests/test_ss_ideal_service.py` (default + legacy on request); no other test depended on it.
-  `LEGACY_EMBEDDING` not changed (it documents pre-refactor values; the bench `SS-legacy` scenario sets
-  `legacy` explicitly).
+- Done: step 7 in pp-editor, `5152d15` on new branch `improvement/ss-ideal-segments` (from
+  `5586807`):
+  - `frontend/src/utils/embedLog.js`: labels for the 4 SS notices; `noticeText(notice)` (readable
+    SS details, generic `noticeDetails` otherwise); `ssQualityChecks(entry)` with the §5 thresholds
+    (helix ≥ 90% intact, φ/ψ MAE ≤ 5°; stereo inverted = fail).
+  - `EmbeddingLogView.jsx`: "Secondary structure" section from the last `ss_quality` entry; notices
+    use `noticeText`.
+  - `embeddingOptions.js`: field labels, enum labels (`Ideal segments`, `Legacy (pregenerated
+    backbone)`) and a note for `ss_method`. The dialog renders it from the schema (no-template form
+    only, via `x-modes`); `buildEmbeddingOptionsPayload` sends it only to the conformer endpoint.
+  - Fixtures: `test/fixtures/embedLogSSIdeal.json` (a real backend log: L10 disulfide capH, seed 1)
+    and the two new fields in `embeddingOptionsSchema.json`.
+  - `npm test`: 121 tests, 116 passed, 1 skipped, 4 failed (the pre-existing `useConformerJob`
+    failures; baseline before step 7: 114 tests, 109 passed, same 4 failed). 7 new tests.
+  - Not done: `result_ref.ss_quality` is not shown outside the log dialog (no job result panel shows
+    `result_ref` fields today).
 - Half-done / uncommitted: none.
-- Exact next action: create the pp-editor branch and do step 7.
 
 ## Progress
 
@@ -56,14 +53,15 @@ State: `active` · Last updated: 2026-12-01 (step 6 done, `ideal_segments` is th
 | 4 SS quality report | `d4fea94` | done 2026-12-01: 610 tests, 2 known failures |
 | 5 SS benchmark | `e79ba83` (code), `ca3fab5` (results, docs) | done 2026-12-01: verdict PASS (Q8); 612 tests, 2 known failures |
 | 6 Default switch | `ae71038` | done 2026-12-01: 612 tests, 2 known failures |
+| 7 Frontend (pp-editor) | pp-editor `5152d15` | done 2026-12-01: `npm test` 116 passed / 4 pre-existing failures / 1 skipped |
 
 ## Repository and branches
 
 - Work branch: `improvement/ss-ideal-segments` (created 2026-12-01), branched from `6b1410e` on
   `improvement/conformer-generation-for-longer-peptides` (not merged into `main` yet). Mirror branch
   per step: optional, `improvement/ss-step<n>-<slug>`.
-- Step 7: pp-editor (`/home/nche/projects/pp-editor/frontend`), branch to create from
-  `improvement/conformer-generation-for-longer-peptides` there.
+- pp-editor (`/home/nche/projects/pp-editor/frontend`): branch `improvement/ss-ideal-segments`
+  (created 2026-12-01 from `improvement/conformer-generation-for-longer-peptides`, `5586807`).
 - Pushed: no.
 
 ## Environment and commands
@@ -106,6 +104,9 @@ State: `active` · Last updated: 2026-12-01 (step 6 done, `ideal_segments` is th
 - Step 5: legacy embedded `ss-L40-noss-*` once per case (1/2) within 1800 s, whereas the study had 0/8;
   `SS-ideal` fails only `ss-L40-noss-E` (F7).
 
+- Step 7: `result_ref.ss_quality` is shown only through the log (no result panel shows
+  `result_ref` fields).
+
 ## Gotchas
 
 - Distance bounds cannot tell a structure from its mirror image (study F5): keep CB anchors and the
@@ -118,6 +119,7 @@ State: `active` · Last updated: 2026-12-01 (step 6 done, `ideal_segments` is th
   for tracked files), then check that `git log -1` moved.
 - In the disulfide SS cases the in-loop segment is always dropped (`conflict`) and the residue before
   the first Cys is `too_short`; `halfH` with a disulfide keeps nothing (plain embedding).
+- pp-editor `npm test` baseline: 4 failures in `useConformerJob.test.jsx` unrelated to this work.
 - Notice details cannot use the key `code` (`EmbedLog.notice(code, **details)` → TypeError).
 - Service tests need the live monomer DB (`pepedit` in Mongo); it is available in this environment
   (the stereo-consistency tests use it too).
