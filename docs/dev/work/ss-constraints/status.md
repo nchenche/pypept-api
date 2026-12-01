@@ -2,44 +2,47 @@
 
 Plan: [`plan.md`](plan.md) · Study: [`study.md`](study.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-12-01 (step 5 done, verdict PASS (Q8); step 6 next)
+State: `active` · Last updated: 2026-12-01 (step 6 done, `ideal_segments` is the default; step 7 next)
 
 ## Next step
 
-**Step 6: Default switch** (plan §3 row 6; decision Q3 and **Q8**; verdict in plan §5 and
-[`bench/README.md`](bench/README.md)).
+**Step 7: Frontend** (plan §3 row 7; §2.4; decision Q6). Repo: `/home/nche/projects/pp-editor/frontend`.
 
-- Goal: `embedding.ss_method` defaults to `ideal_segments`; `legacy` stays selectable.
+- Goal: the pp-editor shows what the SS path did (dropped segments, quality) and exposes `ss_method`.
+- Branch: create `improvement/ss-ideal-segments` in pp-editor from
+  `improvement/conformer-generation-for-longer-peptides` (HEAD `5586807` on 2026-12-01). pp-editor
+  has untracked files not from this workstream (`CLAUDE.md`, `.vscode/`, `frontend/.vite/`,
+  lock files): leave them alone.
 - Deliverables:
-  - `app/lib/embedding/options.py`: `ss_method` default `"ideal_segments"` (field default; check
-    whether `MODE_EMBEDDING_DEFAULTS["no_template"]` / `LEGACY_EMBEDDING` should pin `legacy` for any
-    "legacy reproduction" path — `LEGACY_EMBEDDING` documents pre-refactor values, so adding
-    `"ss_method": "legacy"` there would keep the old default; do **not**, unless a test or the bench
-    `legacy` scenario relies on it — the bench `SS-legacy` scenario sets it explicitly). Update the
-    `help` text (default now ideal_segments).
-  - Tests: `tests/test_ss_ideal_service.py::test_ss_options_defaults_and_validation` and
-    `::test_legacy_is_still_the_default` (becomes "default is ideal_segments; legacy on request").
-    Look for other tests that run `generate_conformer` with constraints and default options, and for
-    a schema/fingerprint snapshot (`tests/test_embedding_options.py`, `tests/test_embedding_api.py`).
-  - Frontend impact (for step 7): the schema default changes; the pp-editor dialog renders it.
-- Out of scope: frontend (step 7); removing `legacy` (later workstream, Q3).
-- Done when: tests updated and passing; full suite 612, only the 2 known failures.
+  - `src/utils/embedLog.js`: `NOTICE_LABELS` (line ~46, `noticeLabel`) for `ss_segment_dropped`
+    (details `{chain, ss, residues, reason}`: show e.g. "H2-6 dropped (conflict)"; reasons
+    `conflict` = cannot be held with the topology, e.g. inside a disulfide loop; `too_short` = one
+    residue), `ss_segments` (summary; `kept` is a list, which `noticeDetails` drops: render the
+    kept labels), `ss_no_segment_kept`, `ss_conformer_reflected`.
+  - Log view (`src/components/output/EmbeddingLog/EmbeddingLogView.jsx`): render the
+    `{"type": "ss_quality", ...}` entry (helix H-bonds `ok/n`, φ/ψ MAE/max, heavy clashes, stereo
+    inverted, segments, dropped), like the mode A `validation` entry if one is rendered. Also the job
+    result has `result_ref.ss_quality` (no-template jobs) if a result panel shows job details.
+  - Options dialog: `embedding.ss_method` / `ss_bounds_tolerance` come from the schema
+    (`SETTINGS_SECTION_KEYS` includes `embedding`; fields filtered by `x-modes`, line ~279). Check
+    that they render for no-template jobs (enum select; default `ideal_segments`) and that stored
+    settings with the old default still validate.
+  - Tests: vitest next to the existing ones (`src/utils/tests/embedLog.test.js`,
+    `EmbeddingLogDialog.test.jsx`); run `npm test` in `frontend/`.
+- Out of scope: backend changes (unless a field is missing: then note it and add it here in a small
+  separate commit).
+- Done when: `npm test` passes (report the counts); commits in pp-editor; workstream docs here.
 
 ## Handoff from the last session
 
-- Done: step 5.
-  - `e79ba83` (bench code): `scripts/bench_embedding.py` has 32 SS cases (`ss-L{n}-{ss|noss}-{pattern}`,
-    kind `ss`, `Case.ss`), scenarios `SS-legacy` / `SS-ideal` (kind `ss` only; `custom` keeps
-    no-template + template via `scenario_kinds`), `ss_quality` in each run, an SS table and the
-    automatic §5 verdict (`ss_verdict`, `ss_markdown`) in the Markdown. 2 tests in
-    `tests/test_bench_embedding_cases.py`.
-  - Full run `bench/ss-2026-12-01.{json,md}` (128 runs, ~50 min, 16 parallel, idle host) and
-    recheck `bench/ss-l10-recheck-2026-12-01.{json,md}`; summary and commands in
-    [`bench/README.md`](bench/README.md).
-  - Verdict: automatic check FAIL on criterion 2 only (3 cases: two L10 noise, F7); the user decided
-    **PASS, switch the default** (Q8, plan §5 updated).
+- Done: step 6, `ae71038`: `embedding.ss_method` defaults to `ideal_segments` (help text updated);
+  `legacy` on request. The schema endpoint reports `default: "ideal_segments"`, enum
+  `[legacy, ideal_segments]`, `x-modes: [no_template]` (checked). Tests updated in
+  `tests/test_ss_ideal_service.py` (default + legacy on request); no other test depended on it.
+  `LEGACY_EMBEDDING` not changed (it documents pre-refactor values; the bench `SS-legacy` scenario sets
+  `legacy` explicitly).
 - Half-done / uncommitted: none.
-- Exact next action: on `improvement/ss-ideal-segments`, do step 6.
+- Exact next action: create the pp-editor branch and do step 7.
 
 ## Progress
 
@@ -51,7 +54,8 @@ State: `active` · Last updated: 2026-12-01 (step 5 done, verdict PASS (Q8); ste
 | 2 Feasibility and bounds | `e025332` | done 2026-12-01: 595 tests, 2 known failures |
 | 3 Opt-in `ideal_segments` | `5fa26f7` | done 2026-12-01: 601 tests, 2 known failures |
 | 4 SS quality report | `d4fea94` | done 2026-12-01: 610 tests, 2 known failures |
-| 5 SS benchmark | `e79ba83` (code), `docs(work): ss-constraints step 5 results and handoff` | done 2026-12-01: verdict PASS (Q8); 612 tests, 2 known failures |
+| 5 SS benchmark | `e79ba83` (code), `ca3fab5` (results, docs) | done 2026-12-01: verdict PASS (Q8); 612 tests, 2 known failures |
+| 6 Default switch | `ae71038` | done 2026-12-01: 612 tests, 2 known failures |
 
 ## Repository and branches
 
@@ -66,7 +70,7 @@ State: `active` · Last updated: 2026-12-01 (step 5 done, verdict PASS (Q8); ste
 
 - Interpreter: `/home/nche/.virtualenvs/pypept-api/bin/python`.
 - Tests: `/home/nche/.virtualenvs/pypept-api/bin/python -m pytest -p no:cacheprovider tests --junitxml=/tmp/junit.xml -q`;
-  read the counts from the junit XML (output is noisy). Baseline 2026-12-01 after step 5: **612 tests, 2 failures**,
+  read the counts from the junit XML (output is noisy). Baseline 2026-12-01 after step 6: **612 tests, 2 failures**,
   both known: `tests/test_molecule_stereo_endpoints.py::test_stereo_analyze_and_apply_alanine` and
   `::test_stereo_apply_threonine_two_centers`.
 - Study probes: `docs/dev/work/ss-constraints/probes/` (commands in study §7). They need the monomer DB
