@@ -147,7 +147,7 @@ def _n_ca_in_ring(mol: Chem.Mol, res: Mapping[str, Any]) -> bool:
     return bond is not None and bond.IsInRing()
 
 
-def _residue_targets(mol: Chem.Mol, code: str, res: Mapping[str, Any]) -> Tuple[float, float]:
+def residue_targets(mol: Chem.Mol, code: str, res: Mapping[str, Any]) -> Tuple[float, float]:
     chir = res.get("chirality", "L")
     phi, psi = get_phi_psi(code, chir)
     if phi is None:  # unknown chirality: get_phi_psi treats it as coil; use L targets
@@ -160,7 +160,7 @@ def _residue_targets(mol: Chem.Mol, code: str, res: Mapping[str, Any]) -> Tuple[
 def _build_segment(mol: Chem.Mol, chain: int, code: str, residues: Sequence[Mapping[str, Any]], start: int) -> SSSegment:
     phis, psis, chir = [], [], []
     for res in residues:
-        phi, psi = _residue_targets(mol, code, res)
+        phi, psi = residue_targets(mol, code, res)
         phis.append(phi)
         psis.append(psi)
         chir.append(res.get("chirality"))

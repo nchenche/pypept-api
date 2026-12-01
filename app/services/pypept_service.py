@@ -56,6 +56,7 @@ from app.lib.embedding.rebuild_plan import ChainMapping, RebuildPlan, build_rebu
 from app.lib.embedding.modes.local_rebuild import FragmentRebuildError, run_local_rebuild
 from app.lib.embedding.template_model import extract_slot_residues
 from app.lib.embedding.schedule import DebugSettings, fixed_seeds, legacy_seed
+from app.lib.embedding.ss_quality import ss_quality
 from app.lib.embedding.ss_segments import find_segments, make_mirror_fix, segment_bounds
 from app.lib.embedding.validate import graph_stereo, stereo_mismatches
 from app.services.embedding_options_service import local_rebuild_fallback_requested, template_job_mode
@@ -1155,14 +1156,14 @@ def _ideal_ss_setup(
     constraints: List[str],
     resolved: ResolvedOptions,
     embed_log: EmbedLog | None,
-) -> Tuple[Dict[int, Point3D] | None, Any, Any]:
+) -> Tuple[Dict[int, Point3D] | None, Any, Any, List[Any], List[Any]]:
     """SS constraints as ideal-geometry segments (``embedding.ss_method = "ideal_segments"``).
 
     No pregeneration: the largest feasible segment is held by coordMap at its ideal coordinates,
     the other kept segments by the bounds matrix; coil residues are free. Segments that cannot be
     held (too short, or incompatible with the topology, e.g. inside a short disulfide loop) are
-    dropped with an ``ss_segment_dropped`` notice. Returns ``(coord_map, bounds_mat, accept)``,
-    all ``None`` when no segment is kept (plain embedding).
+    dropped with an ``ss_segment_dropped`` notice. Returns ``(coord_map, bounds_mat, accept, kept,
+    dropped)``; the first three are ``None`` when no segment is kept (plain embedding).
     """
     emb = resolved.options.embedding
     backbone_by_chain = get_backbones(molecule=pp_mol, add_chirality=True)
@@ -1188,9 +1189,39 @@ def _ideal_ss_setup(
         logger.info("No SS segment can be held; embedding without SS constraints.")
         if embed_log is not None:
             embed_log.notice("ss_no_segment_kept", dropped=len(dropped))
-        return None, None, None
+        return None, None, None, kept, dropped
     accept = make_mirror_fix(graph_stereo(rd_mol), embed_log=embed_log)
-    return dict(kept[0].anchors), bounds_mat, accept
+    return dict(kept[0].anchors), bounds_mat, accept, kept, dropped
+
+
+def _log_ss_quality(
+    rd_mol: Mol,
+    pp_mol: Molecule,
+    constraints: List[str],
+    method: str,
+    ss_segments: Tuple[List[Any], List[Any]] | None,
+    embed_log: EmbedLog | None,
+    report: Dict[str, Any] | None,
+) -> None:
+    """``ss_quality`` of the first conformer, in the job log and ``report`` (never raises).
+
+    ``ideal_segments`` is measured on its kept segments; ``legacy`` on every H/E run (≥ 2 residues).
+    """
+    try:
+        backbone_by_chain = get_backbones(molecule=pp_mol, add_chirality=True)
+        if ss_segments is None:
+            segments, dropped = find_segments(rd_mol, backbone_by_chain, constraints)[0], []
+        else:
+            segments, dropped = ss_segments
+        quality = ss_quality(rd_mol, backbone_by_chain, segments, method=method, dropped=dropped)
+    except Exception:  # noqa: BLE001 - a report must never fail the job
+        logger.warning("SS quality report failed", exc_info=True)
+        return
+    logger.info(f"SS quality: {quality}")
+    if embed_log is not None:
+        embed_log.add({"type": "ss_quality", **quality})
+    if report is not None:
+        report["ss_quality"] = quality
 
 
 def generate_conformer(
@@ -1207,13 +1238,15 @@ def generate_conformer(
     mapping_ratios: List[Tuple[float, int]] | None = None,
     embedding_options: dict | None = None,
     embed_log: EmbedLog | None = None,
+    report: Dict[str, Any] | None = None,
 ):
     """Embed ``biln`` without template (iterative ETKDG, optional SS constraints).
 
     Options are resolved by :func:`app.lib.embedding.options.resolve_options` (mode
     ``no_template``): the defaults reproduce the former behaviour. ``embed_params``,
     ``num_confs`` and ``mapping_ratios`` are legacy inputs mapped onto those options.
-    Every embedding call is recorded in ``embed_log`` when given.
+    Every embedding call is recorded in ``embed_log`` when given. With SS constraints, an
+    ``ss_quality`` entry is logged and stored in ``report["ss_quality"]`` when ``report`` is given.
     """
     resolved = resolve_options(
         embedding_options,
@@ -1256,12 +1289,16 @@ def generate_conformer(
     coord_maps = None
     ss_bounds_mat = None
     ss_accept = None
+    ss_segments = None
 
     if constraints and emb.ss_method == "ideal_segments":
         logger.info("Setting up secondary structure constraints (ideal segments)")
         if progress_callback is not None:
             progress_callback({"stage": "constraints", "message": "Building ideal secondary-structure segments"})
-        coord_maps, ss_bounds_mat, ss_accept = _ideal_ss_setup(rd_mol, pp_mol, constraints, resolved, embed_log)
+        coord_maps, ss_bounds_mat, ss_accept, kept, dropped = _ideal_ss_setup(
+            rd_mol, pp_mol, constraints, resolved, embed_log
+        )
+        ss_segments = (kept, dropped)
     elif constraints:
         ####### SETTING UP SECONDARY STRUCTURE CONSTRAINTS ########
         logger.info("Setting up secondary structure constraints for embedding")
@@ -1321,6 +1358,9 @@ def generate_conformer(
         if progress_callback is not None:
             progress_callback({"stage": "failed", "message": "Embedding failed"})
         return result, None
+
+    if constraints:
+        _log_ss_quality(rd_mol, pp_mol, constraints, emb.ss_method, ss_segments, embed_log, report)
 
     # Post-processing: translate fragments if multiple disconnected parts
     fragments = Chem.GetMolFrags(rd_mol, asMols=False, sanitizeFrags=False)

@@ -109,3 +109,16 @@ def test_task_exception_flushes_the_log(app, monkeypatch, db, exc, outcome):
     job, log = _run_task(app, monkeypatch, db, _service_writing_log(None, raises=exc))
     assert job["state"] == "failed" and job["embed_log_summary"]["outcome"] == outcome
     assert log["outcome"] == outcome and len(log["entries"]) == 1
+
+
+def test_no_template_task_exposes_ss_quality(app, monkeypatch, db):
+    quality = {"method": "ideal_segments", "helix_hbonds": {"n": 6, "ok": 6, "fraction_ok": 1.0, "mean": 3.05}}
+
+    def fake(**kwargs):
+        kwargs["embed_log"].start(mode="no_template")
+        kwargs["report"]["ss_quality"] = quality
+        return True, object()
+
+    job, _ = _run_task(app, monkeypatch, db, fake)
+    assert job["state"] == "success"
+    assert job["result_ref"]["ss_quality"] == quality

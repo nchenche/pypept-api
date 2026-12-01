@@ -80,6 +80,7 @@ def generate_conformer_task(self, job_id: str, payload: dict[str, Any]) -> None:
         )
 
     embed_log = _new_embed_log(job_id, db_name)
+    report: dict[str, Any] = {}
     try:
         result, rd_mol = pypept_service.generate_conformer(
             biln=biln,
@@ -95,6 +96,7 @@ def generate_conformer_task(self, job_id: str, payload: dict[str, Any]) -> None:
             num_confs=payload.get("num_confs"),
             progress_callback=progress_cb,
             embed_log=embed_log,
+            report=report,
         )
 
         if not result or rd_mol is None:
@@ -113,12 +115,15 @@ def generate_conformer_task(self, job_id: str, payload: dict[str, Any]) -> None:
             return
 
         props = pypept_service.get_molecular_properties(rd_mol)
+        result_ref: dict[str, Any] = {"properties": props}
+        if report.get("ss_quality"):
+            result_ref["ss_quality"] = report["ss_quality"]
         update_job(
             job_id=job_id,
             db_name=db_name,
             state="success",
             finished_at=datetime.now(timezone.utc),
-            result_ref={"properties": props},
+            result_ref=result_ref,
             progress={"stage": "success", "message": "Done"},
             embedding_options=_used_options(embed_log),
             embed_log_summary=_finish_embed_log(embed_log, "success"),

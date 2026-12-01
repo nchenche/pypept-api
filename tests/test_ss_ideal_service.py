@@ -108,3 +108,47 @@ def test_legacy_is_still_the_default():
     assert ok
     assert "ss_preset" in _stages(log)
     assert _notices(log, "ss_segments") == []
+
+
+# --- ss_quality report (step 4) --------------------------------------------------------------
+
+
+def _quality_entries(log):
+    return [e for e in log.entries if e.get("type") == "ss_quality"]
+
+
+@pytest.mark.parametrize("method", ["ideal_segments", "legacy"])
+def test_ss_quality_is_logged_and_reported(method):
+    log, report = EmbedLog(), {}
+    ok, _ = generate_conformer(
+        L10, ["H" * 10], no_hydrogens=False, embed_log=log, report=report,
+        embedding_options={"embedding": {"ss_method": method, "random_seed": 1}},
+    )
+    assert ok
+    (entry,) = _quality_entries(log)
+    q = report["ss_quality"]
+    assert {k: v for k, v in entry.items() if k not in ("type", "seq", "ts")} == q
+    assert q["method"] == method
+    assert q["segments"] == [{"chain": 0, "residues": "H1-10"}]
+    assert q["stereo_inverted"] == 0
+    assert q["helix_hbonds"]["n"] == 6
+    assert isinstance(q["heavy_clashes"], int) and q["phi_psi"]["n"] == 18
+    if method == "ideal_segments":
+        assert q["helix_hbonds"]["fraction_ok"] == 1.0 and q["phi_psi"]["max"] <= 5.0
+
+
+def test_ss_quality_lists_dropped_segments():
+    log, report = EmbedLog(), {}
+    ok, _ = generate_conformer(L10_SS, ["-HHHHHHHH-"], no_hydrogens=False, embed_log=log, report=report,
+                               embedding_options=IDEAL)
+    assert ok
+    q = report["ss_quality"]
+    assert q["segments"] == [{"chain": 0, "residues": "H7-9"}]
+    assert q["dropped"] == [{"chain": 0, "residues": "H2-6", "reason": "conflict"}]
+
+
+def test_no_ss_quality_without_constraints():
+    log, report = EmbedLog(), {}
+    ok, _ = generate_conformer(L10, [], no_hydrogens=False, embed_log=log, report=report, embedding_options=IDEAL)
+    assert ok
+    assert _quality_entries(log) == [] and "ss_quality" not in report
