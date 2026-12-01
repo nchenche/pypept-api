@@ -1,6 +1,6 @@
 # Secondary-structure constraints: ideal-geometry segments — plan
 
-Status: **approved** 2026-12-01 (decision rounds 1–2: Q1–Q7). Live progress: [`status.md`](status.md).
+Status: **approved** 2026-12-01 (decision rounds 1–2: Q1–Q7; Q8 after the step-5 benchmark). Live progress: [`status.md`](status.md).
 Scope: pypept-api (`app/lib/embedding/`, `app/services/pypept_service.py`, `scripts/bench_embedding.py`);
 pp-editor frontend for step 7. Background and measurements: [`study.md`](study.md).
 
@@ -21,6 +21,7 @@ a random backbone, and SS inside rings is ignored without telling the user.
 | Q5 | Option placement | **`embedding.ss_method`** and **`embedding.ss_bounds_tolerance`** (modes `no_template`) in the existing section, so the frontend dialog renders them without a section change. |
 | Q6 | Frontend | **Yes, last step** (step 7, pp-editor): dropped-segment notices in the log dialog; check the `ss_method` control. |
 | Q7 | Branch | **New branch `improvement/ss-ideal-segments`** from `6b1410e` (current HEAD of `improvement/conformer-generation-for-longer-peptides`, not yet merged). |
+| Q8 | §5 verdict (step 5) | **Pass; switch the default in step 6.** The strict time criterion fails on 3 cases: two L10 disulfide cases (< 0.4 s slower with 2 seeds; a 4-seed recheck gives `ideal_segments` faster) read as noise, and `ss-L40-noss-E` (F7, both methods at the cap) exempt as for criterion 1. Results: [`bench/README.md`](bench/README.md). |
 
 ---
 
@@ -156,6 +157,11 @@ Cases: lengths 10/20/30/40 × {disulfide, none} × patterns {H, E, capH, halfH} 
 2. Time: median wall ≤ `legacy` on every case, and ≥ 1.5× faster on the median of L ≥ 30 cases.
 3. Geometry on kept helix segments: ≥ 90% of i→i+4 O···N distances in 2.7–3.3 Å; φ/ψ MAE ≤ 5°.
 4. 0 inverted stereocentres; heavy-atom clash median ≤ `legacy`.
+
+**Verdict (2026-12-01, step 5): PASS** (decision Q8). Speedup 2.25× on the median of L ≥ 30;
+helix H-bonds 502/502 (legacy 104/592); φ/ψ MAE 0.0° (legacy 28.4°); 0 inverted stereocentres
+(legacy 22/59 runs); clash median 1 (legacy 4). Strict exceptions to criterion 2: two L10 cases
+(noise, recheck) and the F7 case. Details: [`bench/README.md`](bench/README.md).
 
 ## 6. Risks
 
