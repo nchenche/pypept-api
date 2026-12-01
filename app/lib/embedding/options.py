@@ -111,10 +111,11 @@ class EmbeddingOptions:
         help="[[anchor ratio, attempts], ...]: anchors kept per attempt and number of attempts.")
     time_budget_s: Optional[float] = opt(None, kind="number", minimum=1, maximum=MAX_TIME_BUDGET_S, nullable=True,
                                          advanced=True, unit="s", help="Stop scheduling new attempts after this time.")
-    ss_method: str = opt("legacy", kind="string", enum=SS_METHODS, modes=("no_template",),
-                         help="Secondary-structure constraints. legacy: set φ/ψ on a pregenerated conformer and "
-                              "anchor the whole backbone. ideal_segments: ideal-geometry helix/strand segments, "
-                              "coil left free, no pregeneration.")
+    ss_method: str = opt("ideal_segments", kind="string", enum=SS_METHODS, modes=("no_template",),
+                         help="Secondary-structure constraints. ideal_segments (default): ideal-geometry "
+                              "helix/strand segments, coil left free, no pregeneration; segments that cannot be "
+                              "held (e.g. inside a short disulfide loop) are dropped with a notice. legacy: set "
+                              "φ/ψ on a pregenerated conformer and anchor the whole backbone.")
     ss_bounds_tolerance: float = opt(0.25, kind="number", minimum=0.05, maximum=2.0, advanced=True, unit="Å",
                                      modes=("no_template",),
                                      help="ideal_segments: atom-pair distances inside a segment are held within "

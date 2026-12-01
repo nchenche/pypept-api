@@ -1,4 +1,4 @@
-"""`generate_conformer` with `embedding.ss_method = "ideal_segments"` (ss-constraints step 3).
+"""`generate_conformer` with `embedding.ss_method = "ideal_segments"` (default since ss-constraints step 6).
 
 Uses the live monomer library (`pepedit`), like `test_pypept_service_stereo_consistency.py`.
 """
@@ -58,7 +58,9 @@ def _phi_psi_errors(mol, biln, ss, start, end):
 
 def test_ss_options_defaults_and_validation():
     emb = resolve_options({}, mode="no_template").options.embedding
-    assert (emb.ss_method, emb.ss_bounds_tolerance) == ("legacy", 0.25)
+    assert (emb.ss_method, emb.ss_bounds_tolerance) == ("ideal_segments", 0.25)
+    legacy = resolve_options({"embedding": {"ss_method": "legacy"}}, mode="no_template").options.embedding
+    assert legacy.ss_method == "legacy"
     with pytest.raises(OptionsValidationError):
         resolve_options({"embedding": {"ss_method": "pregenerate"}}, mode="no_template")
     with pytest.raises(OptionsValidationError):
@@ -103,8 +105,13 @@ def test_no_kept_segment_falls_back_to_plain_embedding():
     assert stereo_mismatches(mol, graph_stereo(mol)) == []
 
 
-def test_legacy_is_still_the_default():
+def test_ideal_segments_is_the_default_and_legacy_stays_selectable():
     ok, _, log = _run(L10, "H" * 10, options={"embedding": {"random_seed": 1}})
+    assert ok
+    assert "ss_preset" not in _stages(log)
+    assert [n["method"] for n in _notices(log, "ss_segments")] == ["ideal_segments"]
+
+    ok, _, log = _run(L10, "H" * 10, options={"embedding": {"ss_method": "legacy", "random_seed": 1}})
     assert ok
     assert "ss_preset" in _stages(log)
     assert _notices(log, "ss_segments") == []
