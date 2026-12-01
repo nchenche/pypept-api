@@ -2,39 +2,49 @@
 
 Plan: [`plan.md`](plan.md) · Study: [`study.md`](study.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-12-01 (plan approved; step 1 next)
+State: `active` · Last updated: 2026-12-01 (step 1 done; step 2 next)
 
 ## Next step
 
-**Step 1: Ideal SS builder** (plan §3 row 1; design in plan §2.1).
+**Step 2: Feasibility and bounds** (plan §3 row 2; design in plan §2.1 "Feasibility", study F5).
 
-- Goal: a pure geometry module that turns per-residue SS codes into ideal backbone coordinates for
-  each `H`/`E` segment.
-- Deliverables:
-  - `app/lib/embedding/ss_segments.py` with `ideal_backbone` (NeRF, Engh–Huber values in plan §2.1,
-    ω = 180°, CB for L and D, Pro φ = −65°) and `find_segments` (maximal runs ≥ 2 residues of one
-    code per chain, split at ring entry/exit, `SSSegment` / `DroppedSegment` dataclasses).
-  - Port from [`probes/ss_proto.py`](probes/ss_proto.py): `_place`, `ideal_segment`, `segments`,
-    `_cb_index`. φ/ψ targets come from `get_phi_psi` / `PHI_PSI_DICT` in `app/lib/conformer.py`.
-  - `tests/test_ss_segments.py`: helix O(i)···N(i+4) 3.0–3.1 Å, φ/ψ of the built backbone equal the
-    targets, strand rise 3.2–3.4 Å per residue, CB of an ideal L residue gives CIP `S` for Ala
-    (D gives `R`), two-chain input, segment split at a disulfide.
-- Out of scope: bounds, smoothing, embedding, options (steps 2–3).
-- Done when: new tests pass; full suite 573 + new tests, only the 2 known failures; no change to
+- Goal: turn the segments of step 1 into one distance-bounds matrix that triangle smoothing accepts,
+  and an accept hook that fixes mirror images.
+- Deliverables in `app/lib/embedding/ss_segments.py`:
+  - `segment_bounds(mol, segments, *, tolerance) -> (bounds | None, kept, dropped)`: start from
+    `default_bounds(mol)` (`bounds.py`); add segments longest first; for every anchor pair set
+    `[d − tol, d + tol]` (merge with `WIDEN_EPS`, relax H···O via `_hbond_hydrogen_pairs` /
+    `HBOND_H_O_LOWER`); keep a segment only if `DistanceGeometry.DoTriangleSmoothing` still
+    succeeds, else `DroppedSegment(reason="conflict")`. Port `segment_bounds` / `_apply` from
+    [`probes/ss_proto.py`](probes/ss_proto.py).
+  - `mirror_fix(mol, conf_id, reference)`: an `AcceptCheck` (`schedule.py`) that compares CIP
+    codes from 3D with the graph's (`stereo_mismatches` / `graph_stereo` in `validate.py`, or
+    `_inverted` from the prototype); more than half inverted → reflect z → −z and re-check;
+    any left inverted → reject. Check the `AcceptCheck` signature and return shape first.
+  - Tests (extend `tests/test_ss_segments.py`): helix inside a short disulfide loop dropped as
+    `conflict` while the outer segments are kept; a mirrored conformer is reflected and accepted;
+    a partly inverted conformer is rejected; bounds hold the ideal anchor distances within tol.
+- Out of scope: options, `generate_conformer` (step 3), quality report (step 4).
+- Done when: new tests pass; full suite 588 + new tests, only the 2 known failures; no change to
   any existing code path.
 
 ## Handoff from the last session
 
-- Done: study ([`study.md`](study.md), commit `6b1410e`); plan approved with decisions Q1–Q7.
-- Half-done / uncommitted: none after the plan commit.
-- Exact next action: on branch `improvement/ss-ideal-segments` (already created; holds the plan commit), do step 1.
+- Done: step 1, `f91beeb` (`app/lib/embedding/ss_segments.py` + `tests/test_ss_segments.py`, 15 tests).
+  API: `ideal_backbone(phis, psis, chirality=None)` returns per-residue dicts `N, CA, C, O` (+ `CB`
+  for `L`/`D`); `find_segments(mol, backbone_by_chain, constraints)` returns `(List[SSSegment],
+  List[DroppedSegment])`; segments carry `anchors: Dict[int, Point3D]` and a 1-based `label`
+  (`H12-20`) ready for the step-3 notice.
+- Half-done / uncommitted: none.
+- Exact next action: on `improvement/ss-ideal-segments`, do step 2.
 
 ## Progress
 
 | Step | Commits | Result |
 |---|---|---|
 | Study | `98c4db4` (flat-2D preset fix), `6b1410e` (study) | done |
-| Plan | `docs(work): plan ss-constraints` (first commit on `improvement/ss-ideal-segments`) | approved 2026-12-01 |
+| Plan | `4fe9765` | approved 2026-12-01 |
+| 1 Ideal SS builder | `f91beeb` | done 2026-12-01: 588 tests, 2 known failures |
 
 ## Repository and branches
 
@@ -49,7 +59,7 @@ State: `active` · Last updated: 2026-12-01 (plan approved; step 1 next)
 
 - Interpreter: `/home/nche/.virtualenvs/pypept-api/bin/python`.
 - Tests: `/home/nche/.virtualenvs/pypept-api/bin/python -m pytest -p no:cacheprovider tests --junitxml=/tmp/junit.xml -q`;
-  read the counts from the junit XML (output is noisy). Baseline 2026-12-01: **573 tests, 2 failures**,
+  read the counts from the junit XML (output is noisy). Baseline 2026-12-01 after step 1: **588 tests, 2 failures**,
   both known: `tests/test_molecule_stereo_endpoints.py::test_stereo_analyze_and_apply_alanine` and
   `::test_stereo_apply_threonine_two_centers`.
 - Study probes: `docs/dev/work/ss-constraints/probes/` (commands in study §7). They need the monomer DB
@@ -59,7 +69,11 @@ State: `active` · Last updated: 2026-12-01 (plan approved; step 1 next)
 
 ## Deviations from the plan
 
-- none
+- Step 1: D-proline gets φ = +65° (the plan only states −65° for Pro; mirrored as for every D target).
+- Step 1: `SSSegment` / `DroppedSegment` have a `label` property (`H12-20`, 1-based) and
+  `SSSegment.length`; residues with unknown chirality use L targets (`get_phi_psi` would return coil).
+- Step 1: `find_segments` keeps the prototype's ring split on the CA–C bond only; `ring` drop reasons
+  come from step 2 smoothing (`conflict`), so step 1 never emits `ring`.
 
 ## Gotchas
 
@@ -68,4 +82,6 @@ State: `active` · Last updated: 2026-12-01 (plan approved; step 1 next)
 - After protonation the molecule has **no** conformer; without protonation it keeps a flat 2D one
   (fixed for `legacy` in `98c4db4`). The new path must not read any input conformer.
 - `EmbedLog` entries: filter `log.entries` by `type == "embed_call"` / `"notice"` (no `.calls`).
+- `.gitignore` has a generic `lib/` rule that matches `app/lib/`: new files there need `git add -f`
+  (tracked files are unaffected).
 - `generate_conformer` receives `constraints` as one string per chain (`constraints[chain_idx]`).
