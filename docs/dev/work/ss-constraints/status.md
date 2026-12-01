@@ -2,41 +2,54 @@
 
 Plan: [`plan.md`](plan.md) · Study: [`study.md`](study.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-12-01 (step 1 done; step 2 next)
+State: `active` · Last updated: 2026-12-01 (step 2 done; step 3 next)
 
 ## Next step
 
-**Step 2: Feasibility and bounds** (plan §3 row 2; design in plan §2.1 "Feasibility", study F5).
+**Step 3: Opt-in `ideal_segments`** (plan §3 row 3; design in plan §2.2 "Option" and §2.3 points 1–4;
+decisions Q1–Q3, Q5).
 
-- Goal: turn the segments of step 1 into one distance-bounds matrix that triangle smoothing accepts,
-  and an accept hook that fixes mirror images.
-- Deliverables in `app/lib/embedding/ss_segments.py`:
-  - `segment_bounds(mol, segments, *, tolerance) -> (bounds | None, kept, dropped)`: start from
-    `default_bounds(mol)` (`bounds.py`); add segments longest first; for every anchor pair set
-    `[d − tol, d + tol]` (merge with `WIDEN_EPS`, relax H···O via `_hbond_hydrogen_pairs` /
-    `HBOND_H_O_LOWER`); keep a segment only if `DistanceGeometry.DoTriangleSmoothing` still
-    succeeds, else `DroppedSegment(reason="conflict")`. Port `segment_bounds` / `_apply` from
-    [`probes/ss_proto.py`](probes/ss_proto.py).
-  - `mirror_fix(mol, conf_id, reference)`: an `AcceptCheck` (`schedule.py`) that compares CIP
-    codes from 3D with the graph's (`stereo_mismatches` / `graph_stereo` in `validate.py`, or
-    `_inverted` from the prototype); more than half inverted → reflect z → −z and re-check;
-    any left inverted → reject. Check the `AcceptCheck` signature and return shape first.
-  - Tests (extend `tests/test_ss_segments.py`): helix inside a short disulfide loop dropped as
-    `conflict` while the outer segments are kept; a mirrored conformer is reflected and accepted;
-    a partly inverted conformer is rejected; bounds hold the ideal anchor distances within tol.
-- Out of scope: options, `generate_conformer` (step 3), quality report (step 4).
-- Done when: new tests pass; full suite 588 + new tests, only the 2 known failures; no change to
-  any existing code path.
+- Goal: a no-template job with SS constraints can use the ideal segments, opt-in, with `legacy` unchanged.
+- Deliverables:
+  - Options (`app/lib/embedding/options.py`, `EmbeddingOptions`): `ss_method` (string enum
+    `legacy` | `ideal_segments`, default `legacy`, `modes=("no_template",)`) and advanced
+    `ss_bounds_tolerance` (number, Å, default 0.25 = `DEFAULT_BOUNDS_TOLERANCE`, `unit="Å"`). Follow
+    the `opt(...)` pattern of the existing fields (e.g. line ~107). Update the schema tests in
+    `tests/test_embedding_options.py` / `tests/test_embedding_api.py` if they list fields.
+  - `generate_conformer` (`app/services/pypept_service.py`, ~line 1213), branch on
+    `emb.ss_method == "ideal_segments"` when `constraints`:
+    1. `find_segments(rd_mol, get_backbones(pp_mol, add_chirality=True), constraints)` →
+       `segment_bounds(..., tolerance=emb.ss_bounds_tolerance)`; one
+       `embed_log.notice("ss_segment_dropped", chain=, code=, residues=seg.label, reason=)` per
+       dropped segment (from both calls; `too_short` and `conflict`).
+    2. No `preset_backbone_dihedrals`; `coord_maps = kept[0].anchors`; the other kept segments are
+       held by the bounds: pass `params_factory` that builds params with `bounds_mat=bm` (see how
+       mode C / `global_restrained` does it, and `build_embed_params(..., bounds_mat=, coord_map=)`).
+    3. `accept=make_mirror_fix(graph_stereo(rd_mol), embed_log=embed_log)`; keep the size-aware
+       timeout (`effective_timeout_s`) and `emb.attempt_schedule`.
+    4. No kept segment → plain embedding as with `constraints=None`, plus a notice
+       (`ss_no_segment_kept`).
+  - Service tests (new `tests/test_ss_ideal_service.py`): SMILES/BILN peptides that need no monomer
+    DB (or `fake_db`), Ala-rich 10–20-mers with H, E, capH, and a disulfide; assert no
+    `ss_preset` embed call, notices, 0 stereo mismatches, φ/ψ within 5° on kept segments. Check how
+    `generate_conformer` can be called without Mongo first (it calls `get_molecule(biln)`).
+- Out of scope: `ss_quality` report (step 4), benchmark (step 5), default switch (step 6).
+- Done when: new tests pass; full suite 595 + new tests, only the 2 known failures; `legacy`
+  output unchanged (`tests/test_ss_preset.py` passes).
 
 ## Handoff from the last session
 
-- Done: step 1, `f91beeb` (`app/lib/embedding/ss_segments.py` + `tests/test_ss_segments.py`, 15 tests).
-  API: `ideal_backbone(phis, psis, chirality=None)` returns per-residue dicts `N, CA, C, O` (+ `CB`
-  for `L`/`D`); `find_segments(mol, backbone_by_chain, constraints)` returns `(List[SSSegment],
-  List[DroppedSegment])`; segments carry `anchors: Dict[int, Point3D]` and a 1-based `label`
-  (`H12-20`) ready for the step-3 notice.
+- Done: step 2, `e025332`. In `app/lib/embedding/ss_segments.py`:
+  - `segment_bounds(mol, segments, *, tolerance=0.25)` returns `(smoothed bm | None, kept, dropped)`,
+    longest first, so `kept[0]` is the largest segment (the coordMap of step 3).
+  - `mirror_fix(mol, conf_id, reference=None, *, embed_log=None)` and `make_mirror_fix(reference, embed_log=)`
+    (the `AcceptCheck` for `iterative_embed`). It returns `None` to accept, or
+    `{"reason": "stereo_inverted", "inverted", "stereocentres", "reflected", "atoms"}`, which
+    `schedule._Runner` logs as an `attempt_rejected` notice. A successful reflection logs
+    `ss_conformer_reflected`.
+  - 7 new tests (22 in `tests/test_ss_segments.py`).
 - Half-done / uncommitted: none.
-- Exact next action: on `improvement/ss-ideal-segments`, do step 2.
+- Exact next action: on `improvement/ss-ideal-segments`, do step 3.
 
 ## Progress
 
@@ -45,6 +58,7 @@ State: `active` · Last updated: 2026-12-01 (step 1 done; step 2 next)
 | Study | `98c4db4` (flat-2D preset fix), `6b1410e` (study) | done |
 | Plan | `4fe9765` | approved 2026-12-01 |
 | 1 Ideal SS builder | `f91beeb` | done 2026-12-01: 588 tests, 2 known failures |
+| 2 Feasibility and bounds | `e025332` | done 2026-12-01: 595 tests, 2 known failures |
 
 ## Repository and branches
 
@@ -59,7 +73,7 @@ State: `active` · Last updated: 2026-12-01 (step 1 done; step 2 next)
 
 - Interpreter: `/home/nche/.virtualenvs/pypept-api/bin/python`.
 - Tests: `/home/nche/.virtualenvs/pypept-api/bin/python -m pytest -p no:cacheprovider tests --junitxml=/tmp/junit.xml -q`;
-  read the counts from the junit XML (output is noisy). Baseline 2026-12-01 after step 1: **588 tests, 2 failures**,
+  read the counts from the junit XML (output is noisy). Baseline 2026-12-01 after step 2: **595 tests, 2 failures**,
   both known: `tests/test_molecule_stereo_endpoints.py::test_stereo_analyze_and_apply_alanine` and
   `::test_stereo_apply_threonine_two_centers`.
 - Study probes: `docs/dev/work/ss-constraints/probes/` (commands in study §7). They need the monomer DB
@@ -74,6 +88,12 @@ State: `active` · Last updated: 2026-12-01 (step 1 done; step 2 next)
   `SSSegment.length`; residues with unknown chirality use L targets (`get_phi_psi` would return coil).
 - Step 1: `find_segments` keeps the prototype's ring split on the CA–C bond only; `ring` drop reasons
   come from step 2 smoothing (`conflict`), so step 1 never emits `ring`.
+- Step 2: segments are added to the bounds incrementally (unsmoothed accumulator, one smoothing per
+  segment) instead of re-applying all kept segments each time as in the prototype; same result.
+- Step 2: `make_mirror_fix` added (the plan's `mirror_fix(mol, conf_id, reference)` does not have the
+  `AcceptCheck` signature); `mirror_fix` takes an optional `embed_log` for the reflection notice.
+- Step 2: a strand (not a helix) inside a C-x3-C disulfide loop is the conflict test case; a helix
+  becomes infeasible from C-x4-C (probe, 2026-12-01).
 
 ## Gotchas
 
@@ -82,6 +102,7 @@ State: `active` · Last updated: 2026-12-01 (step 1 done; step 2 next)
 - After protonation the molecule has **no** conformer; without protonation it keeps a flat 2D one
   (fixed for `legacy` in `98c4db4`). The new path must not read any input conformer.
 - `EmbedLog` entries: filter `log.entries` by `type == "embed_call"` / `"notice"` (no `.calls`).
-- `.gitignore` has a generic `lib/` rule that matches `app/lib/`: new files there need `git add -f`
-  (tracked files are unaffected).
+- `.gitignore` has a generic `lib/` rule that matches `app/lib/`: `git add app/lib/...` fails for
+  **every** file there, tracked or not, and aborts the whole add. Use `git add -f` (or `git commit -a`
+  for tracked files), then check that `git log -1` moved.
 - `generate_conformer` receives `constraints` as one string per chain (`constraints[chain_idx]`).
