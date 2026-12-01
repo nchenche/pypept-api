@@ -2,54 +2,52 @@
 
 Plan: [`plan.md`](plan.md) · Study: [`study.md`](study.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-12-01 (step 2 done; step 3 next)
+State: `active` · Last updated: 2026-12-01 (step 3 done; step 4 next)
 
 ## Next step
 
-**Step 3: Opt-in `ideal_segments`** (plan §3 row 3; design in plan §2.2 "Option" and §2.3 points 1–4;
-decisions Q1–Q3, Q5).
+**Step 4: SS quality report** (plan §3 row 4; design in plan §2.3 point 5; metric definitions in
+[`probes/ss_metrics.py`](probes/ss_metrics.py) and study §4).
 
-- Goal: a no-template job with SS constraints can use the ideal segments, opt-in, with `legacy` unchanged.
+- Goal: every no-template job with SS constraints (both `ss_method` values) logs how well the result
+  matches the requested SS, with the same metric code the benchmark (step 5) will use.
 - Deliverables:
-  - Options (`app/lib/embedding/options.py`, `EmbeddingOptions`): `ss_method` (string enum
-    `legacy` | `ideal_segments`, default `legacy`, `modes=("no_template",)`) and advanced
-    `ss_bounds_tolerance` (number, Å, default 0.25 = `DEFAULT_BOUNDS_TOLERANCE`, `unit="Å"`). Follow
-    the `opt(...)` pattern of the existing fields (e.g. line ~107). Update the schema tests in
-    `tests/test_embedding_options.py` / `tests/test_embedding_api.py` if they list fields.
-  - `generate_conformer` (`app/services/pypept_service.py`, ~line 1213), branch on
-    `emb.ss_method == "ideal_segments"` when `constraints`:
-    1. `find_segments(rd_mol, get_backbones(pp_mol, add_chirality=True), constraints)` →
-       `segment_bounds(..., tolerance=emb.ss_bounds_tolerance)`; one
-       `embed_log.notice("ss_segment_dropped", chain=, code=, residues=seg.label, reason=)` per
-       dropped segment (from both calls; `too_short` and `conflict`).
-    2. No `preset_backbone_dihedrals`; `coord_maps = kept[0].anchors`; the other kept segments are
-       held by the bounds: pass `params_factory` that builds params with `bounds_mat=bm` (see how
-       mode C / `global_restrained` does it, and `build_embed_params(..., bounds_mat=, coord_map=)`).
-    3. `accept=make_mirror_fix(graph_stereo(rd_mol), embed_log=embed_log)`; keep the size-aware
-       timeout (`effective_timeout_s`) and `emb.attempt_schedule`.
-    4. No kept segment → plain embedding as with `constraints=None`, plus a notice
-       (`ss_no_segment_kept`).
-  - Service tests (new `tests/test_ss_ideal_service.py`): SMILES/BILN peptides that need no monomer
-    DB (or `fake_db`), Ala-rich 10–20-mers with H, E, capH, and a disulfide; assert no
-    `ss_preset` embed call, notices, 0 stereo mismatches, φ/ψ within 5° on kept segments. Check how
-    `generate_conformer` can be called without Mongo first (it calls `get_molecule(biln)`).
-- Out of scope: `ss_quality` report (step 4), benchmark (step 5), default switch (step 6).
-- Done when: new tests pass; full suite 595 + new tests, only the 2 known failures; `legacy`
-  output unchanged (`tests/test_ss_preset.py` passes).
+  - A metrics function (e.g. `ss_quality(mol, backbone_by_chain, constraints, kept=None)` in
+    `app/lib/embedding/ss_segments.py` or a new `ss_quality.py`), ported from `probes/ss_metrics.py`:
+    helix i→i+4 O···N (n, mean, fraction in 2.7–3.3 Å), φ/ψ MAE/max on H/E residues (Pro and
+    residues without neighbours skipped; on kept segments when `kept` is given), heavy-atom clashes
+    (> 3 bonds apart, < 2.5 Å), inverted stereocentres (`stereo_mismatches`), segments kept/dropped.
+  - `generate_conformer`: after a successful embedding (before `RemoveHs`), add
+    `embed_log.add({"type": "ss_quality", ...})` for both methods (legacy: no kept/dropped).
+    Look at how mode A logs `{"type": "validation", ...}` (`modes/local_rebuild.py` ~line 443) and
+    how `app/tasks/conformer_tasks.py` ~line 257 copies `report["validation"]` into the task result;
+    the no-template task (~line 82–124) has no `report`: decide whether to expose `ss_quality` in the
+    task result there too (plan says "and task report").
+  - Tests: unit tests of the metrics on the ideal builder output (helix fraction 1.0, MAE 0); service
+    test that both methods log one `ss_quality` entry (extend `tests/test_ss_ideal_service.py`).
+- Out of scope: benchmark scenarios (step 5), default switch (step 6), frontend (step 7).
+- Done when: new tests pass; full suite 601 + new tests, only the 2 known failures.
 
 ## Handoff from the last session
 
-- Done: step 2, `e025332`. In `app/lib/embedding/ss_segments.py`:
-  - `segment_bounds(mol, segments, *, tolerance=0.25)` returns `(smoothed bm | None, kept, dropped)`,
-    longest first, so `kept[0]` is the largest segment (the coordMap of step 3).
-  - `mirror_fix(mol, conf_id, reference=None, *, embed_log=None)` and `make_mirror_fix(reference, embed_log=)`
-    (the `AcceptCheck` for `iterative_embed`). It returns `None` to accept, or
-    `{"reason": "stereo_inverted", "inverted", "stereocentres", "reflected", "atoms"}`, which
-    `schedule._Runner` logs as an `attempt_rejected` notice. A successful reflection logs
-    `ss_conformer_reflected`.
-  - 7 new tests (22 in `tests/test_ss_segments.py`).
+- Done: step 3, `5fa26f7`.
+  - Options `embedding.ss_method` (`legacy` default | `ideal_segments`, `SS_METHODS` in
+    `options.py`) and advanced `embedding.ss_bounds_tolerance` (0.25 Å, 0.05–2.0), modes `no_template`.
+    The schema picks them up automatically; existing schema tests unchanged.
+  - `generate_conformer`: new helper `_ideal_ss_setup` (just above it) returns
+    `(coord_map, bounds_mat, accept)`; the embedding call now goes through a `runtime` dict
+    (`_embedding_runtime(..., bounds_mat=ss_bounds_mat)` + `accept`). The legacy block is untouched
+    (`elif constraints:`).
+  - Notices: `ss_segment_dropped` `{chain, ss, residues: "H2-6", reason}`, `ss_segments`
+    `{method, tolerance, kept: [{chain, residues}], dropped, coord_map: {chain, residues, anchors}}`,
+    `ss_no_segment_kept` `{dropped}`; plus `ss_conformer_reflected` / `attempt_rejected` from step 2.
+  - Probe (seed 1, one run each, same host): L10 H 2.1 s vs legacy 5.6 s, L10 E 1.6 vs 4.5,
+    L10 disulfide capH 2.6 vs 3.3 (in-loop `H2-6` dropped as conflict), L16 H 8.9 vs 13.9; φ/ψ exact
+    on held segments, 0 inverted stereocentres. Script:
+    `/tmp/claude-1000/.../scratchpad/probe3.py` (not kept; easy to redo from the service test).
+  - `tests/test_ss_ideal_service.py` (6 tests, live `pepedit` monomer DB like the stereo-consistency tests).
 - Half-done / uncommitted: none.
-- Exact next action: on `improvement/ss-ideal-segments`, do step 3.
+- Exact next action: on `improvement/ss-ideal-segments`, do step 4.
 
 ## Progress
 
@@ -59,6 +57,7 @@ decisions Q1–Q3, Q5).
 | Plan | `4fe9765` | approved 2026-12-01 |
 | 1 Ideal SS builder | `f91beeb` | done 2026-12-01: 588 tests, 2 known failures |
 | 2 Feasibility and bounds | `e025332` | done 2026-12-01: 595 tests, 2 known failures |
+| 3 Opt-in `ideal_segments` | `5fa26f7` | done 2026-12-01: 601 tests, 2 known failures |
 
 ## Repository and branches
 
@@ -73,7 +72,7 @@ decisions Q1–Q3, Q5).
 
 - Interpreter: `/home/nche/.virtualenvs/pypept-api/bin/python`.
 - Tests: `/home/nche/.virtualenvs/pypept-api/bin/python -m pytest -p no:cacheprovider tests --junitxml=/tmp/junit.xml -q`;
-  read the counts from the junit XML (output is noisy). Baseline 2026-12-01 after step 2: **595 tests, 2 failures**,
+  read the counts from the junit XML (output is noisy). Baseline 2026-12-01 after step 3: **601 tests, 2 failures**,
   both known: `tests/test_molecule_stereo_endpoints.py::test_stereo_analyze_and_apply_alanine` and
   `::test_stereo_apply_threonine_two_centers`.
 - Study probes: `docs/dev/work/ss-constraints/probes/` (commands in study §7). They need the monomer DB
@@ -94,6 +93,11 @@ decisions Q1–Q3, Q5).
   `AcceptCheck` signature); `mirror_fix` takes an optional `embed_log` for the reflection notice.
 - Step 2: a strand (not a helix) inside a C-x3-C disulfide loop is the conflict test case; a helix
   becomes infeasible from C-x4-C (probe, 2026-12-01).
+- Step 3: the dropped-segment notice uses `ss` for the SS code, not `code` as in plan §2.3
+  (`EmbedLog.notice(code, **details)` already takes `code`). Step 7 (frontend) must read `ss`.
+- Step 3: extra notices `ss_segments` (summary) and `ss_no_segment_kept` (named in plan §2.3 point 4
+  only as "a notice").
+- Step 3: the bounds use the method's `useMacrocycle14config` (as mode B does), not the default.
 
 ## Gotchas
 
@@ -105,4 +109,7 @@ decisions Q1–Q3, Q5).
 - `.gitignore` has a generic `lib/` rule that matches `app/lib/`: `git add app/lib/...` fails for
   **every** file there, tracked or not, and aborts the whole add. Use `git add -f` (or `git commit -a`
   for tracked files), then check that `git log -1` moved.
+- Notice details cannot use the key `code` (`EmbedLog.notice(code, **details)` → TypeError).
+- Service tests need the live monomer DB (`pepedit` in Mongo); it is available in this environment
+  (the stereo-consistency tests use it too).
 - `generate_conformer` receives `constraints` as one string per chain (`constraints[chain_idx]`).
