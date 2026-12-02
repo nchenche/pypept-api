@@ -1,6 +1,6 @@
 # Keep matching atoms: mode A keeps every matched template atom of an incomplete residue — plan
 
-Status: **approved** 2026-12-02 (decision round 1). Live progress: [`status.md`](status.md).
+Status: **done** 2026-12-02 (approved 2026-12-02, decision round 1; closed after step 2). Live progress: [`status.md`](status.md).
 Scope: pypept-api only (`app/lib/embedding/rebuild_plan.py`, tests). No frontend change.
 Origin: [template-viewer plan Q9](../template-viewer/plan.md) (follow-up found in its step 4 check).
 

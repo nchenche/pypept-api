@@ -2,54 +2,43 @@
 
 Plan: [`plan.md`](plan.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-12-02 (step 1 done; next: step 2)
+State: `done` · Last updated: 2026-12-02 (closed after step 2)
 
 ## Next step
 
-**Step 2: Acceptance and close** (plan §3 row 2; criteria plan §5).
-
-- Goal: confirm the change on real and benchmark cases, get the user's viewer check, close the workstream.
-- Deliverables:
-  - §5.1 1YCR probe: already met in step 1 (numbers in the progress row); re-run once on the final branch.
-  - §5.2 mode-A benchmark, before/after: `before` on `development` `5975394` (e.g. a `git worktree`
-    at that commit, run its `scripts/bench_embedding.py`), `after` on this branch:
-    `python scripts/bench_embedding.py run --label kma-<before|after> --filter tpl --scenarios A-default --seeds 2 --out docs/dev/work/keep-matching-atoms/bench/kma-<before|after>.json`,
-    then `compare` into `bench/comparison.md`. Pass: no lost successes, wall time not worse beyond noise.
-  - §5.3 ask the user to re-run the 1YCR `E-T-F` job in pp-editor (backend restarted on this branch)
-    and check F3 is green in the Both view.
-  - Close: State `done`, INDEX row, template-viewer status/INDEX Q9 pointer marked resolved; merge
-    into `development` only if the user asks.
-- Out of scope: code changes, unless the benchmark shows a regression (then record it and ask).
-- Done when: §5 criteria recorded in the progress table and the user confirmed §5.3.
+None: the workstream is closed. Left to the user: merge `improvement/keep-matching-atoms` into
+`development` (not done, not pushed).
 
 ## Handoff from the last session
 
-- Done: step 1 in `5eb441b`. `rebuild_plan.py`: `ResidueUnit.keep_matched` (set by
-  `_classify_mapped` for a `template_subset` match without issues), `fixed_coords()` returns every
-  matched atom for it, `select_anchors` anchors them for a target, `apply_new_crosslinks` releases a
-  `keep_matched` end (side chain → `keep_matched=False`; backbone atom → `rebuild_full`),
-  `to_dict()` adds `keep_matched` and `n_fixed_atoms`. A `template_subset` match with issues now has
-  reasons `["missing_atoms", <issue reasons>]` and keeps the backbone only (Q2). API doc:
-  `docs/architecture-and-lifecycle.md` (`rebuild_plan.residues[]`).
-- Tests: `tests/test_rebuild_plan.py` (+2 unit: anchors / crosslink release; +1 C-terminal OXT plan;
-  +2 partial match with issues, Cha/aIle at the C-terminus; edited-residue test checks
-  `keep_matched` and the CB anchor); `tests/test_local_rebuild.py` (Ala→Phe now grafts 6 atoms and
-  keeps F6 CB; anchor-set test expects `F6:CB` anchored; new end-to-end
-  `test_c_terminal_oxt_grafts_only_the_oxt`).
+- Done: step 2 (acceptance, no code change).
+  - §5.1 1YCR probe re-run on `4232f43`: same numbers as step 1 (F3 grafts 1 atom, side chain 0.20 Å,
+    `kept` n = 27).
+  - §5.2 mode-A benchmark: [`bench/comparison.md`](bench/comparison.md) (`kma-before` on `5975394`
+    from a temporary worktree, `kma-after` on `4232f43`; 28 template cases × 2 seeds, `A-default`,
+    both runs concurrent with `--jobs 8` on 32 cores). 56/56 successes in both; per-case median time
+    −18 % to +8 %, no consistent direction (noise). Quality metrics differ on the 4 mut5 cases, whose
+    `A1F` edit is a `missing_atoms` residue (template Ala CB now kept), and on L40-mut3 (no such residue:
+    run-to-run variation): |Δ| ≤ 0.07 Å on kept-heavy / backbone RMSD (L20-mut5
+    backbone 0.322 → 0.255 Å), no stereo mismatch or clash change. The real 8FLQ template has no
+    `missing_atoms` residue (identical metrics).
+  - §5.3 viewer check by the user 2026-12-02 (Celery worker restarted on this branch): OK.
+  - template-viewer status and INDEX row point to this workstream for Q9.
 - Half-done / uncommitted: none.
-- Exact next action: step 2, start the `kma-before` benchmark (longest part) in a worktree of `5975394`.
+- Exact next action: none (merge on request).
 
 ## Progress
 
 | Step | Commits | Result |
 |---|---|---|
 | Plan | `0f11111` | approved 2026-12-02 |
-| 1 Keep matched atoms | `5eb441b` | 629 tests (623 + 6), only the 2 known failures. 1YCR probe seeds 1–3: F3 grafts 1 atom (OXT) with 19 anchors (was 8 / 12); F3 side-chain RMSD 0.203 / 0.204 / 0.204 Å (was 4.50 / 4.67 / 4.50), max 0.30 Å; `kept` n = 27 (was 20), RMSD 0.213 Å; E1/T2 unchanged |
+| 1 Keep matched atoms | `5eb441b` (docs `4232f43`) | 629 tests (623 + 6), only the 2 known failures. 1YCR probe seeds 1–3: F3 grafts 1 atom (OXT) with 19 anchors (was 8 / 12); F3 side-chain RMSD 0.203 / 0.204 / 0.204 Å (was 4.50 / 4.67 / 4.50), max 0.30 Å; `kept` n = 27 (was 20), RMSD 0.213 Å; E1/T2 unchanged |
+| 2 Acceptance and close | this commit (`docs(work): keep-matching-atoms closed after step 2`) | plan §5 met: probe unchanged on the final branch; benchmark 56/56 before and after, times within noise ([`bench/comparison.md`](bench/comparison.md)); viewer check OK (user) |
 
 ## Repository and branches
 
 - pypept-api: `improvement/keep-matching-atoms`, from `development` (`5975394`). Holds the docs and
-  the code of both steps.
+  the code of both steps. Not merged into `development`.
 - Pushed: no.
 
 ## Environment and commands
@@ -83,5 +72,10 @@ State: `active` · Last updated: 2026-12-02 (step 1 done; next: step 2)
   used as a template there. `_run` takes `end=` to map a design shorter than the template.
 - Do not run pytest in the same tool batch as the edits to the test files: it may start before the
   edits land and report stale failures.
+- Before/after benchmarks: `scripts/bench_embedding.py` imports `app` from its own checkout
+  (`REPO = parents[1]`), so `git worktree add /tmp/<dir> <sha>` and running the script from there
+  benchmarks the old code; pass `--out` to keep the results here. Its `kept_heavy_atoms` metric
+  matches atoms by name, so it does not count newly kept side-chain atoms.
+- The Celery worker does not reload code: restart it before a manual check of a backend change.
 - `fixed_coords()` drives placement, restraints, validation (`template_rmsd`) **and** the fit's
   `kept`: changing it changes all four consistently (plan §1 finding #5, #7).
