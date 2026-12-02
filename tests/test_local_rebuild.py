@@ -434,3 +434,63 @@ def test_fragment_failure_after_mode_b_is_not_chained(library, monkeypatch):
                             "on_fragment_failure": "fallback_global", "fragment_attempts": 1}}
     with pytest.raises(FragmentRebuildError):
         _run(monkeypatch, MUTANT, options)
+
+
+# --------------------------------------------------------------------------
+# Template fit (template-viewer step 3, plan §2.3)
+# --------------------------------------------------------------------------
+
+def _fit_residue(fit, global_index):
+    return next(r for r in fit["residues"] if r["global_index"] == global_index)
+
+
+def test_template_fit_mode_a_matches_the_validation_rmsd(library, monkeypatch):
+    ok, mol, log, report, _ev, _t = _run(monkeypatch, MUTANT, OPT_IN)
+    assert ok
+    fit = report["template_fit"]
+    assert fit["pipeline_mode"] == "local_rebuild" and fit["n_residues"] == 12
+    # The kept atoms are the set of validation.template_rmsd: same count, same RMSD.
+    check = next(c for c in report["validation"]["checks"] if c["name"] == "template_rmsd")
+    assert fit["kept"]["n"] == check["details"]["n_atoms"]
+    assert fit["kept"]["rmsd"] == pytest.approx(check["details"]["rmsd"], abs=1e-3)
+    assert fit["kept"]["max"] == pytest.approx(check["details"]["max_displacement"], abs=1e-3)
+
+    # A6 -> F6: edited and rebuilt, backbone only (decision Q6); its fragment flanks are rebuilt.
+    f6 = _fit_residue(fit, 5)
+    assert f6["edited"] and f6["rebuilt"] and f6["side_chain"] is None and f6["backbone"]["n"] == 4
+    assert f6["pdb"]["resnum"] == 6 and f6["pdb"]["resname"] == "PHE"
+    assert {r["label"] for r in fit["residues"] if r["rebuilt"]} == {"A4", "E5", "F6", "L7", "K8"}
+    assert fit["focus"]["n_residues"] == 5
+    # Kept residues sit on the template within the restraint tolerance (0.3 Å flat bottom).
+    k2 = _fit_residue(fit, 1)
+    assert not k2["edited"] and not k2["rebuilt"] and k2["side_chain"]["n"] > 0 and k2["bin"] == "good"
+
+    entry, = _entries(log, "template_fit")
+    assert entry["backbone"] == fit["backbone"] and entry["worst_residues"]
+    assert sum(entry["bins"].values()) == 12
+
+
+def test_template_fit_mode_b_builds_the_plan_without_reporting_it(library, monkeypatch):
+    ok, _mol, log, report, _ev, _t = _run(monkeypatch, MUTANT, MODE_B, no_hydrogens=True)
+    assert ok and report["pipeline_mode"] == "global_restrained" and "rebuild_plan" not in report
+    fit = report["template_fit"]
+    assert fit["pipeline_mode"] == "global_restrained"
+    assert not any(r["rebuilt"] for r in fit["residues"])
+    f6 = _fit_residue(fit, 5)
+    assert f6["edited"] and f6["side_chain"] is None
+    assert fit["focus"]["n_residues"] == 1
+    assert fit["backbone"]["n"] == 12 * 4 and fit["backbone"]["rmsd"] < 1.0
+    assert _entries(log, "template_fit")
+
+
+def test_template_fit_failure_does_not_fail_the_job(library, monkeypatch):
+    from app.services import pypept_service
+
+    def boom(*_a, **_k):
+        raise RuntimeError("fit exploded")
+
+    monkeypatch.setattr(pypept_service, "template_fit", boom)
+    ok, mol, log, report, _ev, _t = _run(monkeypatch, MUTANT, OPT_IN)
+    assert ok and mol is not None and "template_fit" not in report
+    notice, = _entries(log, "notice", "template_fit_failed")
+    assert notice["details"]["error"] == "fit exploded"

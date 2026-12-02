@@ -53,6 +53,7 @@ from app.lib.embedding.failures import EmbedLog
 from app.lib.embedding.options import ResolvedOptions, effective_timeout_s, resolve_options, to_dict
 from app.lib.embedding.params import build_embed_params, resolve_force_trans_amides
 from app.lib.embedding.rebuild_plan import ChainMapping, RebuildPlan, build_rebuild_plan
+from app.lib.embedding.template_fit import template_fit, template_fit_log_entry
 from app.lib.embedding.modes.local_rebuild import FragmentRebuildError, run_local_rebuild
 from app.lib.embedding.template_model import extract_slot_residues
 from app.lib.embedding.schedule import DebugSettings, fixed_seeds, legacy_seed
@@ -1644,7 +1645,9 @@ def generate_conformer_from_template(
     if progress_callback is not None:
         progress_callback({"stage": "mapping", "message": "Building template atom mappings"})
 
-    mapping_context: Dict[str, Any] | None = {} if (resolved_a is not None or fallback_to_a) else None
+    # Always filled (it only keeps what the mapping computes): the rebuild plan needs it, and the
+    # template fit builds that plan for a plain mode-B job too.
+    mapping_context: Dict[str, Any] = {}
     atom_mappings_by_chain, mapping_report = build_template_mapping(
         pp_mol=pp_mol,
         n_chains=n_chains,
@@ -1672,10 +1675,12 @@ def generate_conformer_from_template(
 
     ####### EMBEDDING ########
     rebuilt = None
+    fit_state: Dict[str, Any] = {}      # the rebuild plan of the last mode-A run, reused by the fit
     if resolved_a is not None:
         rebuilt = _local_rebuild_job(
             rd_mol, pp_mol, mapping_context, anchors, resolved_a, resolved,
             report=report, embed_log=embed_log, progress_callback=progress_callback,
+            fit_state=fit_state,
         )
     if rebuilt is not None:
         rd_mol, result = rebuilt, [0]
@@ -1696,7 +1701,7 @@ def generate_conformer_from_template(
             rebuilt = _local_rebuild_job(
                 rd_mol, pp_mol, mapping_context, anchors, resolved_fb, resolved,
                 report=report, embed_log=embed_log, progress_callback=progress_callback,
-                after_global=True,
+                after_global=True, fit_state=fit_state,
             )
             if rebuilt is not None:
                 rd_mol, result = rebuilt, [0]
@@ -1706,6 +1711,12 @@ def generate_conformer_from_template(
         if progress_callback is not None:
             progress_callback({"stage": "failed", "message": "Embedding failed"})
         return None, None
+
+    _record_template_fit(
+        rd_mol, pp_mol, mapping_context, fit_state.get("plan"), resolved,
+        pipeline_mode="local_rebuild" if rebuilt is not None else "global_restrained",
+        conf_id=rd_mol.GetConformers()[0].GetId(), report=report, embed_log=embed_log,
+    )
 
     if no_hydrogens:
         logger.info("Removing hydrogens from the molecule")
@@ -1723,6 +1734,38 @@ def generate_conformer_from_template(
     if progress_callback is not None:
         progress_callback({"stage": "success", "message": "Done"})
     return result, rd_mol or None
+
+
+def _record_template_fit(
+    rd_mol: Mol,
+    pp_mol: Molecule,
+    mapping_context: Dict[str, Any],
+    plan: RebuildPlan | None,
+    resolved: ResolvedOptions,
+    *,
+    pipeline_mode: str,
+    conf_id: int,
+    report: Optional[dict],
+    embed_log: EmbedLog | None,
+) -> None:
+    """Per-residue fit of the delivered conformer on the template (template-viewer plan §2.3) in
+    ``report["template_fit"]`` and the embed log. Reuses the mode-A plan when there is one, builds
+    it otherwise (plain mode B). Never fails the job."""
+    if report is None and embed_log is None:
+        return
+    try:
+        if plan is None:
+            plan = template_rebuild_plan(rd_mol, pp_mol, mapping_context, resolved)
+        fit = template_fit(rd_mol, plan, pipeline_mode=pipeline_mode, conf_id=conf_id)
+    except Exception as exc:  # noqa: BLE001 - the fit is additive; the conformer is still delivered
+        logger.warning(f"Template fit failed: {exc}", exc_info=True)
+        if embed_log is not None:
+            embed_log.notice("template_fit_failed", error=str(exc))
+        return
+    if report is not None:
+        report["template_fit"] = fit
+    if embed_log is not None:
+        embed_log.add(template_fit_log_entry(fit))
 
 
 def _with_template_mode(embedding_options: dict | None, template_mode: str) -> dict:
@@ -1766,6 +1809,7 @@ def _local_rebuild_job(
     embed_log: EmbedLog | None,
     progress_callback: Callable[[dict[str, Any]], None] | None,
     after_global: bool = False,
+    fit_state: Optional[Dict[str, Any]] = None,
 ) -> Mol | None:
     """Mode A for a template job (plan §4.1). Returns the rebuilt molecule (same atoms as
     ``rd_mol``, one conformer in the template frame), or ``None`` when the job must run mode B
@@ -1776,6 +1820,8 @@ def _local_rebuild_job(
     if progress_callback is not None:
         progress_callback({"stage": "planning", "message": "Building the local rebuild plan"})
     plan = template_rebuild_plan(rd_mol, pp_mol, mapping_context, resolved_a)
+    if fit_state is not None:
+        fit_state["plan"] = plan
     plan_dict = plan.to_dict()
     if report is not None:
         report["rebuild_plan"] = plan_dict
