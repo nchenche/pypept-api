@@ -263,6 +263,8 @@ def generate_conformer_from_template_task(self, job_id: str, payload: dict[str, 
             result_ref["validation"] = report["validation"]
         if report.get("warnings"):
             result_ref["warnings"] = report["warnings"]
+        if report.get("template_fit"):
+            result_ref["template_fit"] = report["template_fit"]
 
         update_job(
             job_id=job_id,
