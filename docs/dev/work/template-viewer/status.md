@@ -2,7 +2,7 @@
 
 Plan: [`plan.md`](plan.md) · Design: [`../../../superpowers/specs/2026-12-02-template-viewer-design.md`](../../../superpowers/specs/2026-12-02-template-viewer-design.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-12-02 (step 4 done, manual check pending; step 5 next)
+State: `active` · Last updated: 2026-12-02 (step 4 + camera fix; manual re-check and a 1-monomer bug open; step 5 next)
 
 ## Next step
 
@@ -49,10 +49,26 @@ risks plan §6 "Residue addressing" and "Mol* colouring"). Repo: pp-editor
     success sets Both; control placed after `SSQualityButton` in the toolbar; "Template overlay"
     switch and slider removed from the template panel ("Show other chains", "Lock camera" stay).
   - `Viewer3D.jsx`: prop `mainVisible` (false → conformer reps and labels off, structure kept).
-- Half-done: **manual check of step 4 not done** (no browser): control appears with a template; before
-  a conformer only "Template"; after a template job "Both" is selected; Peptide hides the template,
-  Template hides the conformer; opacity popover 5–100%, 100% = solid; reload keeps the mode.
-- Exact next action: the user's manual check of step 4, then step 5.
+- Step 4 manual check (user): two problems, see below. Camera fix in pp-editor `4b09e80`:
+  - Cause: modes removed/re-added representations (scene commits) and Mol* resets the camera when
+    something appears outside the visible bounds (`shouldResetCamera` in `mol-canvas3d/canvas3d.js`);
+    the step-2 chain focus also re-fired when the template was shown again (its signature was gated
+    on `templateVisible`).
+  - Fix: `templateVisible` / `templatePdbRawData` now follow template mode only; the mode sets
+    `mainVisible` / `templateHidden`, applied in `Viewer3D.jsx` with `setSubtreeVisibility` (cell
+    visibility, no commit; re-applied on `state.data.events.changed`). Chain focus and template-only
+    focus run once per chain choice / template load (refs). Lock camera sets
+    `canvas3d.camera.manualReset` and is a lock button in `TemplateViewControl` (removed from the
+    template panel). 2 new tests (153 tests, 148 passed).
+- Open: **single-monomer peptide not shown in Peptide mode** (user report). Not reproduced or
+  explained yet; asked the user for a console check (`window.plugin` hierarchy). May be gone with the
+  visibility-based modes (Peptide used to rebuild the conformer reps).
+- Earlier the viewer showed nothing: `Need "MAX_VERTEX_TEXTURE_IMAGE_UNITS" >= 8` at plugin init =
+  the browser gave a lost WebGL context; fixed by restarting the browser (not code). Known weakness,
+  not fixed: `useMolstarPlugin.js` leaks the plugin (and its WebGL context) when the viewer unmounts
+  during the async `plugin.init()`.
+- Exact next action: user re-checks step 4 (modes keep the camera; lock button; 1-monomer case),
+  fix the 1-monomer bug if it persists, then step 5.
 
 ## Progress
 
@@ -64,6 +80,7 @@ risks plan §6 "Residue addressing" and "Mol* colouring"). Repo: pp-editor
 | 2 Setup view | pp-editor `54d9064` | tests 138 (133 passed, 1 skipped, 4 known failures); lint 82 → 83 (one new `react/prop-types` for `showOtherChains`, like every other `Viewer3D` prop); build OK; manual check OK (user, 2026-12-02) |
 | 3 Per-residue fit | pypept-api `89bc4b5` | 623 tests (612 + 11), only the 2 known failures; plan cost 0.29 s on a 36-mer mode-B job |
 | 4 View control | pp-editor `b9188f9` | tests 151 (146 passed, 1 skipped, 4 known failures); lint 72 → 73 on `PeptideEditorMain.jsx` + `Viewer3D.jsx` (one `react/prop-types` for `mainVisible`); build OK; manual check pending |
+| 4 fix: camera on mode switch | pp-editor `4b09e80` | tests 153 (148 passed, 1 skipped, 4 known failures); lint 73 → 74 (`react/prop-types` for `templateHidden`); build OK; manual re-check pending |
 
 ## Repository and branches
 
@@ -102,6 +119,8 @@ risks plan §6 "Residue addressing" and "Mol* colouring"). Repo: pp-editor
 - Step 3: extra fields beyond plan §2.3: `kept` (fit over `fixed_coords`, = `validation.template_rmsd`
   in mode A), `deviation`, `bin`, `pdb` labels (for the viewer's residue addressing, plan §6 risk),
   `global_index`; the embed-log entry is compact (10 worst residues), the full list is in `result_ref`.
+- Step 4 fix: "Lock camera" moved from the template panel to `TemplateViewControl` (user request) and
+  now means no automatic camera move at all (Mol* `manualReset` + our focus moves skipped).
 - Step 4: the control sits in the left toolbar group (after the SS button), not next to the canvas
   tools; a finished template job always switches to Both, even if the user chose another mode before.
 - Step 2: no test on the `Viewer3D` prop wiring (Mol* is not testable in vitest here); the logic is in
