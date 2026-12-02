@@ -6,8 +6,7 @@ State: `done` · Last updated: 2026-12-02 (closed after step 2)
 
 ## Next step
 
-None: the workstream is closed. Left to the user: merge `improvement/keep-matching-atoms` into
-`development` (not done, not pushed).
+None: the workstream is closed. Merged into `development` 2026-12-02 (`2545f99`); not pushed.
 
 ## Handoff from the last session
 
@@ -25,7 +24,7 @@ None: the workstream is closed. Left to the user: merge `improvement/keep-matchi
   - §5.3 viewer check by the user 2026-12-02 (Celery worker restarted on this branch): OK.
   - template-viewer status and INDEX row point to this workstream for Q9.
 - Half-done / uncommitted: none.
-- Exact next action: none (merge on request).
+- Exact next action: none.
 
 ## Progress
 
@@ -38,7 +37,7 @@ None: the workstream is closed. Left to the user: merge `improvement/keep-matchi
 ## Repository and branches
 
 - pypept-api: `improvement/keep-matching-atoms`, from `development` (`5975394`). Holds the docs and
-  the code of both steps. Not merged into `development`.
+  the code of both steps. Merged into `development` 2026-12-02 (`2545f99`).
 - Pushed: no.
 
 ## Environment and commands
