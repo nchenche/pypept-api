@@ -2,42 +2,53 @@
 
 Plan: [`plan.md`](plan.md) · Design: [`../../../superpowers/specs/2026-12-02-template-viewer-design.md`](../../../superpowers/specs/2026-12-02-template-viewer-design.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-12-02 (step 1 done; step 2 next)
+State: `active` · Last updated: 2026-12-02 (step 2 done, manual check pending; step 3 next)
 
 ## Next step
 
-**Step 2: Setup view** (plan §3 row 2; design in plan §2.2, findings #1–#3, decision Q4). Repo: pp-editor
-`/home/nche/projects/pp-editor/frontend`, branch `improvement/template-viewer`.
+**Step 3: Per-residue fit** (plan §3 row 3; design in plan §2.3, findings #9–#14, decisions Q1, Q2,
+Q5–Q7). Repo: pypept-api, branch `improvement/template-viewer`.
 
-- Goal: with a chain chosen, only the chosen template chain(s) are drawn; the other chains are hidden
-  unless asked; all chains are drawn while no chain is chosen.
+- Goal: every template job reports how far each conformer residue sits from its template atoms, in
+  `result_ref.template_fit` and in the embed log.
 - Deliverables:
-  - A pure helper (e.g. in `utils/templateResidues.js` or a new `utils/templateChains.js`) that returns
-    the chains to draw from `templateMappings` (enabled mappings' `chainId` / `chain_id`; empty
-    result = all chains) and the "other" chains, with tests.
-  - `Viewer3D.jsx`: the template representations (`useMolstarStructure` with `tagPrefix: 'template'`,
-    reps `cartoon` + `line`) cover the chosen chains only. New prop `showOtherChains` (default false)
-    adds the other chains at a faint opacity. Mapped-run emphasis unchanged.
-    `focusChain({ target: 'template', chainId })` when the chosen chain changes (note: `focusChain`
-    matches `label_asym_id`; template mappings use auth chain ids: check).
-  - `PeptideEditorMain.jsx`: "Show other chains" switch in the template side panel next to the
-    overlay switch, persisted in localStorage; pass `showOtherChains` to the viewer.
-  - Manual check: multi-chain template, choose a chain, the others disappear; toggle shows them faint.
-- Out of scope: the toolbar Peptide/Both/Template control and opacity range (step 4).
-- Done when: `npm test` = 132 + new tests, only the 4 known failures; lint count not above baseline;
-  manual check done.
+  - `app/lib/embedding/template_fit.py` (`git add -f`, see Gotchas): `template_fit(mol, plan, *,
+    pipeline_mode, conf_id=-1)` as in plan §2.3 (pairs from `ResidueUnit.template_coords`; backbone =
+    `unit.backbone`; side chain only for non-edited residues; per-residue and global `{n, rmsd,
+    max}`, `focus` over rebuilt/edited residues, counts per action).
+  - `generate_conformer_from_template` (`app/services/pypept_service.py`): build the rebuild plan when
+    the job did not (plain mode B, finding #11), call `template_fit` before `RemoveHs`, never fail the
+    job (log a warning), store `report["template_fit"]`, add `{"type": "template_fit", ...}` to the
+    embed log. `generate_conformer_from_template_task` (`app/tasks/conformer_tasks.py`) copies it into
+    `result_ref`.
+  - Tests: `tests/test_template_fit.py` (synthetic plan: edited → backbone only; unmapped; global
+    numbers) and service tests in modes A and B, including mode-A fit over kept atoms ==
+    `validation.template_rmsd`.
+  - Measure the extra plan cost on a large mode-B template job (plan §6) and record it here.
+  - Risk from plan §6: give each residue the PDB chain/residue labels if the viewer needs them in step 5.
+- Out of scope: any frontend display (steps 4–5).
+- Done when: backend suite = 612 + new tests, only the 2 known failures.
 
 ## Handoff from the last session
 
-- Done: plan committed (pypept-api `c81ff57`; `/work-next` taken as plan approval). Step 1 in pp-editor
-  `88633f8`: `utils/viewerPlaceholder.js` (`getViewerPlaceholder` → `blocking` | `caption` | `none`) +
-  5 tests; `PeptideEditorMain.jsx` derives `templateOverlayShown` once (replaces two inline IIFEs for
-  `templatePdbRawData` / `templateVisible`), draws the opaque layer only for `blocking` and a
-  `pointer-events: none` caption for `caption`; `Viewer3D.jsx` focuses the camera on the whole template
-  (`Structure.toStructureElementLoci`) when there is no main source, the template is visible and the
-  camera is not locked.
-- Half-done: none. Manual check of step 1 done by the user (template shows with an empty sequence).
-- Exact next action: step 2.
+- Done: step 2 in pp-editor `54d9064`:
+  - `utils/templateChains.js`: `getChosenTemplateChains` (enabled mappings' auth chain ids) and
+    `getTemplateChainDisplay` → `{chosenChains, drawAll, allFaint}`; 6 tests.
+  - `Viewer3D.jsx`: new prop `showOtherChains`. Base template reps (cartoon + line) are drawn only when
+    no chain is chosen, or faint (alpha × 0.35) with "Show other chains". The chosen chains are drawn by
+    the existing active-chain layer, which now adds a line rep too. The camera focuses on the chosen
+    chains (auth ids) when they change or the template loads (not with "Lock camera"). The step-1
+    whole-template focus is skipped when a chain is chosen. `focusChain({target: 'template'})` now
+    matches `auth_asym_id` (no caller used the template target before).
+  - `PeptideEditorMain.jsx`: "Show other chains" switch under "Template overlay" (localStorage
+    `pp-editor:molstar-template-other-chains:v1`, default off).
+  - `useMolstarStructure.js`: on a colour/alpha change, tagged reps are removed before being re-added
+    (they used to stack; the opacity slider was affected too).
+- Half-done: **manual check of step 2 not done** (no browser): multi-chain template, choose a chain →
+  only it is drawn and the camera goes to it; "Show other chains" → the others appear faint; before
+  choosing a chain all chains are drawn; move the opacity slider a few times → no darkening from
+  stacked reps.
+- Exact next action: the user's manual check of step 2, then step 3.
 
 ## Progress
 
@@ -46,6 +57,7 @@ State: `active` · Last updated: 2026-12-02 (step 1 done; step 2 next)
 | Design | `2df3156` | approved 2026-12-02 |
 | Plan | `c81ff57` | approved 2026-12-02 (by starting step 1) |
 | 1 Empty-viewer fix | pp-editor `88633f8` | tests 132 (127 passed, 1 skipped, 4 known failures); lint 71 → 71 on the touched files; build OK; manual check OK (user, 2026-12-02) |
+| 2 Setup view | pp-editor `54d9064` | tests 138 (133 passed, 1 skipped, 4 known failures); lint 82 → 83 (one new `react/prop-types` for `showOtherChains`, like every other `Viewer3D` prop); build OK; manual check pending |
 
 ## Repository and branches
 
@@ -66,14 +78,20 @@ State: `active` · Last updated: 2026-12-02 (step 1 done; step 2 next)
 - Frontend tests: `cd /home/nche/projects/pp-editor/frontend && npm test`. Baseline 2026-12-02
   (`development` `66307bd`): **127 tests: 122 passed, 1 skipped, 4 failed**, all in
   `src/hooks/tests/useConformerJob.test.jsx` (pre-existing). After step 1: **132 tests, 127 passed**,
-  same 4 failures. Lint: `npx eslint <files>` (pre-existing problems: compare before/after;
-  `PeptideEditorMain.jsx` + `Viewer3D.jsx` together = 71).
+  same 4 failures. After step 2: **138 tests, 133 passed**. Lint: `npx eslint <files>` (pre-existing problems: compare before/after;
+  `PeptideEditorMain.jsx` + `Viewer3D.jsx` = 71 after step 1; with `useMolstarStructure.js` = 83 after
+  step 2).
 - Build check (no test imports `PeptideEditorMain.jsx`): `npx vite build --outDir <scratch dir>`.
 - Service tests need the live monomer DB (`pepedit` in Mongo), available here.
 
 ## Deviations from the plan
 
-- none
+- Step 2: the "other chains" are drawn by keeping the whole base template faint (not a separate
+  component for the non-chosen chains); the chosen chains get the gold active-chain layer on top.
+- Step 2: fixed stacked Mol* reps on opacity/colour change in `useMolstarStructure.js` (not planned;
+  needed because "Show other chains" changes the base alpha).
+- Step 2: no test on the `Viewer3D` prop wiring (Mol* is not testable in vitest here); the logic is in
+  the tested helper.
 
 ## Gotchas
 
@@ -82,5 +100,7 @@ State: `active` · Last updated: 2026-12-02 (step 1 done; step 2 next)
 - `EmbedLog.notice(code, **details)`: details cannot use the key `code`.
 - The template is drawn only when `templateOverlayShown` (template mode, template loaded, overlay switch
   not off) in `PeptideEditorMain.jsx`; step 4 replaces the switch, so update that flag there.
+- Template chain ids in the mappings are PDB **author** ids: use `auth_asym_id` for the template, while
+  conformer chains use `label_asym_id`.
 - `PeptideEditorMain.jsx` is ~3,800 lines with no direct tests: put new UI in small components with
   their own tests.
