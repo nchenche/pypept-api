@@ -2,77 +2,45 @@
 
 Plan: [`plan.md`](plan.md) · Design: [`../../../superpowers/specs/2026-12-02-template-viewer-design.md`](../../../superpowers/specs/2026-12-02-template-viewer-design.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-12-02 (step 4 done and checked; step 5 next)
+State: `active` · Last updated: 2026-12-02 (step 5 done, manual check pending; then close)
 
 ## Next step
 
-**Step 5: Fit display** (plan §3 row 5; design in plan §2.5, findings #5–#8, decisions Q1, Q5, Q6;
-risks plan §6 "Residue addressing" and "Mol* colouring"). Repo: pp-editor
-`/home/nche/projects/pp-editor/frontend`, branch `improvement/template-viewer`. The last step.
+**Close the workstream** (protocol README *End*; plan §5 acceptance criteria, decision Q8).
 
-- Goal: in Both, the conformer is coloured per residue by its fit on the template, rebuilt/edited
-  residues stand out, and the numbers are readable (summary, hover, log).
-- Input: `resultRef.template_fit` (shape in the step-3 handoff below and in pypept-api
-  `app/lib/embedding/template_fit.py`); embed-log entry `{type: "template_fit", ...}`
-  (`template_fit_log_entry`: global numbers, `bins`, `worst_residues`).
-- Deliverables:
-  - Fixture first: a real `template_fit` and log from pypept-api (e.g. `_run(monkeypatch, MUTANT, OPT_IN)`
-    in `tests/test_local_rebuild.py`, dump `report["template_fit"]` and `log.entries`) into
-    `frontend/test/fixtures/`.
-  - Expose `templateFit` from `useGenerate3D.js` like `ssQuality` (successful jobs only, restored on
-    resume).
-  - Colouring in `Viewer3D.jsx` when the view is Both and a fit exists: conformer residues by `bin`
-    (green/yellow/red, unmeasured neutral), template grey. Custom colour theme or overpaint (plan
-    §6): pick one and make sure it survives reloads. Residue addressing: `residues[].pdb {chain,
-    resnum, icode}` of the delivered PDB (conformer chains are `label_asym_id` in the viewer; check on a
-    multi-chain peptide).
-  - Rebuilt/edited residues: side chains as ball-and-stick.
-  - Summary next to `TemplateViewControl` (global backbone / side-chain RMSD; rebuilt/edited residues
-    with the worst); click a residue → `focusResidue`. "Fit not available for this job" when absent.
-  - Hover line per residue (`useMolstarSelection` hover, finding #6).
-  - "Template fit" section in `EmbeddingLogView.jsx` (+ `utils/embedLog.js` helpers, tests).
-  - Pure helpers (bin colours, summary lines, residue key mapping) with tests; manual check in the app.
-- Done when: `npm test` = 151 + new tests, only the 4 known failures; lint not above baseline; build
-  OK; manual check done. Then close the workstream (state `done`, INDEX, merge plan per Q8).
+- After the user's manual check of step 5 (below): fix what it finds, then
+  - set State `done`, update INDEX (and the Q9 follow-up pointer);
+  - merge `improvement/template-viewer` into `development` in both repos (Q8: pypept-api from
+    `development` `b9b7ec1`, pp-editor from `development` `66307bd`), only with the user's go;
+  - do not push unless asked.
 
 ## Handoff from the last session
 
-- Done: step 4 in pp-editor `b9188f9`:
-  - `utils/templateView.js`: `resolveTemplateView({mode, hasTemplate, isTemplateMode, hasConformer})`
-    → `{mode, available, showTemplate, showPeptide}`; `readStoredTemplateView` (key
-    `pp-editor:molstar-template-view:v1`, migrates `...template-overlay:v1` `false` → Peptide);
-    `clampTemplateOpacityPct` (5–100, default 25). 8 tests.
-  - `Viewer3D/TemplateViewControl.jsx` (+ 5 tests): toggle group + opacity popover; hidden without a
-    template; only "Template" before any conformer.
-  - `PeptideEditorMain.jsx`: `templateViewMode` state replaces `templateOverlayEnabledRaw`;
-    `templateOverlayShown = templateView.showTemplate`; a template job going queued/running →
-    success sets Both; control placed after `SSQualityButton` in the toolbar; "Template overlay"
-    switch and slider removed from the template panel ("Show other chains", "Lock camera" stay).
-  - `Viewer3D.jsx`: prop `mainVisible` (false → conformer reps and labels off, structure kept).
-- Step 4 manual check (user): two problems, see below. Camera fix in pp-editor `4b09e80`:
-  - Cause: modes removed/re-added representations (scene commits) and Mol* resets the camera when
-    something appears outside the visible bounds (`shouldResetCamera` in `mol-canvas3d/canvas3d.js`);
-    the step-2 chain focus also re-fired when the template was shown again (its signature was gated
-    on `templateVisible`).
-  - Fix: `templateVisible` / `templatePdbRawData` now follow template mode only; the mode sets
-    `mainVisible` / `templateHidden`, applied in `Viewer3D.jsx` with `setSubtreeVisibility` (cell
-    visibility, no commit; re-applied on `state.data.events.changed`). Chain focus and template-only
-    focus run once per chain choice / template load (refs). Lock camera sets
-    `canvas3d.camera.manualReset` and is a lock button in `TemplateViewControl` (removed from the
-    template panel). 2 new tests (153 tests, 148 passed).
-- Single-monomer peptide not shown in Peptide mode (user report): gone after the camera fix
-  (visibility-based modes; Peptide no longer rebuilds the conformer reps). Cause not isolated.
-- Re-check by the user after `4b09e80`: camera stays put, monomer shows. Step 4 done.
-- Found in the check: identical C-terminal Phe loses its side chain (OXT `missing_atoms`, plan Q9).
-  Follow-up workstream to create with `/work-new` (backend: keep matched atoms for
-  `missing_atoms`, place only the missing ones). Evidence: job `207cc604-…` (`E-T-F`, template
-  `b527c552-…` = 1YCR, chain B 17–22): F3 side chain RMSD 0.90 Å, CZ 1.25 Å; E1/T2 within 0.3 Å.
-- Earlier the viewer showed nothing: `Need "MAX_VERTEX_TEXTURE_IMAGE_UNITS" >= 8` at plugin init =
-  the browser gave a lost WebGL context; fixed by restarting the browser (not code). Known weakness,
-  not fixed: `useMolstarPlugin.js` leaks the plugin (and its WebGL context) when the viewer unmounts
-  during the async `plugin.init()`.
-- Exact next action: step 5. Previously: user re-checks step 4 (modes keep the camera; lock button; 1-monomer case),
-  (done) → step 5.
+- Done: step 5 in pp-editor `28a798f`:
+  - Fixture `frontend/test/fixtures/templateFit1YCR.json`: real job `207cc604-…` (`E-T-F` on 1YCR B17–22,
+    local rebuild) fetched from the local API (`result_ref` + embed log; no owner/session ids).
+  - `utils/templateFit.js`: bins/colours (good 0x2e9d4f, fair 0xe6b400, poor 0xd64541, unmeasured
+    0xb0b0b0, template grey 0x9a9a9a), residue key `chain:resnum+icode` from `residues[].pdb`,
+    `fitColorEntries`, `fitEmphasisResidues`, `fitSummary`, `fitHoverLine`. 10 tests.
+  - `Viewer3D/molstar/templateFitColorTheme.js`: custom Mol* colour theme `pp-template-fit` (colours in
+    the rep params `entries`, so reloads/rebuilds keep them; plan §6 risk); registered at plugin init
+    (`useMolstarPlugin.js`). 3 tests, one on a real Mol* structure parsed from PDB (auth chain /
+    number / insertion code).
+  - `useMolstarStructure.js`: options `colorThemeParams` / `colorThemeKey` (rebuild when the key changes).
+  - `Viewer3D.jsx`: props `templateFit`, `fitActive`; conformer coloured by fit in Both; template
+    active-chain and mapped layers grey; rebuilt/edited residues as ball-and-stick (tag
+    `main:fit-emphasis`); hover label adds the fit line (not for template atoms);
+    `focusResidue({auth: true})` addresses the conformer by PDB author ids.
+  - `useGenerate3D.js`: `templateFit` (successful jobs). `PeptideEditorMain.jsx`: fit shown when the view
+    is Both with a conformer; `TemplateFitSummary` after `TemplateViewControl` (3 tests).
+  - `EmbeddingLogView.jsx`: "Template fit" section (global, kept, focus, bins, worst residues). 2 tests.
+- Half-done: **manual check of step 5 not done** (no browser). On the 1YCR `E-T-F` job: Both → E1/T2
+  green, F3 yellow, template grey, ball-and-stick on rebuilt residues; summary "Fit: backbone 0.20 Å ·
+  side chain 0.64 Å", popover F3 first, click focuses F3; hover F3 shows "F3 on B:PHE19 · … CZ 1.25 Å
+  · rebuilt"; Peptide/Template views use normal colours; log dialog has "Template fit"; an older job
+  shows "Fit not available for this job"; colour-by change and opacity change keep the fit colours
+  in Both; multi-chain peptide: residues coloured on the right chain (plan §6 risk).
+- Exact next action: the user's manual check of step 5, then close (Next step above).
 
 ## Progress
 
@@ -85,6 +53,7 @@ risks plan §6 "Residue addressing" and "Mol* colouring"). Repo: pp-editor
 | 3 Per-residue fit | pypept-api `89bc4b5` | 623 tests (612 + 11), only the 2 known failures; plan cost 0.29 s on a 36-mer mode-B job |
 | 4 View control | pp-editor `b9188f9` | tests 151 (146 passed, 1 skipped, 4 known failures); lint 72 → 73 on `PeptideEditorMain.jsx` + `Viewer3D.jsx` (one `react/prop-types` for `mainVisible`); build OK; manual check pending |
 | 4 fix: camera on mode switch | pp-editor `4b09e80` | tests 153 (148 passed, 1 skipped, 4 known failures); lint 73 → 74 (`react/prop-types` for `templateHidden`); build OK; manual re-check OK (user, 2026-12-02) |
+| 5 Fit display | pp-editor `28a798f` | tests 171 (166 passed, 1 skipped, 4 known failures); lint 74 → 76 on `PeptideEditorMain.jsx` + `Viewer3D.jsx` (prop-types for `templateFit`, `fitActive`), other touched files unchanged (14 → 14), new files clean; build OK; manual check pending |
 
 ## Repository and branches
 
@@ -105,7 +74,7 @@ risks plan §6 "Residue addressing" and "Mol* colouring"). Repo: pp-editor
 - Frontend tests: `cd /home/nche/projects/pp-editor/frontend && npm test`. Baseline 2026-12-02
   (`development` `66307bd`): **127 tests: 122 passed, 1 skipped, 4 failed**, all in
   `src/hooks/tests/useConformerJob.test.jsx` (pre-existing). After step 1: **132 tests, 127 passed**,
-  same 4 failures. After step 2: **138 tests, 133 passed**. After step 4: **151 tests, 146 passed**. Lint: `npx eslint <files>` (pre-existing problems: compare before/after;
+  same 4 failures. After step 2: **138 tests, 133 passed**. After step 4: **151 tests, 146 passed**. After step 5: **171 tests, 166 passed**. Lint: `npx eslint <files>` (pre-existing problems: compare before/after;
   `PeptideEditorMain.jsx` + `Viewer3D.jsx` = 71 after step 1; with `useMolstarStructure.js` = 83 after
   step 2).
 - Build check (no test imports `PeptideEditorMain.jsx`): `npx vite build --outDir <scratch dir>`.
@@ -123,6 +92,9 @@ risks plan §6 "Residue addressing" and "Mol* colouring"). Repo: pp-editor
 - Step 3: extra fields beyond plan §2.3: `kept` (fit over `fixed_coords`, = `validation.template_rmsd`
   in mode A), `deviation`, `bin`, `pdb` labels (for the viewer's residue addressing, plan §6 risk),
   `global_index`; the embed-log entry is compact (10 worst residues), the full list is in `result_ref`.
+- Step 5: colouring by a custom Mol* colour theme (not overpaint); summary placed after the view
+  control in the left toolbar group; "Fit not available" shows for any Both view without a fit (the
+  frontend cannot tell a template job without fit from another job).
 - Step 4 fix: "Lock camera" moved from the template panel to `TemplateViewControl` (user request) and
   now means no automatic camera move at all (Mol* `manualReset` + our focus moves skipped).
 - Step 4: the control sits in the left toolbar group (after the SS button), not next to the canvas
@@ -146,5 +118,9 @@ risks plan §6 "Residue addressing" and "Mol* colouring"). Repo: pp-editor
   (step 4 removed "Lock camera" by accident and restored it).
 - Template chain ids in the mappings are PDB **author** ids: use `auth_asym_id` for the template, while
   conformer chains use `label_asym_id`.
+- Mol* `molstar/lib/mol-model/structure` barrel: under vitest an import cycle leaves `Structure` /
+  `StructureElement` undefined when a module imports it first; use deep imports
+  (`.../structure/structure/element`, `.../properties`, `.../unit/bonds`).
+- Fit colouring overrides the user's "Color by" while the view is Both and a fit exists.
 - `PeptideEditorMain.jsx` is ~3,800 lines with no direct tests: put new UI in small components with
   their own tests.
