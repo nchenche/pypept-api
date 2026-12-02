@@ -36,9 +36,8 @@ State: `active` · Last updated: 2026-12-02 (step 1 done; step 2 next)
   `pointer-events: none` caption for `caption`; `Viewer3D.jsx` focuses the camera on the whole template
   (`Structure.toStructureElementLoci`) when there is no main source, the template is visible and the
   camera is not locked.
-- Half-done: **manual check of step 1 not done** (no browser in the session): empty sequence, template
-  mode, upload a template → it shows, caption on top, camera on it. Do it at the start of step 2.
-- Exact next action: manual check of step 1, then step 2.
+- Half-done: none. Manual check of step 1 done by the user (template shows with an empty sequence).
+- Exact next action: step 2.
 
 ## Progress
 
@@ -46,7 +45,7 @@ State: `active` · Last updated: 2026-12-02 (step 1 done; step 2 next)
 |---|---|---|
 | Design | `2df3156` | approved 2026-12-02 |
 | Plan | `c81ff57` | approved 2026-12-02 (by starting step 1) |
-| 1 Empty-viewer fix | pp-editor `88633f8` | tests 132 (127 passed, 1 skipped, 4 known failures); lint 71 → 71 on the touched files; build OK; manual check pending |
+| 1 Empty-viewer fix | pp-editor `88633f8` | tests 132 (127 passed, 1 skipped, 4 known failures); lint 71 → 71 on the touched files; build OK; manual check OK (user, 2026-12-02) |
 
 ## Repository and branches
 
