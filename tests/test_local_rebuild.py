@@ -128,7 +128,7 @@ def _self_template(biln: str, seed: int = 11):
     return pdb, _chains_from_pdb(pdb)
 
 
-def _run(monkeypatch, biln, options=None, *, template=TEMPLATE, seed=1, no_hydrogens=False):
+def _run(monkeypatch, biln, options=None, *, template=TEMPLATE, seed=1, no_hydrogens=False, end=None):
     from app.services import pypept_service
 
     pdb, chains = _self_template(template)
@@ -138,7 +138,7 @@ def _run(monkeypatch, biln, options=None, *, template=TEMPLATE, seed=1, no_hydro
     t0 = time.monotonic()
     ok, mol = pypept_service.generate_conformer_from_template(
         biln=biln, template_id="t", is_protonated=True, no_hydrogens=no_hydrogens,
-        scaffold_mappings=[{"enabled": True, "chain_id": "A", "start": 1, "end": chains[0]["length"],
+        scaffold_mappings=[{"enabled": True, "chain_id": "A", "start": 1, "end": end or chains[0]["length"],
                             "offset": 0, "manual_masks": [], "seq_idx": 0}],
         embedding_options=options, embed_log=log, report=report, progress_callback=events.append,
     )
@@ -177,14 +177,15 @@ def test_ala_to_phe_rebuilds_one_fragment_and_keeps_the_rest(library, monkeypatc
     plan = report["rebuild_plan"]
     assert plan["mode"] == "local_rebuild" and [f["targets"] for f in plan["fragments"]] == [["F6"]]
 
-    # Kept atoms (all residues but F6, plus the anchored F6 backbone) stay on the template, within the
-    # restraint tolerance of the final minimisation (0.3 Å flat bottom).
+    # Kept atoms (all residues but F6, plus the anchored F6 backbone and the CB matched on the
+    # template Ala) stay on the template, within the restraint tolerance of the final minimisation
+    # (0.3 Å flat bottom).
     dev = _kept_deviation(mol, _self_template(TEMPLATE)[0], skip_residues=(6,))
     assert len(dev) > 80 and np.sqrt((dev ** 2).mean()) < 0.3 and dev.max() < 0.3 + 0.1
     backbone = _kept_deviation(mol, "\n".join(
         ln for ln in _self_template(TEMPLATE)[0].splitlines()
-        if ln[22:26].strip() == "6" and ln[12:16].strip() in ("N", "CA", "C", "O")))
-    assert len(backbone) == 4 and backbone.max() < 0.3 + 0.1
+        if ln[22:26].strip() == "6" and ln[12:16].strip() in ("N", "CA", "C", "O", "CB")))
+    assert len(backbone) == 5 and backbone.max() < 0.3 + 0.1
 
     assert stereo_mismatches(mol, graph_stereo(mol)) == []
     assert any(a.GetAtomicNum() == 1 for a in mol.GetAtoms())
@@ -195,7 +196,7 @@ def test_ala_to_phe_rebuilds_one_fragment_and_keeps_the_rest(library, monkeypatc
     assert calls[0]["residue_range"] == ["A4", "K8"]
     result, = _entries(log, "fragment_result")
     assert result["targets"] == ["F6"] and result["chosen"]["anchor_rmsd"] < 0.5
-    assert result["grafted_atoms"] == 7                      # the Phe side chain
+    assert result["grafted_atoms"] == 6                      # the Phe side chain beyond the template CB
     assert result["chosen"]["energy"] is not None and result["context_force_field"] == "MMFF94"
     assert report["local_rebuild"]["fragments"][0]["fragment_id"] == "F1"
     assert _entries(log, "notice", "local_rebuild_done")
@@ -233,6 +234,22 @@ def test_unchanged_design_keeps_every_atom(library, monkeypatch):
     assert report["validation"]["passed"] and "warnings" not in report
 
 
+def test_c_terminal_oxt_grafts_only_the_oxt(library, monkeypatch):
+    # The design ends inside the template chain: F10 has an OXT the template residue lacks, and its
+    # identical side chain stays on the template (keep-matching-atoms, template-viewer Q9).
+    ok, mol, log, report, _ev, _t = _run(monkeypatch, "A-K-L-A-E-A-L-K-A-F", OPT_IN, end=10)
+    assert ok and report["pipeline_mode"] == "local_rebuild"
+    f10 = next(r for r in report["rebuild_plan"]["residues"] if r["label"] == "F10")
+    assert f10["reasons"] == ["missing_atoms"] and f10["keep_matched"]
+    result, = _entries(log, "fragment_result")
+    assert result["targets"] == ["F10"] and result["grafted_atoms"] == 1
+    side_chain = _kept_deviation(mol, "\n".join(
+        ln for ln in _self_template(TEMPLATE)[0].splitlines()
+        if ln[22:26].strip() == "10" and ln[12:16].strip() not in ("N", "CA", "C", "O")))
+    assert len(side_chain) == 7 and side_chain.max() < 0.3 + 0.1
+    assert report["validation"]["passed"]
+
+
 def test_unchanged_design_is_minimised_within_the_restraint_tolerance(library, monkeypatch):
     ok, mol, log, report, _ev, _t = _run(monkeypatch, TEMPLATE, OPT_IN, no_hydrogens=True)
     assert ok and report["validation"]["passed"]
@@ -250,8 +267,9 @@ def test_fragment_anchors_follow_the_anchor_set(library, monkeypatch, anchor_ato
     frag_plan, = report["rebuild_plan"]["fragments"]
     result, = _entries(log, "fragment_result")
     assert result["anchors"] == frag_plan["n_anchors"]
-    # The edited residue's backbone is anchored (unchanged backbone class), never its side chain.
-    assert "F6:CA" in frag_plan["anchors"] and "F6:CB" not in frag_plan["anchors"]
+    # The edited residue's backbone is anchored (unchanged backbone class), and of its side chain only
+    # the CB matched on the template Ala (keep-matching-atoms), whatever the anchor set.
+    assert {"F6:CA", "F6:CB"} <= set(frag_plan["anchors"]) and "F6:CG" not in frag_plan["anchors"]
     assert ("E5:CB" in frag_plan["anchors"]) is (anchor_atom_set != "backbone")
     assert ("E5:CD" in frag_plan["anchors"]) is (anchor_atom_set == "flank_heavy")
 

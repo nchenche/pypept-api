@@ -235,6 +235,27 @@ def test_new_crosslink_between_kept_residues_rebuilds_both_ends():
     assert units[2].action == ResidueAction.REBUILD_FULL and not units[2].backbone_unchanged
 
 
+def test_keep_matched_target_keeps_and_anchors_every_matched_atom():
+    units = _units("KKKKSKKKK")
+    spec = _anchor_spec(units)
+    assert set(units[4].fixed_coords()) == {40, 41, 42, 43}
+    assert 44 not in select_anchors(spec, units, "backbone")
+    units[4].keep_matched = True
+    assert set(units[4].fixed_coords()) == {40, 41, 42, 43, 44}
+    assert {40, 41, 42, 43, 44} <= set(select_anchors(spec, units, "backbone"))
+
+
+def test_new_crosslink_releases_a_keep_matched_end():
+    units = _units("KKSKKKSK")
+    units[2].keep_matched = units[6].keep_matched = True
+    units[2].reasons = units[6].reasons = ["missing_atoms"]
+    apply_new_crosslinks(units, [CrosslinkInfo(atoms=(24, 60), residues=(2, 6), status="new")])
+    assert (units[2].action, units[2].keep_matched) == (ResidueAction.REBUILD_SIDECHAIN, False)
+    assert units[2].reasons == ["missing_atoms", "new_crosslink"] and set(units[2].fixed_coords()) == {20, 21, 22, 23}
+    assert (units[6].action, units[6].keep_matched, units[6].backbone_unchanged) == (
+        ResidueAction.REBUILD_FULL, False, False)
+
+
 # --------------------------------------------------------------------------
 # Through the service, with the monomer library
 # --------------------------------------------------------------------------
@@ -323,6 +344,35 @@ def test_classification_of_edited_residue(library, monkeypatch, edit, action, re
     assert fragment["residues"] == ["K2", "L3", f"{edit}4", "E5", "A6"]
     assert fragment["n_boundary"] == ["A1:C", "A1:O", "A1:CA"] and fragment["c_boundary"] == ["L7:N", "L7:CA"]
     assert (f"{edit}4:CA" in fragment["anchors"]) is backbone_unchanged
+    # The template only lacks designed atoms: its matched side-chain atoms stay (here CB).
+    assert residue["keep_matched"] is (reasons == ["missing_atoms"])
+    assert (f"{edit}4:CB" in fragment["anchors"]) is residue["keep_matched"]
+
+
+def test_c_terminal_oxt_keeps_the_matched_side_chain(library, monkeypatch):
+    plan = _plan(monkeypatch, "A-K-L-A-E-F", template="A-K-L-A-E-F-L-K-A-F", end=6)
+    f6 = _by_label(plan)["F6"]
+    assert (f6["action"], f6["reasons"], f6["keep_matched"]) == ("rebuild_sidechain", ["missing_atoms"], True)
+    assert f6["details"]["atoms_without_template"] == ["OXT"] and f6["n_fixed_atoms"] == 11
+    fragment, = plan["fragments"]
+    assert {f"F6:{n}" for n in ("N", "CA", "C", "O", "CB", "CG", "CD1", "CD2", "CE1", "CE2", "CZ")} <= set(
+        fragment["anchors"])
+    assert "F6:OXT" not in fragment["anchors"]
+
+
+@pytest.mark.parametrize("template, edit, reasons", [
+    ("A-K-L-F-E-A-L-K-A-F", "Cha", ["missing_atoms", "geometry_changed"]),
+    ("A-K-L-I-E-A-L-K-A-F", "aIle", ["missing_atoms", "stereo_changed"]),
+])
+def test_missing_atoms_with_geometry_issues_keeps_the_backbone_only(library, monkeypatch, template, edit, reasons):
+    tokens = template.split("-")[:4]
+    tokens[3] = edit
+    plan = _plan(monkeypatch, "-".join(tokens), template=template, end=4)
+    residue = _by_label(plan)[f"{edit}4"]
+    assert (residue["action"], residue["reasons"], residue["keep_matched"]) == ("rebuild_sidechain", reasons, False)
+    assert residue["details"]["atom_match"] == "template_subset"
+    fragment, = plan["fragments"]
+    assert f"{edit}4:CA" in fragment["anchors"] and f"{edit}4:CB" not in fragment["anchors"]
 
 
 def test_pro_boundary_includes_cd(library, monkeypatch):

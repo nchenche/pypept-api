@@ -213,7 +213,10 @@ Related endpoints:
   - `residues[]`: action per designed residue (`keep`, `rebuild_sidechain`, `rebuild_full`,
     `unmapped`) with `reasons` (e.g. `missing_atoms`, `sidechain_changed`, `stereo_changed`,
     `geometry_changed`, `n_methylation_change`, `chirality_change`, `proline_change`, `not_amino_acid`,
-    `masked`, `unresolved`, `new_crosslink`) and whether its backbone stays anchored. Residues are
+    `masked`, `unresolved`, `new_crosslink`) and whether its backbone stays anchored. A
+    `missing_atoms` residue without geometry issues has `keep_matched: true`: every template atom it
+    matches stays fixed and anchored, and only the atoms the template lacks are placed (e.g. a design
+    OXT absent from the template). `n_fixed_atoms` counts the atoms kept on the template. Residues are
     compared by chemistry (element + connectivity graph, stereocentres, planarity), never by residue
     or atom name: PEP-EDIT monomer PDB names do not follow the Chemical Component Dictionary;
   - `fragments[]`: windows of ±`flank_size` residues around the rebuilt residues, merged on overlap or
