@@ -2,7 +2,7 @@
 
 Plan: [`plan.md`](plan.md) · Study: [`study.md`](study.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `done` · Last updated: 2026-12-01 (closed after step 7)
+State: `done` · Last updated: 2026-12-02 (closed after step 7; toolbar SS button added after closing)
 
 ## Next step
 
@@ -10,7 +10,7 @@ None: all plan steps are done. Follow-ups, each for a new workstream or a one-of
 
 - **Integration**: neither branch is pushed or merged. pypept-api `improvement/ss-ideal-segments`
   (on top of `improvement/conformer-generation-for-longer-peptides`, itself not merged into `main`);
-  pp-editor `improvement/ss-ideal-segments` (`5152d15`, on top of
+  pp-editor `improvement/ss-ideal-segments` (`5152d15`, `07c3e30`, on top of
   `improvement/conformer-generation-for-longer-peptides`). Merge both together: the backend now
   defaults to `ideal_segments`, and the frontend labels assume the new notices.
 - **Long isolated strand** (study F7, Q4): `ss-L40-noss-E` fails within 1800 s in both methods.
@@ -37,8 +37,14 @@ None: all plan steps are done. Follow-ups, each for a new workstream or a one-of
     and the two new fields in `embeddingOptionsSchema.json`.
   - `npm test`: 121 tests, 116 passed, 1 skipped, 4 failed (the pre-existing `useConformerJob`
     failures; baseline before step 7: 114 tests, 109 passed, same 4 failed). 7 new tests.
-  - Not done: `result_ref.ss_quality` is not shown outside the log dialog (no job result panel shows
-    `result_ref` fields today).
+  - Added 2026-12-02 after closing (user request), pp-editor `07c3e30`: `useGenerate3D` exposes
+    `ssQuality` (`result_ref.ss_quality`, successful jobs only); `SSQualityButton` in the 3D toolbar,
+    next to the template-notes button, shows "SS: N segments dropped" or "SS: check geometry" only when
+    a segment was dropped or a check is warn/fail (`ssQualityAlert` in `embedLog.js`); its tooltip lists
+    them and a click opens the embedding log. `npm test`: 127 tests, 122 passed, 1 skipped, the same
+    4 pre-existing `useConformerJob` failures (6 new tests). ESLint: no new problems (44 pre-existing in
+    `PeptideEditorMain.jsx` / `useGenerate3D.js`).
+  - Not done: no per-job SS flag in the jobs history panel (`ConformerJobsPanel.jsx`).
 - Half-done / uncommitted: none.
 
 ## Progress
@@ -53,7 +59,7 @@ None: all plan steps are done. Follow-ups, each for a new workstream or a one-of
 | 4 SS quality report | `d4fea94` | done 2026-12-01: 610 tests, 2 known failures |
 | 5 SS benchmark | `e79ba83` (code), `ca3fab5` (results, docs) | done 2026-12-01: verdict PASS (Q8); 612 tests, 2 known failures |
 | 6 Default switch | `ae71038` | done 2026-12-01: 612 tests, 2 known failures |
-| 7 Frontend (pp-editor) | pp-editor `5152d15` | done 2026-12-01: `npm test` 116 passed / 4 pre-existing failures / 1 skipped |
+| 7 Frontend (pp-editor) | pp-editor `5152d15`, `07c3e30` (toolbar button, 2026-12-02) | done: `npm test` 122 passed / 4 pre-existing failures / 1 skipped |
 
 ## Repository and branches
 
@@ -104,8 +110,8 @@ None: all plan steps are done. Follow-ups, each for a new workstream or a one-of
 - Step 5: legacy embedded `ss-L40-noss-*` once per case (1/2) within 1800 s, whereas the study had 0/8;
   `SS-ideal` fails only `ss-L40-noss-E` (F7).
 
-- Step 7: `result_ref.ss_quality` is shown only through the log (no result panel shows
-  `result_ref` fields).
+- Step 7 (2026-12-02, after closing): `result_ref.ss_quality` drives a toolbar button shown only when a
+  segment was dropped or a check failed, modelled on the template-notes button (not in the plan).
 
 ## Gotchas
 
