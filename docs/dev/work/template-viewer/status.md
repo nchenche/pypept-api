@@ -2,17 +2,13 @@
 
 Plan: [`plan.md`](plan.md) · Design: [`../../../superpowers/specs/2026-12-02-template-viewer-design.md`](../../../superpowers/specs/2026-12-02-template-viewer-design.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-12-02 (step 5 done, manual check pending; then close)
+State: `done` · Last updated: 2026-12-02 (closed after step 5; merged into `development`)
 
 ## Next step
 
-**Close the workstream** (protocol README *End*; plan §5 acceptance criteria, decision Q8).
-
-- After the user's manual check of step 5 (below): fix what it finds, then
-  - set State `done`, update INDEX (and the Q9 follow-up pointer);
-  - merge `improvement/template-viewer` into `development` in both repos (Q8: pypept-api from
-    `development` `b9b7ec1`, pp-editor from `development` `66307bd`), only with the user's go;
-  - do not push unless asked.
+None: the workstream is closed. Follow-up: **missing terminal OXT side chains** (plan Q9) needs its own
+workstream (`/work-new`): for `missing_atoms`, keep every matched template atom and place only the
+missing ones. Evidence and the test case are in the handoff below (1YCR job `207cc604-…`, F3 yellow).
 
 ## Handoff from the last session
 
@@ -34,13 +30,15 @@ State: `active` · Last updated: 2026-12-02 (step 5 done, manual check pending; 
   - `useGenerate3D.js`: `templateFit` (successful jobs). `PeptideEditorMain.jsx`: fit shown when the view
     is Both with a conformer; `TemplateFitSummary` after `TemplateViewControl` (3 tests).
   - `EmbeddingLogView.jsx`: "Template fit" section (global, kept, focus, bins, worst residues). 2 tests.
-- Half-done: **manual check of step 5 not done** (no browser). On the 1YCR `E-T-F` job: Both → E1/T2
+- Manual check of step 5 done by the user 2026-12-02 (fit colours show). Workstream closed; branches
+  merged into `development` in both repos (not pushed).
+- Former check list: On the 1YCR `E-T-F` job: Both → E1/T2
   green, F3 yellow, template grey, ball-and-stick on rebuilt residues; summary "Fit: backbone 0.20 Å ·
   side chain 0.64 Å", popover F3 first, click focuses F3; hover F3 shows "F3 on B:PHE19 · … CZ 1.25 Å
   · rebuilt"; Peptide/Template views use normal colours; log dialog has "Template fit"; an older job
   shows "Fit not available for this job"; colour-by change and opacity change keep the fit colours
   in Both; multi-chain peptide: residues coloured on the right chain (plan §6 risk).
-- Exact next action: the user's manual check of step 5, then close (Next step above).
+- Exact next action: none here; see the Q9 follow-up.
 
 ## Progress
 
@@ -51,9 +49,10 @@ State: `active` · Last updated: 2026-12-02 (step 5 done, manual check pending; 
 | 1 Empty-viewer fix | pp-editor `88633f8` | tests 132 (127 passed, 1 skipped, 4 known failures); lint 71 → 71 on the touched files; build OK; manual check OK (user, 2026-12-02) |
 | 2 Setup view | pp-editor `54d9064` | tests 138 (133 passed, 1 skipped, 4 known failures); lint 82 → 83 (one new `react/prop-types` for `showOtherChains`, like every other `Viewer3D` prop); build OK; manual check OK (user, 2026-12-02) |
 | 3 Per-residue fit | pypept-api `89bc4b5` | 623 tests (612 + 11), only the 2 known failures; plan cost 0.29 s on a 36-mer mode-B job |
-| 4 View control | pp-editor `b9188f9` | tests 151 (146 passed, 1 skipped, 4 known failures); lint 72 → 73 on `PeptideEditorMain.jsx` + `Viewer3D.jsx` (one `react/prop-types` for `mainVisible`); build OK; manual check pending |
+| 4 View control | pp-editor `b9188f9` | tests 151 (146 passed, 1 skipped, 4 known failures); lint 72 → 73 on `PeptideEditorMain.jsx` + `Viewer3D.jsx` (one `react/prop-types` for `mainVisible`); build OK; manual check OK (user, 2026-12-02) |
 | 4 fix: camera on mode switch | pp-editor `4b09e80` | tests 153 (148 passed, 1 skipped, 4 known failures); lint 73 → 74 (`react/prop-types` for `templateHidden`); build OK; manual re-check OK (user, 2026-12-02) |
-| 5 Fit display | pp-editor `28a798f` | tests 171 (166 passed, 1 skipped, 4 known failures); lint 74 → 76 on `PeptideEditorMain.jsx` + `Viewer3D.jsx` (prop-types for `templateFit`, `fitActive`), other touched files unchanged (14 → 14), new files clean; build OK; manual check pending |
+| 5 Fit display | pp-editor `28a798f` | tests 171 (166 passed, 1 skipped, 4 known failures); lint 74 → 76 on `PeptideEditorMain.jsx` + `Viewer3D.jsx` (prop-types for `templateFit`, `fitActive`), other touched files unchanged (14 → 14), new files clean; build OK; manual check OK (user, 2026-12-02) |
+| Close | merge commits on `development` (both repos) | acceptance criteria plan §5 met (checked by the user); Q9 follow-up open |
 
 ## Repository and branches
 
@@ -63,7 +62,7 @@ State: `active` · Last updated: 2026-12-02 (step 5 done, manual check pending; 
 - pp-editor has untracked files not from this work (`CLAUDE.md`, `.vscode/`, `frontend/.vite/`,
   `frontend/package-lock.json`, `package-lock.json`): leave them alone. `master` tracks
   `frontend/package-lock.json` but `development` does not.
-- Pushed: no.
+- Merged into `development` 2026-12-02 (both repos). Pushed: no.
 
 ## Environment and commands
 
