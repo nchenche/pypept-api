@@ -27,24 +27,39 @@ from app.lib.molecules import handle_protonation, protonate_romol_for_ph
 from app.lib.conformer import (
     AtomMapping,
     ScaffoldMapping,
-    Template,
     assign_mapping_chains,
     build_slot_mapping,
     align_conformers_to_points,
+    center_coord_maps,
     get_backbones,
     get_molecule,
     set_offset_backbones,
-    set_parameters,
     embed_with_iterative_coordmap,
     preset_backbone_dihedrals,
-    translate_fragment_inplace,
     translate_fragments,
-    assign_chirality_geometric,
     iterative_embed,
-    update_parameters,
     get_mappings,
-    pdb_ref,
 )
+from rdkit.Chem import rdDistGeom
+
+from app.lib.embedding.bounds import (
+    anchors_centroid_distance,
+    bounds_digest,
+    cis_peptide_bonds,
+    preflight_conflicts,
+    template_bounds,
+)
+from app.lib.embedding.failures import EmbedLog
+from app.lib.embedding.options import ResolvedOptions, effective_timeout_s, resolve_options, to_dict
+from app.lib.embedding.params import build_embed_params, resolve_force_trans_amides
+from app.lib.embedding.rebuild_plan import ChainMapping, RebuildPlan, build_rebuild_plan
+from app.lib.embedding.modes.local_rebuild import FragmentRebuildError, run_local_rebuild
+from app.lib.embedding.template_model import extract_slot_residues
+from app.lib.embedding.schedule import DebugSettings, fixed_seeds, legacy_seed
+from app.lib.embedding.ss_quality import ss_quality
+from app.lib.embedding.ss_segments import find_segments, make_mirror_fix, segment_bounds
+from app.lib.embedding.validate import graph_stereo, stereo_mismatches
+from app.services.embedding_options_service import local_rebuild_fallback_requested, template_job_mode
 
 from pypeptdb.log import get_logger
 
@@ -1030,6 +1045,185 @@ def generate_pdb(
     return pdb_string, smiles, sdf_string
 
 
+def _start_embed_log(embed_log: EmbedLog | None, resolved: ResolvedOptions) -> None:
+    if embed_log is not None:
+        embed_log.start(
+            mode=resolved.mode,
+            options=to_dict(resolved.options),
+            fingerprint=resolved.fingerprint,
+            sources=resolved.sources,
+            notices=list(resolved.notices),
+        )
+
+
+def _embedding_runtime(
+    resolved: ResolvedOptions,
+    embed_log: EmbedLog | None,
+    *,
+    timeout_s: float,
+    force_trans_amides: bool | None = None,
+    bounds_mat=None,
+) -> Dict[str, Any]:
+    """Keyword arguments for the attempt loops: a fresh parameter object per call, seeds,
+    time budget, optional per-attempt debug mode and the log."""
+    emb = resolved.options.embedding
+    logging_opts = resolved.options.logging
+
+    def make_params(seed: int, coord_map, separately: bool):
+        return build_embed_params(
+            emb,
+            seed=seed,
+            coord_map=coord_map,
+            bounds_mat=bounds_mat,
+            force_trans_amides=force_trans_amides,
+            embed_fragments_separately=separately,
+            timeout_s=timeout_s,
+            track_failures=logging_opts.track_failures,
+        )
+
+    return {
+        "params_factory": make_params,
+        "embed_log": embed_log,
+        "pipeline_mode": resolved.mode,
+        "seed_source": legacy_seed if emb.random_seed < 0 else fixed_seeds(emb.random_seed),
+        "time_budget_s": emb.time_budget_s,
+        "debug": DebugSettings(max_calls=logging_opts.debug_max_calls) if logging_opts.debug_per_attempt else None,
+        "bounds_hash": bounds_digest(bounds_mat),
+    }
+
+
+def _resolve_timeout(resolved: ResolvedOptions, rd_mol: Mol, embed_log: EmbedLog | None) -> float:
+    emb = resolved.options.embedding
+    timeout_s = effective_timeout_s(emb, rd_mol.GetNumAtoms())
+    if embed_log is not None:
+        embed_log.notice(
+            "timeout_resolved", timeout_s=timeout_s, n_atoms=rd_mol.GetNumAtoms(),
+            automatic=emb.timeout_s is None, scale=emb.timeout_scale,
+        )
+    return timeout_s
+
+
+MAX_REPORTED_CONFLICTS = 50
+
+
+def template_preflight(
+    rd_mol_h: Mol,
+    pp_mol: Molecule,
+    anchors: Dict[int, Point3D],
+    resolved: ResolvedOptions,
+) -> Dict[str, Any]:
+    """Checks run before a template embedding (plan §5), shared with the mapping dry run.
+
+    - anchor pairs whose template distance violates RDKit's default bounds;
+    - cis peptide bonds of the template and the resolved ``forceTransAmides``;
+    - distance of the template from the origin (the coordMap is re-centred before embedding).
+    """
+    emb = resolved.options.embedding
+    use_macrocycle_14config = bool(getattr(rdDistGeom, emb.method)().useMacrocycle14config)
+    conflicts = preflight_conflicts(rd_mol_h, anchors, use_macrocycle_14config=use_macrocycle_14config)
+    cis = [
+        bond
+        for bb_chain in get_backbones(molecule=pp_mol).values()
+        for bond in cis_peptide_bonds(rd_mol_h, bb_chain, anchors)
+    ]
+    if emb.force_trans_amides == "auto":
+        force_trans = not cis
+    else:
+        force_trans = resolve_force_trans_amides(emb.force_trans_amides)
+    by_kind = {kind: [c for c in conflicts if c.kind == kind] for kind in ("geometry", "hbond", "bond_length")}
+    return {
+        "anchors": len(anchors),
+        "n_conflicts": len(conflicts),
+        # bond_length (force-field vs experimental bond lengths) and hbond (helix/sheet H-bonds) are
+        # expected with experimental templates and handled by the template-consistent bounds;
+        # only "geometry" conflicts point at a real problem (mapping, chirality, cis/trans, clash).
+        "n_geometry_conflicts": len(by_kind["geometry"]),
+        "n_hbond_conflicts": len(by_kind["hbond"]),
+        "n_bond_length_conflicts": len(by_kind["bond_length"]),
+        "max_geometry_violation": round(max((c.violation for c in by_kind["geometry"]), default=0.0), 3),
+        "conflicts": [c.to_dict() for c in conflicts[:MAX_REPORTED_CONFLICTS]],
+        "cis_bonds": cis,
+        "force_trans_amides": force_trans,
+        "cis_template_vs_forced_trans": bool(cis) and force_trans,
+        "template_distance_from_origin": round(anchors_centroid_distance(anchors), 1),
+        "use_macrocycle_14config": use_macrocycle_14config,
+    }
+
+
+def _ideal_ss_setup(
+    rd_mol: Mol,
+    pp_mol: Molecule,
+    constraints: List[str],
+    resolved: ResolvedOptions,
+    embed_log: EmbedLog | None,
+) -> Tuple[Dict[int, Point3D] | None, Any, Any, List[Any], List[Any]]:
+    """SS constraints as ideal-geometry segments (``embedding.ss_method = "ideal_segments"``).
+
+    No pregeneration: the largest feasible segment is held by coordMap at its ideal coordinates,
+    the other kept segments by the bounds matrix; coil residues are free. Segments that cannot be
+    held (too short, or incompatible with the topology, e.g. inside a short disulfide loop) are
+    dropped with an ``ss_segment_dropped`` notice. Returns ``(coord_map, bounds_mat, accept, kept,
+    dropped)``; the first three are ``None`` when no segment is kept (plain embedding).
+    """
+    emb = resolved.options.embedding
+    backbone_by_chain = get_backbones(molecule=pp_mol, add_chirality=True)
+    segments, dropped = find_segments(rd_mol, backbone_by_chain, constraints)
+    use_macrocycle_14config = bool(getattr(rdDistGeom, emb.method)().useMacrocycle14config)
+    bounds_mat, kept, conflicts = segment_bounds(
+        rd_mol, segments, tolerance=emb.ss_bounds_tolerance, use_macrocycle_14config=use_macrocycle_14config,
+    )
+    dropped = sorted(dropped + conflicts, key=lambda d: (d.chain, d.start))
+    for seg in dropped:
+        logger.info(f"SS segment {seg.label} (chain {seg.chain}) dropped: {seg.reason}")
+        if embed_log is not None:
+            embed_log.notice("ss_segment_dropped", chain=seg.chain, ss=seg.code, residues=seg.label,
+                             reason=seg.reason)
+    if embed_log is not None:
+        embed_log.notice(
+            "ss_segments", method="ideal_segments", tolerance=emb.ss_bounds_tolerance,
+            kept=[{"chain": s.chain, "residues": s.label} for s in kept], dropped=len(dropped),
+            coord_map=({"chain": kept[0].chain, "residues": kept[0].label, "anchors": len(kept[0].anchors)}
+                       if kept else None),
+        )
+    if not kept:
+        logger.info("No SS segment can be held; embedding without SS constraints.")
+        if embed_log is not None:
+            embed_log.notice("ss_no_segment_kept", dropped=len(dropped))
+        return None, None, None, kept, dropped
+    accept = make_mirror_fix(graph_stereo(rd_mol), embed_log=embed_log)
+    return dict(kept[0].anchors), bounds_mat, accept, kept, dropped
+
+
+def _log_ss_quality(
+    rd_mol: Mol,
+    pp_mol: Molecule,
+    constraints: List[str],
+    method: str,
+    ss_segments: Tuple[List[Any], List[Any]] | None,
+    embed_log: EmbedLog | None,
+    report: Dict[str, Any] | None,
+) -> None:
+    """``ss_quality`` of the first conformer, in the job log and ``report`` (never raises).
+
+    ``ideal_segments`` is measured on its kept segments; ``legacy`` on every H/E run (≥ 2 residues).
+    """
+    try:
+        backbone_by_chain = get_backbones(molecule=pp_mol, add_chirality=True)
+        if ss_segments is None:
+            segments, dropped = find_segments(rd_mol, backbone_by_chain, constraints)[0], []
+        else:
+            segments, dropped = ss_segments
+        quality = ss_quality(rd_mol, backbone_by_chain, segments, method=method, dropped=dropped)
+    except Exception:  # noqa: BLE001 - a report must never fail the job
+        logger.warning("SS quality report failed", exc_info=True)
+        return
+    logger.info(f"SS quality: {quality}")
+    if embed_log is not None:
+        embed_log.add({"type": "ss_quality", **quality})
+    if report is not None:
+        report["ss_quality"] = quality
+
+
 def generate_conformer(
     biln: str,
     constraints: List[str] = [],
@@ -1038,20 +1232,32 @@ def generate_conformer(
     ph_value: float = 7.4,
     db_name: str = "pepedit",
     owner_id: str | None = None,
-    embed_params: dict = {},
-    num_confs: int = 1,
+    embed_params: dict | None = None,
+    num_confs: int | None = None,
     progress_callback=None,
-    mapping_ratios: List[Tuple[float, float]] = [
-        (1.0, 10),
-        (0.9, 10),
-        (0.8, 20),
-        (0.5, 50),
-    ],
+    mapping_ratios: List[Tuple[float, int]] | None = None,
+    embedding_options: dict | None = None,
+    embed_log: EmbedLog | None = None,
+    report: Dict[str, Any] | None = None,
 ):
-    # Merge defaults + overrides without mutating caller input
-    embed_params = update_parameters(embed_params)
+    """Embed ``biln`` without template (iterative ETKDG, optional SS constraints).
 
-    logger.info(f"Embedding parameters: {embed_params}")
+    Options are resolved by :func:`app.lib.embedding.options.resolve_options` (mode
+    ``no_template``): the defaults reproduce the former behaviour. ``embed_params``,
+    ``num_confs`` and ``mapping_ratios`` are legacy inputs mapped onto those options.
+    Every embedding call is recorded in ``embed_log`` when given. With SS constraints, an
+    ``ss_quality`` entry is logged and stored in ``report["ss_quality"]`` when ``report`` is given.
+    """
+    resolved = resolve_options(
+        embedding_options,
+        mode="no_template",
+        embed_params=embed_params,
+        mapping_ratios=mapping_ratios,
+        num_confs=num_confs,
+    )
+    emb = resolved.options.embedding
+    logger.info(f"Embedding options ({resolved.fingerprint}): {to_dict(resolved.options)['embedding']}")
+    _start_embed_log(embed_log, resolved)
 
     if progress_callback is not None:
         progress_callback({"stage": "setup", "message": "Setting up BILN molecule"})
@@ -1081,8 +1287,19 @@ def generate_conformer(
     rd_mol = Chem.AddHs(rd_mol)
     Conformer.fix_hydrogen_atom_names(rd_mol)
     coord_maps = None
+    ss_bounds_mat = None
+    ss_accept = None
+    ss_segments = None
 
-    if constraints:
+    if constraints and emb.ss_method == "ideal_segments":
+        logger.info("Setting up secondary structure constraints (ideal segments)")
+        if progress_callback is not None:
+            progress_callback({"stage": "constraints", "message": "Building ideal secondary-structure segments"})
+        coord_maps, ss_bounds_mat, ss_accept, kept, dropped = _ideal_ss_setup(
+            rd_mol, pp_mol, constraints, resolved, embed_log
+        )
+        ss_segments = (kept, dropped)
+    elif constraints:
         ####### SETTING UP SECONDARY STRUCTURE CONSTRAINTS ########
         logger.info("Setting up secondary structure constraints for embedding")
         if progress_callback is not None:
@@ -1101,7 +1318,7 @@ def generate_conformer(
                 f"Processing chain {chain_idx} for SS constraints {constraints[chain_idx]}"
             )
             preset_backbone_dihedrals(
-                mol=rd_mol, backbone=bb_chain, dssp=constraints[chain_idx]
+                mol=rd_mol, backbone=bb_chain, dssp=constraints[chain_idx], embed_log=embed_log
             )
 
         # 3. Get 3D positions mapping of backbone atoms from current conformer
@@ -1122,24 +1339,18 @@ def generate_conformer(
     if progress_callback is not None:
         progress_callback({"stage": "embedding", "message": "Starting iterative embedding"})
 
-    # Embedding parameters
-    parameters = set_parameters(
-        method=embed_params["method"](),
-        useRandomCoords=embed_params["use_random_coords"],
-        trackFailures=embed_params["track_failures"],
-        enforceChirality=embed_params["enforce_chirality"],
-        ignoreSmoothingFailures=embed_params["ignore_smoothing_failures"],
-        timeout=embed_params["timeout"],
-        numThreads=embed_params["num_threads"],
+    runtime = _embedding_runtime(
+        resolved, embed_log, timeout_s=_resolve_timeout(resolved, rd_mol, embed_log), bounds_mat=ss_bounds_mat,
     )
-
+    if ss_accept is not None:
+        runtime["accept"] = ss_accept
     result = iterative_embed(
         rd_mol,
         coord_maps,
-        parameters=parameters,
-        mapping_ratios=mapping_ratios,
-        numConfs=num_confs,
+        mapping_ratios=[tuple(pair) for pair in emb.attempt_schedule],
+        numConfs=emb.num_conformers,
         progress_callback=progress_callback,
+        **runtime,
     )
 
     if not result:
@@ -1147,6 +1358,9 @@ def generate_conformer(
         if progress_callback is not None:
             progress_callback({"stage": "failed", "message": "Embedding failed"})
         return result, None
+
+    if constraints:
+        _log_ss_quality(rd_mol, pp_mol, constraints, emb.ss_method, ss_segments, embed_log, report)
 
     # Post-processing: translate fragments if multiple disconnected parts
     fragments = Chem.GetMolFrags(rd_mol, asMols=False, sanitizeFrags=False)
@@ -1177,12 +1391,17 @@ def build_template_mapping(
     n_chains: int,
     template_id: str,
     scaffold_mappings: list | None,
+    context: Dict[str, Any] | None = None,
 ) -> Tuple[Dict[int, AtomMapping], Dict[str, Any]]:
     """Build template coordinate constraints and a per-position report.
 
     Shared by conformer generation and the mapping dry-run endpoint so that the
     editor shows exactly what the job will apply. Raises ValueError for invalid
     mappings (unknown chain, empty selection, chain pairing errors).
+
+    ``context`` (optional) receives the template data the rebuild plan needs:
+    ``{"pdb_text", "chains": {chain_idx: {"chain_id", "offset", "slots", "slot_backbones",
+    "positions"}}}``.
 
     Report shape::
 
@@ -1193,6 +1412,8 @@ def build_template_mapping(
     """
     pdb_text, template_chains, _doc = get_template_chains(template_id)
     chains_by_id = {str(c.get("id")): c for c in template_chains or []}
+    if context is not None:
+        context.update({"pdb_text": pdb_text, "chains": {}})
 
     mapping_objs = get_mappings(scaffold_mappings or [])
     enabled = [sm for sm in mapping_objs if sm.enabled]
@@ -1232,6 +1453,11 @@ def build_template_mapping(
             manual_masks=sm.manual_masks or [],
         )
         atom_mappings_by_chain[chain_idx] = atom_mapping
+        if context is not None:
+            context["chains"][chain_idx] = {
+                "chain_id": str(sm.chain_id), "offset": int(sm.offset or 0), "slots": slots,
+                "slot_backbones": slot_backbones, "positions": positions,
+            }
 
         summary: Dict[str, int] = {}
         for pos in positions:
@@ -1261,6 +1487,34 @@ def build_template_mapping(
     return atom_mappings_by_chain, report
 
 
+def template_rebuild_plan(
+    rd_mol: Mol,
+    pp_mol: Molecule,
+    mapping_context: Dict[str, Any],
+    resolved: ResolvedOptions,
+) -> RebuildPlan:
+    """Local rebuild plan (plan §4.2–§4.5) for a mapping built with ``build_template_mapping(context=...)``."""
+    pdb_text = mapping_context["pdb_text"]
+    chain_maps = {
+        int(chain_idx): ChainMapping(
+            chain=int(chain_idx),
+            template_chain_id=c["chain_id"],
+            offset=c["offset"],
+            positions=c["positions"],
+            slot_backbones=c["slot_backbones"],
+            residues=extract_slot_residues(pdb_text, c["chain_id"], c["slots"]),
+        )
+        for chain_idx, c in mapping_context["chains"].items()
+    }
+    return build_rebuild_plan(
+        Chem.RemoveHs(rd_mol),
+        pp_mol,
+        chain_maps,
+        resolved.options.template,
+        backbone_by_chain=get_backbones(molecule=pp_mol, add_chirality=True),
+    )
+
+
 def template_mapping_report(
     biln: str,
     template_id: str,
@@ -1268,16 +1522,41 @@ def template_mapping_report(
     *,
     db_name: str = "pepedit",
     owner_id: str | None = None,
+    embedding_options: dict | None = None,
+    include_preflight: bool = True,
 ) -> Dict[str, Any]:
-    """Dry run of the template mapping (no embedding) for the editor pre-flight check."""
-    _rd_mol, pp_mol, pp_seq = get_molecule(biln, db_name=db_name, owner_id=owner_id)
+    """Dry run of the template mapping (no embedding) for the editor pre-flight check.
+
+    With ``include_preflight`` the report also carries ``preflight`` (bounds conflicts, cis
+    peptide bonds, resolved ``force_trans_amides``), computed as the job will (plan §5).
+
+    ``rebuild_plan`` describes what the local rebuild mode does with this mapping: the action
+    per residue, the fragments with their boundary atoms, anchors, caps and crosslinks, and the
+    mode it routes to (plan §4). Template jobs follow it by default (decision Q26).
+    """
+    rd_mol, pp_mol, pp_seq = get_molecule(biln, db_name=db_name, owner_id=owner_id)
     n_chains = pp_seq.s_chains["s_nChains"]
-    _mappings, report = build_template_mapping(
+    context: Dict[str, Any] = {}
+    mappings, report = build_template_mapping(
         pp_mol=pp_mol,
         n_chains=n_chains,
         template_id=template_id,
         scaffold_mappings=scaffold_mappings,
+        context=context,
     )
+    plan_options = resolve_options(embedding_options, mode="local_rebuild")
+    try:
+        report["rebuild_plan"] = template_rebuild_plan(rd_mol, pp_mol, context, plan_options).to_dict()
+    except Exception as exc:  # noqa: BLE001 - the plan is additive; keep the mapping report usable
+        logger.exception("Rebuild plan failed")
+        report["rebuild_plan"] = None
+        report["rebuild_plan_error"] = str(exc)
+    if include_preflight:
+        resolved = resolve_options(embedding_options, mode="global_restrained")
+        anchors = {idx: pt for m in mappings.values() for idx, pt in m.position_map.items()}
+        report["preflight"] = (
+            template_preflight(Chem.AddHs(rd_mol), pp_mol, anchors, resolved) if anchors else None
+        )
     return report
 
 
@@ -1290,25 +1569,46 @@ def generate_conformer_from_template(
     ph_value: float = 7.4,
     db_name: str = "pepedit",
     owner_id: str | None = None,
-    embed_params: dict = {},
-    num_confs: int = 1,
-    mapping_ratios: List[Tuple[float, float]] = [
-        (1.0, 10),
-        (0.9, 10),
-        (0.8, 20),
-        (0.5, 50),
-    ],
+    embed_params: dict | None = None,
+    num_confs: int | None = None,
+    mapping_ratios: List[Tuple[float, int]] | None = None,
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
     report: Optional[dict] = None,
+    embedding_options: dict | None = None,
+    embed_log: EmbedLog | None = None,
 ):
     """Embed ``biln`` with backbone coordinates threaded from a stored template.
 
     ``report`` (optional) is filled with ``template_warnings``: unresolved slots,
     rejected backbone atoms and inconsistent breaks found while building the mapping.
+    ``embed_params``, ``num_confs`` and ``mapping_ratios`` are legacy inputs mapped onto the
+    options. Every embedding call is recorded in ``embed_log`` when given.
+
+    The job runs the local rebuild (mode A, plan §4) by default (decision Q26, PR 13), with
+    options resolved in mode ``local_rebuild``. ``embedding_options.template.template_mode =
+    "global_restrained"`` runs mode B instead (options resolved in that mode). Mode A falls back to mode B when the
+    rebuild plan routes there, or on a fragment failure with
+    ``template.on_fragment_failure = "fallback_global"``. ``report`` then also carries
+    ``rebuild_plan``, ``pipeline_mode``, ``local_rebuild`` (per-fragment summary),
+    ``validation`` (final checks) and, when any, ``warnings``.
+
+    A failed mode B job runs mode A once when the client sends
+    ``template.fallback_to_local_rebuild = true`` explicitly (decision Q21). Neither fallback
+    chains back.
     """
-    # Merge defaults + overrides without mutating caller input
-    embed_params = update_parameters(embed_params)
-    logger.info(f"Embedding parameters: {embed_params}")
+    legacy_inputs = {"embed_params": embed_params, "mapping_ratios": mapping_ratios, "num_confs": num_confs}
+    resolved = resolve_options(embedding_options, mode="global_restrained", **legacy_inputs)
+    resolved_a = (
+        resolve_options(embedding_options, mode="local_rebuild", **legacy_inputs)
+        if template_job_mode(resolved) == "local_rebuild" else None
+    )
+    fallback_to_a = resolved_a is None and local_rebuild_fallback_requested(resolved)
+    started = resolved_a or resolved
+    logger.info(
+        f"Embedding options ({started.mode}, {started.fingerprint}): "
+        f"{to_dict(started.options)['embedding']}"
+    )
+    _start_embed_log(embed_log, started)
 
     if progress_callback is not None:
         progress_callback({"stage": "setup", "message": "Setting up inputs"})
@@ -1344,11 +1644,13 @@ def generate_conformer_from_template(
     if progress_callback is not None:
         progress_callback({"stage": "mapping", "message": "Building template atom mappings"})
 
+    mapping_context: Dict[str, Any] | None = {} if (resolved_a is not None or fallback_to_a) else None
     atom_mappings_by_chain, mapping_report = build_template_mapping(
         pp_mol=pp_mol,
         n_chains=n_chains,
         template_id=template_id,
         scaffold_mappings=scaffold_mappings,
+        context=mapping_context,
     )
     template_warnings = mapping_report["warnings"]
 
@@ -1364,61 +1666,46 @@ def generate_conformer_from_template(
             "warnings": list(template_warnings),
         })
 
+    anchors: Dict[int, Point3D] = {
+        idx: p for m in atom_mappings_by_chain.values() for idx, p in m.position_map.items()
+    }
+
     ####### EMBEDDING ########
-    logger.info("Starting embedding process")
-    if progress_callback is not None:
-        progress_callback({"stage": "embedding", "message": "Starting iterative embedding"})
-    # Embedding parameters
-    parameters = set_parameters(
-        method=embed_params["method"](),
-        useRandomCoords=embed_params["use_random_coords"],
-        trackFailures=embed_params["track_failures"],
-        enforceChirality=embed_params["enforce_chirality"],
-        ignoreSmoothingFailures=embed_params["ignore_smoothing_failures"],
-        useBasicKnowledge=embed_params["use_basic_knowledge"],
-        timeout=embed_params["timeout"],
-        numThreads=embed_params["num_threads"],
-        bounds=embed_params["custom_bounds"],
-    )
-
-    # coord_maps list to drive iterative embedding
-    coord_maps = [m.position_map for m in atom_mappings_by_chain.values() if m.position_map]
-
-    if coord_maps:
-        result = embed_with_iterative_coordmap(
-            rd_mol,
-            coord_maps,
-            parameters=parameters,
-            mapping_ratios=mapping_ratios,
-            numConfs=num_confs,
-            progress_callback=progress_callback,
+    rebuilt = None
+    if resolved_a is not None:
+        rebuilt = _local_rebuild_job(
+            rd_mol, pp_mol, mapping_context, anchors, resolved_a, resolved,
+            report=report, embed_log=embed_log, progress_callback=progress_callback,
         )
+    if rebuilt is not None:
+        rd_mol, result = rebuilt, [0]
     else:
-        # Every template position is masked/unresolved: plain (unguided) embedding.
-        logger.info("No template anchors; embedding without coordinate constraints.")
-        result = iterative_embed(
-            rd_mol,
-            None,
-            parameters=parameters,
-            numConfs=num_confs,
-            progress_callback=progress_callback,
+        if report is not None:
+            report["pipeline_mode"] = "global_restrained"
+        result = _embed_global_restrained(
+            rd_mol, pp_mol, atom_mappings_by_chain, anchors, resolved,
+            report=report, embed_log=embed_log, progress_callback=progress_callback,
+            after_local_rebuild=resolved_a is not None,
         )
+        if not result and fallback_to_a:
+            # B -> A once (plan §5 Fallback); A never falls back to B again.
+            # The client asked for mode B (template_mode), which would route the plan back to B.
+            resolved_fb = resolve_options(
+                _with_template_mode(embedding_options, "local_rebuild"), mode="local_rebuild", **legacy_inputs)
+            _fallback_to_local(embed_log, resolved_fb)
+            rebuilt = _local_rebuild_job(
+                rd_mol, pp_mol, mapping_context, anchors, resolved_fb, resolved,
+                report=report, embed_log=embed_log, progress_callback=progress_callback,
+                after_global=True,
+            )
+            if rebuilt is not None:
+                rd_mol, result = rebuilt, [0]
 
     if not result:
         logger.error("Embedding failed for all conformers.")
         if progress_callback is not None:
             progress_callback({"stage": "failed", "message": "Embedding failed"})
         return None, None
-
-    # Superpose the result on the template frame (no-op without anchors).
-    if atom_mappings_by_chain:
-        ref_points = [
-            pair
-            for chain_idx in sorted(atom_mappings_by_chain)
-            for pair in atom_mappings_by_chain[chain_idx].ref_points
-        ]
-        for conf_id, rms in enumerate(align_conformers_to_points(rd_mol, ref_points)):
-            logger.info(f"RMSD after alignment (confId={conf_id}): {rms:.3f} Å")
 
     if no_hydrogens:
         logger.info("Removing hydrogens from the molecule")
@@ -1436,6 +1723,236 @@ def generate_conformer_from_template(
     if progress_callback is not None:
         progress_callback({"stage": "success", "message": "Done"})
     return result, rd_mol or None
+
+
+def _with_template_mode(embedding_options: dict | None, template_mode: str) -> dict:
+    """``embedding_options`` with ``template.template_mode`` replaced (the input is not modified)."""
+    options = dict(embedding_options or {})
+    options["template"] = {**(options.get("template") or {}), "template_mode": template_mode}
+    return options
+
+
+def _fallback_to_global(
+    embed_log: EmbedLog | None, resolved_b: ResolvedOptions, reason: str, **details: Any,
+) -> None:
+    logger.info(f"Local rebuild falls back to the global restrained mode ({reason})")
+    if embed_log is not None:
+        embed_log.fallback("local_rebuild", "global_restrained", reason)
+        embed_log.notice(
+            "fallback_options", mode=resolved_b.mode, fingerprint=resolved_b.fingerprint,
+            embedding=to_dict(resolved_b.options)["embedding"], **details,
+        )
+
+
+def _fallback_to_local(embed_log: EmbedLog | None, resolved_a: ResolvedOptions) -> None:
+    logger.info("Global restrained mode failed; falling back to the local rebuild mode")
+    if embed_log is not None:
+        embed_log.fallback("global_restrained", "local_rebuild", "global_restrained_failed")
+        embed_log.notice(
+            "fallback_options", mode=resolved_a.mode, fingerprint=resolved_a.fingerprint,
+            embedding=to_dict(resolved_a.options)["embedding"],
+        )
+
+
+def _local_rebuild_job(
+    rd_mol: Mol,
+    pp_mol: Molecule,
+    mapping_context: Dict[str, Any],
+    anchors: Dict[int, Point3D],
+    resolved_a: ResolvedOptions,
+    resolved_b: ResolvedOptions,
+    *,
+    report: Optional[dict],
+    embed_log: EmbedLog | None,
+    progress_callback: Callable[[dict[str, Any]], None] | None,
+    after_global: bool = False,
+) -> Mol | None:
+    """Mode A for a template job (plan §4.1). Returns the rebuilt molecule (same atoms as
+    ``rd_mol``, one conformer in the template frame), or ``None`` when the job must run mode B
+    (plan routing, or ``on_fragment_failure="fallback_global"``).
+
+    ``after_global``: A runs as the fallback of B and never falls back to B again; a plan
+    routed to B then returns ``None`` (the job fails) and a fragment failure is raised."""
+    if progress_callback is not None:
+        progress_callback({"stage": "planning", "message": "Building the local rebuild plan"})
+    plan = template_rebuild_plan(rd_mol, pp_mol, mapping_context, resolved_a)
+    plan_dict = plan.to_dict()
+    if report is not None:
+        report["rebuild_plan"] = plan_dict
+    if embed_log is not None:
+        embed_log.add({
+            "type": "rebuild_plan",
+            **{k: plan_dict[k] for k in ("mode", "route_reasons", "blocking", "n_residues", "n_targets",
+                                         "counts", "rebuild_fraction", "errors", "warnings")},
+            "fragments": [
+                {k: f[k] for k in ("fragment_id", "residues", "targets", "n_anchors", "synthetic_caps")}
+                for f in plan_dict["fragments"]
+            ],
+        })
+    if plan.mode != "local_rebuild":
+        if after_global:
+            if embed_log is not None:
+                embed_log.notice("fallback_not_chained", from_mode="local_rebuild", to="global_restrained",
+                                 reason="rebuild_plan_routing", route_reasons=plan.route_reasons)
+            return None
+        _fallback_to_global(embed_log, resolved_b, "rebuild_plan_routing", route_reasons=plan.route_reasons)
+        return None
+
+    preflight = template_preflight(rd_mol, pp_mol, anchors, resolved_a)
+    if report is not None:
+        report["preflight"] = preflight
+    if embed_log is not None:
+        embed_log.add({"type": "preflight", **preflight})
+    if progress_callback is not None:
+        progress_callback({
+            "stage": "embedding", "pipeline_mode": "local_rebuild",
+            "message": f"Rebuilding {plan_dict['n_targets']} residue(s) in {len(plan.fragments)} fragment(s)",
+        })
+    try:
+        result = run_local_rebuild(
+            rd_mol, plan, resolved_a, force_trans_amides=preflight["force_trans_amides"],
+            embed_log=embed_log, progress=progress_callback,
+        )
+    except FragmentRebuildError as exc:
+        if embed_log is not None:
+            embed_log.add({"type": "fragment_failure", "fragment_id": exc.fragment_id, "reason": exc.reason,
+                           "message": str(exc), "details": exc.details})
+        if resolved_a.options.template.on_fragment_failure == "fallback_global":
+            if after_global:
+                if embed_log is not None:
+                    embed_log.notice("fallback_not_chained", from_mode="local_rebuild", to="global_restrained",
+                                     reason="fragment_failure", fragment_id=exc.fragment_id)
+                raise
+            _fallback_to_global(embed_log, resolved_b, "fragment_failure",
+                                fragment_id=exc.fragment_id, failure=exc.reason)
+            return None
+        raise
+    if report is not None:
+        report["pipeline_mode"] = "local_rebuild"
+        report["local_rebuild"] = result.summary()
+        report["validation"] = result.validation
+        if result.warnings:
+            report["warnings"] = list(result.warnings)
+    return result.mol
+
+
+def _embed_global_restrained(
+    rd_mol: Mol,
+    pp_mol: Molecule,
+    atom_mappings_by_chain: Dict[int, AtomMapping],
+    anchors: Dict[int, Point3D],
+    resolved: ResolvedOptions,
+    *,
+    report: Optional[dict],
+    embed_log: EmbedLog | None,
+    progress_callback: Callable[[dict[str, Any]], None] | None,
+    after_local_rebuild: bool = False,
+):
+    """Mode B (plan §5) on ``rd_mol`` in place; returns the conformer ids (empty on failure).
+    ``after_local_rebuild``: B runs as the fallback of A and never falls back to A again."""
+    emb = resolved.options.embedding
+    logger.info("Starting embedding process")
+    if progress_callback is not None:
+        progress_callback({"stage": "embedding", "message": "Starting iterative embedding"})
+    schedule = [tuple(pair) for pair in emb.attempt_schedule]
+    tpl_opts = resolved.options.template
+
+    # Pre-flight checks (also returned by the mapping dry run) and resolved settings.
+    preflight = template_preflight(rd_mol, pp_mol, anchors, resolved)
+    force_trans = preflight["force_trans_amides"]
+    if report is not None:
+        report["preflight"] = preflight
+    if embed_log is not None:
+        embed_log.add({"type": "preflight", **preflight})
+    timeout_s = _resolve_timeout(resolved, rd_mol, embed_log)
+
+    # Template-consistent (or tolerance) bounds; RDKit's bounds API always forces trans
+    # amides, so they are skipped when the template has a cis peptide bond.
+    bounds_mat = None
+    use_tolerance = tpl_opts.restraint_mode == "bounds_tolerance"
+    if anchors and (tpl_opts.template_bounds or use_tolerance):
+        if not force_trans:
+            if embed_log is not None:
+                embed_log.notice("template_bounds_skipped", reason="cis peptide bond in the template")
+        else:
+            tolerances = (
+                [tpl_opts.bounds_tolerance * f for f in (1, 2, 4)] + [None] if use_tolerance else [None]
+            )
+            for tol in tolerances:
+                bounds_mat, info = template_bounds(
+                    rd_mol, anchors, tolerance=tol,
+                    use_macrocycle_14config=preflight["use_macrocycle_14config"],
+                )
+                if embed_log is not None:
+                    embed_log.notice("template_bounds", **info)
+                if bounds_mat is not None:
+                    break
+            use_tolerance = use_tolerance and bounds_mat is not None and info["tolerance"] is not None
+    elif use_tolerance and embed_log is not None:
+        embed_log.notice("restraint_mode_fallback", restraint_mode="coordmap", reason="no anchors")
+    if tpl_opts.restraint_mode == "bounds_tolerance" and not use_tolerance and embed_log is not None and anchors:
+        embed_log.notice("restraint_mode_fallback", restraint_mode="coordmap",
+                         reason="tolerance bounds unavailable (cis template or smoothing failure)")
+
+    runtime = _embedding_runtime(
+        resolved, embed_log, timeout_s=timeout_s, force_trans_amides=force_trans, bounds_mat=bounds_mat,
+    )
+    if tpl_opts.reject_stereo_mismatch:
+        reference_stereo = graph_stereo(rd_mol)
+
+        def _stereo_ok(mol, conf_id):
+            wrong = stereo_mismatches(mol, reference_stereo, conf_id)
+            return {"reason": "stereo_mismatch", "centres": wrong} if wrong else None
+
+        runtime["accept"] = _stereo_ok
+
+    # coord_maps list to drive iterative embedding, centred at the origin (the result is
+    # superposed back onto the template frame below).
+    coord_maps = center_coord_maps(
+        [m.position_map for m in atom_mappings_by_chain.values() if m.position_map]
+    )
+
+    if coord_maps and not use_tolerance:
+        result = embed_with_iterative_coordmap(
+            rd_mol,
+            coord_maps,
+            mapping_ratios=schedule,
+            numConfs=emb.num_conformers,
+            progress_callback=progress_callback,
+            **runtime,
+        )
+    else:
+        # Tolerance bounds only (the template geometry is in the bounds matrix), or every
+        # template position is masked/unresolved: embedding without coordMap.
+        if not coord_maps:
+            logger.info("No template anchors; embedding without coordinate constraints.")
+        result = iterative_embed(
+            rd_mol,
+            None,
+            mapping_ratios=schedule,
+            numConfs=emb.num_conformers,
+            progress_callback=progress_callback,
+            **runtime,
+        )
+
+    if not result and tpl_opts.fallback_to_local_rebuild and embed_log is not None and not after_local_rebuild:
+        # The B -> A fallback runs only when the client asks for it (decision Q21).
+        if resolved.sources.get("template.fallback_to_local_rebuild") != "user":
+            embed_log.notice("fallback_skipped", to="local_rebuild", reason="not_requested")
+
+    if not result:
+        return result
+
+    # Superpose the result on the template frame (no-op without anchors).
+    if atom_mappings_by_chain:
+        ref_points = [
+            pair
+            for chain_idx in sorted(atom_mappings_by_chain)
+            for pair in atom_mappings_by_chain[chain_idx].ref_points
+        ]
+        for conf_id, rms in enumerate(align_conformers_to_points(rd_mol, ref_points)):
+            logger.info(f"RMSD after alignment (confId={conf_id}): {rms:.3f} Å")
+    return result
 
 
 if __name__ == "__main__":

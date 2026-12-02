@@ -1,6 +1,6 @@
 from pathlib import Path
 import json
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request
 from datetime import datetime, timezone
 import uuid
 
@@ -8,11 +8,15 @@ from app.services.conformer_jobs_service import (
     create_job,
     delete_jobs,
     get_job,
+    get_job_log,
     list_jobs,
     serialize_job,
+    serialize_job_log,
     update_job,
     update_job_metadata,
 )
+from app.services import embedding_options_service
+from app.lib.embedding.options import MODES as EMBEDDING_MODES, OptionsValidationError
 from app.services import owners_service
 from app.tasks.celery_app import celery_app
 
@@ -44,6 +48,39 @@ def _error_response(message, status_code):
         ),
         status_code,
     )
+
+
+def _validation_error_response(exc: OptionsValidationError):
+    """400 listing every invalid option as ``{path, message}`` in ``data.errors``."""
+    return (
+        jsonify(
+            {
+                "status": "error",
+                "message": f"Invalid embedding options: {exc}",
+                "data": {"errors": exc.errors},
+                "meta": {
+                    "timestamp": datetime.now().isoformat() + "Z",
+                    "error_code": 400,
+                },
+            }
+        ),
+        400,
+    )
+
+
+def _validate_embedding_request(endpoint: str, payload: dict):
+    """Resolve the job's embedding options up front so invalid requests fail with 400."""
+    try:
+        embedding_options_service.resolve_request(
+            mode=embedding_options_service.ENDPOINT_MODES[endpoint],
+            embedding_options=payload.get("embedding_options"),
+            embed_params=payload.get("embed_params"),
+            mapping_ratios=payload.get("mapping_ratios"),
+            num_confs=payload.get("num_confs"),
+        )
+    except OptionsValidationError as exc:
+        return _validation_error_response(exc)
+    return None
 
 
 @bp.route("/status", methods=["GET"])
@@ -466,8 +503,11 @@ def generate_conformer():
       - biln (str, required): BILN sequence to build/optimize a 3D conformer for
       - db_name (str, optional): Mongo database name (default: "pepedit")
       - owner_id (str, optional): owner/user scope for monomer lookup
-      - embed_params (dict, optional): RDKit embedding params forwarded to the worker
-        (default: {"use_random_coords": True, "timeout": 50})
+      - embedding_options (dict, optional): conformer options (see
+        GET /api/core/molecules/embedding_options/schema); invalid options -> 400 with
+        ``data.errors`` = [{path, message}]
+      - embed_params (dict, optional): legacy RDKit parameters (use_random_coords, timeout,
+        enforce_chirality, num_threads, ... incl. camelCase aliases), mapped onto the options
 
     Query parameters:
       - no_hydrogens (bool, optional): omit hydrogens in output (default: true)
@@ -494,9 +534,11 @@ def generate_conformer():
 
     db_name = payload.get("db_name") or request.args.get("db_name") or "pepedit"
     owner_id = payload.get("owner_id") or request.args.get("owner_id")
-    embed_params = payload.get(
-        "embed_params", {"use_random_coords": True, "timeout": 50}
-    )
+    # No injected defaults: the options resolver applies the mode defaults (plan §3).
+    embed_params = payload.get("embed_params")
+    validation_error = _validate_embedding_request("generate_conformer", payload)
+    if validation_error is not None:
+        return validation_error
 
     # Session handling: use provided session_id or create a new one
     session_id = _get_session_id_from_request(payload)
@@ -933,6 +975,117 @@ def update_conformer_job(job_id: str):
     )
 
 
+@bp.route("/molecules/conformer_jobs/<job_id>/embed_log", methods=["GET"])
+def get_conformer_job_embed_log(job_id: str):
+    """Embedding log of a job: one entry per RDKit call, notices and summary.
+
+    Query params:
+      - session_id: str (via query, header X-Session-Id); required if the job has one
+      - db_name: str (default: pepedit)
+      - since_seq: int, only entries with a greater ``seq`` (live polling)
+      - download: 1/true, return the log as a JSON file attachment
+    """
+    db_name = request.args.get("db_name") or "pepedit"
+    session_id = _get_session_id_from_request()
+
+    since_seq = None
+    since_raw = request.args.get("since_seq")
+    if since_raw not in (None, ""):
+        try:
+            since_seq = int(since_raw)
+            if since_seq < 0:
+                raise ValueError
+        except ValueError:
+            return _error_response("'since_seq' must be a non-negative integer", 400)
+    download = str(request.args.get("download", "")).lower() in {"1", "true", "yes"}
+
+    try:
+        doc = get_job(job_id=job_id, db_name=db_name)
+    except Exception as exc:
+        logger.exception("Failed to fetch job")
+        return _error_response(f"Failed to fetch job: {exc}", 500)
+    if not doc:
+        return _error_response("Job not found", 404)
+    job_session_id = doc.get("session_id")
+    if job_session_id and job_session_id != session_id:
+        # Don't leak that the job exists
+        return _error_response("Job not found", 404)
+
+    try:
+        log_doc = get_job_log(job_id=job_id, db_name=db_name, since_seq=since_seq)
+    except Exception as exc:
+        logger.exception("Failed to fetch embedding log")
+        return _error_response(f"Failed to fetch embedding log: {exc}", 500)
+
+    if log_doc:
+        data = serialize_job_log(log_doc)
+    else:
+        # Queued jobs (or jobs created before logs existed) have no log yet.
+        data = {"job_id": job_id, "outcome": None, "summary": None, "total_entries": 0,
+                "truncated": False, "entries": []}
+    data["job_state"] = doc.get("state")
+
+    if download:
+        return Response(
+            json.dumps(data, indent=2, default=str),
+            mimetype="application/json",
+            headers={"Content-Disposition": f'attachment; filename="pepedit-embed-log-{job_id}.json"'},
+        )
+    return (
+        jsonify({"status": "success", "data": data, "meta": {"timestamp": datetime.now().isoformat() + "Z"}}),
+        200,
+    )
+
+
+@bp.route("/molecules/embedding_options/schema", methods=["GET"])
+def embedding_options_schema():
+    """JSON schema, per-mode defaults, presets and failure-cause glossary for the options form."""
+    payload = embedding_options_service.schema_payload()
+    etag = embedding_options_service.schema_etag(payload)
+    if request.if_none_match and request.if_none_match.contains(etag):
+        response = Response(status=304)
+        response.set_etag(etag)
+        return response
+    response = jsonify({"status": "success", "data": payload, "meta": {"timestamp": datetime.now().isoformat() + "Z"}})
+    response.set_etag(etag)
+    response.headers["Cache-Control"] = "public, max-age=300"
+    return response, 200
+
+
+@bp.route("/molecules/embedding_options/validate", methods=["POST"])
+def validate_embedding_options():
+    """Resolve options without starting a job.
+
+    Body: ``mode`` (no_template | global_restrained | local_rebuild) or ``endpoint``
+    (generate_conformer | generate_3d_from_template), plus the job fields
+    ``embedding_options``, ``embed_params``, ``mapping_ratios``, ``num_confs``.
+    Returns the resolved options, the source of every value, notices and the fingerprint;
+    400 with ``data.errors`` when invalid.
+    """
+    body = request.get_json(silent=True) or {}
+    mode = body.get("mode") or embedding_options_service.ENDPOINT_MODES.get(body.get("endpoint") or "")
+    if mode not in EMBEDDING_MODES:
+        return _error_response(
+            f"Provide 'mode' ({', '.join(EMBEDDING_MODES)}) or 'endpoint' "
+            f"({', '.join(embedding_options_service.ENDPOINT_MODES)})",
+            400,
+        )
+    try:
+        resolved = embedding_options_service.resolve_request(
+            mode=mode,
+            embedding_options=body.get("embedding_options"),
+            embed_params=body.get("embed_params"),
+            mapping_ratios=body.get("mapping_ratios"),
+            num_confs=body.get("num_confs"),
+        )
+    except OptionsValidationError as exc:
+        return _validation_error_response(exc)
+    return (
+        jsonify({"status": "success", "data": resolved.to_dict(), "meta": {"timestamp": datetime.now().isoformat() + "Z"}}),
+        200,
+    )
+
+
 @bp.route("/molecules/template_mapping_report", methods=["POST"])
 def template_mapping_report():
     """Dry run of a template mapping (no embedding).
@@ -941,6 +1094,15 @@ def template_mapping_report():
     (constrained, partial, unresolved, masked...) with issues such as rejected
     backbone atoms, chirality mismatches or backbone breaks between bonded
     designed residues. Same body as ``/molecules/generate_3d_from_template``.
+
+    The report also contains ``preflight`` (unless ``"preflight": false``): anchor pairs whose
+    template distance conflicts with RDKit's default bounds, cis peptide bonds of the template,
+    the resolved ``force_trans_amides`` and the template's distance from the origin.
+
+    ``rebuild_plan`` describes the local rebuild of this mapping: the action per designed
+    residue, the fragments (boundary atoms, anchors, caps, crosslinks) and the mode it routes to.
+    ``embedding_options.template`` (``flank_size``, ``anchor_atom_set``, ``max_rebuild_fraction``,
+    ``template_mode``) applies.
 
     HTTPIE example:
         http POST :5000/api/core/molecules/template_mapping_report biln="A-A-A" \
@@ -970,7 +1132,11 @@ def template_mapping_report():
             payload.get("scaffold_mappings"),
             db_name=db_name,
             owner_id=owner_id,
+            embedding_options=payload.get("embedding_options"),
+            include_preflight=payload.get("preflight", True) is not False,
         )
+    except OptionsValidationError as exc:
+        return _validation_error_response(exc)
     except ValueError as exc:
         return _error_response(str(exc), 400)
     except Exception as exc:
@@ -1002,9 +1168,11 @@ def generate_conformer_from_template():
         return _error_response("Missing 'template_id'", 400)
 
     scaffold_mappings = payload.get("scaffold_mappings")
-    embed_params = payload.get(
-        "embed_params", {"use_random_coords": True, "timeout": 50}
-    )
+    # No injected defaults: the options resolver applies the mode defaults (plan §3).
+    embed_params = payload.get("embed_params")
+    validation_error = _validate_embedding_request("generate_3d_from_template", payload)
+    if validation_error is not None:
+        return validation_error
 
     db_name = payload.get("db_name") or request.args.get("db_name") or "pepedit"
     owner_id = payload.get("owner_id") or request.args.get("owner_id")

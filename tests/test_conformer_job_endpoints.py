@@ -69,10 +69,13 @@ class _FakeDB:
     def __init__(self, coll, owner_coll=None):
         self._coll = coll
         self._owner_coll = owner_coll or _FakeCollection()
+        self._logs = _FakeCollection()
 
     def __getitem__(self, name):
         if name == svc.CONFORMER_JOBS_COLLECTION:
             return self._coll
+        if name == svc.CONFORMER_JOB_LOGS_COLLECTION:
+            return self._logs
         if name == owners_service.OWNER_IDS_COLLECTION:
             return self._owner_coll
         return self._coll

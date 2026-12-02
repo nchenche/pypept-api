@@ -1,0 +1,4 @@
+{"n": 40, "disulfide": true, "enforce_chirality": false, "seed": 11, "cid": 0, "s": 96.9, "atoms": 677, "fails": {}}
+{"n": 40, "disulfide": true, "enforce_chirality": true, "seed": 11, "cid": 0, "s": 220.3, "atoms": 677, "fails": {"FINAL_CHIRAL_BOUNDS": 1}}
+{"n": 40, "disulfide": true, "enforce_chirality": false, "seed": 12, "cid": 0, "s": 237.9, "atoms": 677, "fails": {"LINEAR_DOUBLE_BOND": 1}}
+{"n": 40, "disulfide": true, "enforce_chirality": true, "seed": 12, "cid": 0, "s": 259.7, "atoms": 677, "fails": {"LINEAR_DOUBLE_BOND": 1}}

@@ -1,0 +1,1106 @@
+{
+ "meta": {
+  "label": "ss-l10-recheck",
+  "date": "2026-12-01T10:57:09+00:00",
+  "git_commit": "e79ba83",
+  "rdkit": "2025.09.1",
+  "python": "3.10.12",
+  "cpu_count": 32,
+  "jobs": 16,
+  "seeds": [
+   3,
+   4,
+   5,
+   6
+  ],
+  "max_wall_s": 300.0,
+  "embed_params": null,
+  "scenarios": {
+   "SS-legacy": {
+    "embedding": {
+     "ss_method": "legacy"
+    }
+   },
+   "SS-ideal": {
+    "embedding": {
+     "ss_method": "ideal_segments"
+    }
+   }
+  },
+  "filter": "^ss-L10-ss-(H|halfH)$",
+  "planned_runs": 16,
+  "template_errors": {},
+  "templates": {},
+  "complete": true,
+  "finished_runs": 16
+ },
+ "cases": [
+  {
+   "id": "ss-L10-ss-H",
+   "kind": "ss",
+   "biln": "A-C(1,3)-L-K-R-L-C(1,3)-A-P-Q",
+   "length": 10,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "disulfide",
+    "pro",
+    "ss_H"
+   ],
+   "template": null,
+   "ss": "HHHHHHHHHH"
+  },
+  {
+   "id": "ss-L10-ss-halfH",
+   "kind": "ss",
+   "biln": "A-C(1,3)-L-K-R-L-C(1,3)-A-P-Q",
+   "length": 10,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "disulfide",
+    "pro",
+    "ss_halfH"
+   ],
+   "template": null,
+   "ss": "HHHHH-----"
+  }
+ ],
+ "summary": [
+  {
+   "row": "ss-L10-ss-H [SS-legacy]",
+   "case_id": "ss-L10-ss-H",
+   "scenario": "SS-legacy",
+   "kind": "ss",
+   "length": 10,
+   "variant": "native",
+   "runs": 4,
+   "success": 4,
+   "outcomes": {
+    "success": 4
+   },
+   "median_time_s": 8.186,
+   "max_time_s": 33.274,
+   "median_time_success_s": 8.186,
+   "median_calls": 2.0,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": 1.5,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 228.55,
+   "pipeline_modes": {},
+   "validation_passed": null,
+   "top_failure_causes": {
+    "ETK_MINIMIZATION": 25,
+    "FINAL_CHIRAL_BOUNDS": 1,
+    "LINEAR_DOUBLE_BOND": 1
+   },
+   "ss_helix_hbonds": "0/4",
+   "ss_helix_fraction_ok": 0.0,
+   "ss_median_phi_psi_mae": 42.48,
+   "ss_max_phi_psi_max": 171.15,
+   "ss_median_heavy_clashes": 5.0,
+   "ss_max_stereo_inverted": 1,
+   "ss_segments": [
+    "H2-6",
+    "H7-10"
+   ],
+   "ss_dropped": []
+  },
+  {
+   "row": "ss-L10-ss-H [SS-ideal]",
+   "case_id": "ss-L10-ss-H",
+   "scenario": "SS-ideal",
+   "kind": "ss",
+   "length": 10,
+   "variant": "native",
+   "runs": 4,
+   "success": 4,
+   "outcomes": {
+    "success": 4
+   },
+   "median_time_s": 3.435,
+   "max_time_s": 3.557,
+   "median_time_success_s": 3.435,
+   "median_calls": 1.0,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 228.55,
+   "pipeline_modes": {},
+   "validation_passed": null,
+   "top_failure_causes": {},
+   "ss_helix_hbonds": null,
+   "ss_helix_fraction_ok": null,
+   "ss_median_phi_psi_mae": 0.0,
+   "ss_max_phi_psi_max": 0.0,
+   "ss_median_heavy_clashes": 0.5,
+   "ss_max_stereo_inverted": 0,
+   "ss_segments": [
+    "H7-10"
+   ],
+   "ss_dropped": [
+    "H1-1 (too_short)",
+    "H2-6 (conflict)"
+   ]
+  },
+  {
+   "row": "ss-L10-ss-halfH [SS-legacy]",
+   "case_id": "ss-L10-ss-halfH",
+   "scenario": "SS-legacy",
+   "kind": "ss",
+   "length": 10,
+   "variant": "native",
+   "runs": 4,
+   "success": 4,
+   "outcomes": {
+    "success": 4
+   },
+   "median_time_s": 4.938,
+   "max_time_s": 5.79,
+   "median_time_success_s": 4.938,
+   "median_calls": 2.0,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": 1.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 228.55,
+   "pipeline_modes": {},
+   "validation_passed": null,
+   "top_failure_causes": {
+    "FINAL_CHIRAL_BOUNDS": 1,
+    "LINEAR_DOUBLE_BOND": 1
+   },
+   "ss_helix_hbonds": null,
+   "ss_helix_fraction_ok": null,
+   "ss_median_phi_psi_mae": 69.02,
+   "ss_max_phi_psi_max": 171.15,
+   "ss_median_heavy_clashes": 2.5,
+   "ss_max_stereo_inverted": 0,
+   "ss_segments": [
+    "H2-5"
+   ],
+   "ss_dropped": []
+  },
+  {
+   "row": "ss-L10-ss-halfH [SS-ideal]",
+   "case_id": "ss-L10-ss-halfH",
+   "scenario": "SS-ideal",
+   "kind": "ss",
+   "length": 10,
+   "variant": "native",
+   "runs": 4,
+   "success": 4,
+   "outcomes": {
+    "success": 4
+   },
+   "median_time_s": 3.164,
+   "max_time_s": 5.265,
+   "median_time_success_s": 3.164,
+   "median_calls": 1.0,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 228.8,
+   "pipeline_modes": {},
+   "validation_passed": null,
+   "top_failure_causes": {},
+   "ss_helix_hbonds": null,
+   "ss_helix_fraction_ok": null,
+   "ss_median_phi_psi_mae": 0.0,
+   "ss_max_phi_psi_max": 0.0,
+   "ss_median_heavy_clashes": 0.5,
+   "ss_max_stereo_inverted": 0,
+   "ss_segments": [
+    "H2-5"
+   ],
+   "ss_dropped": [
+    "H1-1 (too_short)"
+   ]
+  }
+ ],
+ "runs": [
+  {
+   "case_id": "ss-L10-ss-H",
+   "seed": 3,
+   "ss_quality": {
+    "method": "legacy",
+    "conf_id": -1,
+    "segments": [
+     {
+      "chain": 0,
+      "residues": "H2-6"
+     },
+     {
+      "chain": 0,
+      "residues": "H7-10"
+     }
+    ],
+    "dropped": [],
+    "helix_hbonds": {
+     "n": 1,
+     "ok": 0,
+     "fraction_ok": 0.0,
+     "mean": 4.68
+    },
+    "phi_psi": {
+     "n": 14,
+     "mae": 46.13,
+     "max": 149.01
+    },
+    "heavy_clashes": 8,
+    "stereo_inverted": 1
+   },
+   "wall_s": 11.062,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 1,
+    "clashes": 3,
+    "min_contact_ratio": 0.837
+   },
+   "progress_events": 14,
+   "n_calls": 2,
+   "peak_rss_mb": 228.1,
+   "scenario": "SS-legacy",
+   "process_s": 13.199,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 10.735,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "ETK_MINIMIZATION": 3,
+     "FINAL_CHIRAL_BOUNDS": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/ss-L10-ss-H-SS-legacy-s3-1796122629300230853/child.log"
+  },
+  {
+   "case_id": "ss-L10-ss-H",
+   "seed": 4,
+   "ss_quality": {
+    "method": "legacy",
+    "conf_id": -1,
+    "segments": [
+     {
+      "chain": 0,
+      "residues": "H2-6"
+     },
+     {
+      "chain": 0,
+      "residues": "H7-10"
+     }
+    ],
+    "dropped": [],
+    "helix_hbonds": {
+     "n": 1,
+     "ok": 0,
+     "fraction_ok": 0.0,
+     "mean": 5.78
+    },
+    "phi_psi": {
+     "n": 14,
+     "mae": 56.88,
+     "max": 171.15
+    },
+    "heavy_clashes": 2,
+    "stereo_inverted": 0
+   },
+   "wall_s": 5.311,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.07
+   },
+   "progress_events": 10,
+   "n_calls": 2,
+   "peak_rss_mb": 229.0,
+   "scenario": "SS-legacy",
+   "process_s": 7.539,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 4.995,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/ss-L10-ss-H-SS-legacy-s4-1796122629300659930/child.log"
+  },
+  {
+   "case_id": "ss-L10-ss-H",
+   "seed": 5,
+   "ss_quality": {
+    "method": "legacy",
+    "conf_id": -1,
+    "segments": [
+     {
+      "chain": 0,
+      "residues": "H2-6"
+     },
+     {
+      "chain": 0,
+      "residues": "H7-10"
+     }
+    ],
+    "dropped": [],
+    "helix_hbonds": {
+     "n": 1,
+     "ok": 0,
+     "fraction_ok": 0.0,
+     "mean": 5.36
+    },
+    "phi_psi": {
+     "n": 14,
+     "mae": 38.83,
+     "max": 123.76
+    },
+    "heavy_clashes": 29,
+    "stereo_inverted": 0
+   },
+   "wall_s": 33.274,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 19,
+    "min_contact_ratio": 0.51
+   },
+   "progress_events": 58,
+   "n_calls": 13,
+   "peak_rss_mb": 228.4,
+   "scenario": "SS-legacy",
+   "process_s": 35.379,
+   "calls": {
+    "n_calls": 13,
+    "embed_s": 32.947,
+    "failed_calls": 11,
+    "bounds_inconsistent_calls": 11,
+    "failure_totals": {
+     "ETK_MINIMIZATION": 22,
+     "LINEAR_DOUBLE_BOND": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/ss-L10-ss-H-SS-legacy-s5-1796122629301989854/child.log"
+  },
+  {
+   "case_id": "ss-L10-ss-H",
+   "seed": 6,
+   "ss_quality": {
+    "method": "legacy",
+    "conf_id": -1,
+    "segments": [
+     {
+      "chain": 0,
+      "residues": "H2-6"
+     },
+     {
+      "chain": 0,
+      "residues": "H7-10"
+     }
+    ],
+    "dropped": [],
+    "helix_hbonds": {
+     "n": 1,
+     "ok": 0,
+     "fraction_ok": 0.0,
+     "mean": 4.24
+    },
+    "phi_psi": {
+     "n": 14,
+     "mae": 30.93,
+     "max": 80.87
+    },
+    "heavy_clashes": 0,
+    "stereo_inverted": 0
+   },
+   "wall_s": 4.112,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.144
+   },
+   "progress_events": 9,
+   "n_calls": 2,
+   "peak_rss_mb": 228.7,
+   "scenario": "SS-legacy",
+   "process_s": 6.233,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 3.823,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/ss-L10-ss-H-SS-legacy-s6-1796122629303277405/child.log"
+  },
+  {
+   "case_id": "ss-L10-ss-H",
+   "seed": 3,
+   "ss_quality": {
+    "method": "ideal_segments",
+    "conf_id": -1,
+    "segments": [
+     {
+      "chain": 0,
+      "residues": "H7-10"
+     }
+    ],
+    "dropped": [
+     {
+      "chain": 0,
+      "residues": "H1-1",
+      "reason": "too_short"
+     },
+     {
+      "chain": 0,
+      "residues": "H2-6",
+      "reason": "conflict"
+     }
+    ],
+    "helix_hbonds": {
+     "n": 0,
+     "ok": 0,
+     "fraction_ok": null,
+     "mean": null
+    },
+    "phi_psi": {
+     "n": 6,
+     "mae": 0.0,
+     "max": 0.0
+    },
+    "heavy_clashes": 1,
+    "stereo_inverted": 0
+   },
+   "wall_s": 3.52,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.072
+   },
+   "progress_events": 11,
+   "n_calls": 1,
+   "peak_rss_mb": 228.5,
+   "scenario": "SS-ideal",
+   "process_s": 5.737,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 3.156,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/ss-L10-ss-H-SS-ideal-s3-1796122629305534680/child.log"
+  },
+  {
+   "case_id": "ss-L10-ss-H",
+   "seed": 4,
+   "ss_quality": {
+    "method": "ideal_segments",
+    "conf_id": -1,
+    "segments": [
+     {
+      "chain": 0,
+      "residues": "H7-10"
+     }
+    ],
+    "dropped": [
+     {
+      "chain": 0,
+      "residues": "H1-1",
+      "reason": "too_short"
+     },
+     {
+      "chain": 0,
+      "residues": "H2-6",
+      "reason": "conflict"
+     }
+    ],
+    "helix_hbonds": {
+     "n": 0,
+     "ok": 0,
+     "fraction_ok": null,
+     "mean": null
+    },
+    "phi_psi": {
+     "n": 6,
+     "mae": 0.0,
+     "max": 0.0
+    },
+    "heavy_clashes": 0,
+    "stereo_inverted": 0
+   },
+   "wall_s": 2.834,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.231
+   },
+   "progress_events": 10,
+   "n_calls": 1,
+   "peak_rss_mb": 228.6,
+   "scenario": "SS-ideal",
+   "process_s": 5.331,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 2.384,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/ss-L10-ss-H-SS-ideal-s4-1796122629307205875/child.log"
+  },
+  {
+   "case_id": "ss-L10-ss-H",
+   "seed": 5,
+   "ss_quality": {
+    "method": "ideal_segments",
+    "conf_id": -1,
+    "segments": [
+     {
+      "chain": 0,
+      "residues": "H7-10"
+     }
+    ],
+    "dropped": [
+     {
+      "chain": 0,
+      "residues": "H1-1",
+      "reason": "too_short"
+     },
+     {
+      "chain": 0,
+      "residues": "H2-6",
+      "reason": "conflict"
+     }
+    ],
+    "helix_hbonds": {
+     "n": 0,
+     "ok": 0,
+     "fraction_ok": null,
+     "mean": null
+    },
+    "phi_psi": {
+     "n": 6,
+     "mae": 0.0,
+     "max": 0.0
+    },
+    "heavy_clashes": 0,
+    "stereo_inverted": 0
+   },
+   "wall_s": 3.557,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.126
+   },
+   "progress_events": 11,
+   "n_calls": 1,
+   "peak_rss_mb": 228.9,
+   "scenario": "SS-ideal",
+   "process_s": 5.985,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 3.198,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/ss-L10-ss-H-SS-ideal-s5-1796122629308171096/child.log"
+  },
+  {
+   "case_id": "ss-L10-ss-H",
+   "seed": 6,
+   "ss_quality": {
+    "method": "ideal_segments",
+    "conf_id": -1,
+    "segments": [
+     {
+      "chain": 0,
+      "residues": "H7-10"
+     }
+    ],
+    "dropped": [
+     {
+      "chain": 0,
+      "residues": "H1-1",
+      "reason": "too_short"
+     },
+     {
+      "chain": 0,
+      "residues": "H2-6",
+      "reason": "conflict"
+     }
+    ],
+    "helix_hbonds": {
+     "n": 0,
+     "ok": 0,
+     "fraction_ok": null,
+     "mean": null
+    },
+    "phi_psi": {
+     "n": 6,
+     "mae": 0.0,
+     "max": 0.0
+    },
+    "heavy_clashes": 1,
+    "stereo_inverted": 0
+   },
+   "wall_s": 3.35,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.069
+   },
+   "progress_events": 10,
+   "n_calls": 1,
+   "peak_rss_mb": 228.0,
+   "scenario": "SS-ideal",
+   "process_s": 5.785,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 2.977,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/ss-L10-ss-H-SS-ideal-s6-1796122629309733793/child.log"
+  },
+  {
+   "case_id": "ss-L10-ss-halfH",
+   "seed": 3,
+   "ss_quality": {
+    "method": "legacy",
+    "conf_id": -1,
+    "segments": [
+     {
+      "chain": 0,
+      "residues": "H2-5"
+     }
+    ],
+    "dropped": [],
+    "helix_hbonds": {
+     "n": 0,
+     "ok": 0,
+     "fraction_ok": null,
+     "mean": null
+    },
+    "phi_psi": {
+     "n": 6,
+     "mae": 86.19,
+     "max": 149.01
+    },
+    "heavy_clashes": 4,
+    "stereo_inverted": 0
+   },
+   "wall_s": 5.507,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 2,
+    "min_contact_ratio": 0.919
+   },
+   "progress_events": 9,
+   "n_calls": 2,
+   "peak_rss_mb": 228.7,
+   "scenario": "SS-legacy",
+   "process_s": 7.639,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 5.232,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "FINAL_CHIRAL_BOUNDS": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/ss-L10-ss-halfH-SS-legacy-s3-1796122629310649238/child.log"
+  },
+  {
+   "case_id": "ss-L10-ss-halfH",
+   "seed": 4,
+   "ss_quality": {
+    "method": "legacy",
+    "conf_id": -1,
+    "segments": [
+     {
+      "chain": 0,
+      "residues": "H2-5"
+     }
+    ],
+    "dropped": [],
+    "helix_hbonds": {
+     "n": 0,
+     "ok": 0,
+     "fraction_ok": null,
+     "mean": null
+    },
+    "phi_psi": {
+     "n": 6,
+     "mae": 108.51,
+     "max": 171.15
+    },
+    "heavy_clashes": 0,
+    "stereo_inverted": 0
+   },
+   "wall_s": 4.368,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.158
+   },
+   "progress_events": 9,
+   "n_calls": 2,
+   "peak_rss_mb": 229.0,
+   "scenario": "SS-legacy",
+   "process_s": 6.581,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 4.073,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/ss-L10-ss-halfH-SS-legacy-s4-1796122629311786107/child.log"
+  },
+  {
+   "case_id": "ss-L10-ss-halfH",
+   "seed": 5,
+   "ss_quality": {
+    "method": "legacy",
+    "conf_id": -1,
+    "segments": [
+     {
+      "chain": 0,
+      "residues": "H2-5"
+     }
+    ],
+    "dropped": [],
+    "helix_hbonds": {
+     "n": 0,
+     "ok": 0,
+     "fraction_ok": null,
+     "mean": null
+    },
+    "phi_psi": {
+     "n": 6,
+     "mae": 49.9,
+     "max": 70.97
+    },
+    "heavy_clashes": 6,
+    "stereo_inverted": 0
+   },
+   "wall_s": 5.79,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 4,
+    "min_contact_ratio": 0.262
+   },
+   "progress_events": 9,
+   "n_calls": 2,
+   "peak_rss_mb": 228.4,
+   "scenario": "SS-legacy",
+   "process_s": 7.987,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 5.528,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "LINEAR_DOUBLE_BOND": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/ss-L10-ss-halfH-SS-legacy-s5-1796122629315016147/child.log"
+  },
+  {
+   "case_id": "ss-L10-ss-halfH",
+   "seed": 6,
+   "ss_quality": {
+    "method": "legacy",
+    "conf_id": -1,
+    "segments": [
+     {
+      "chain": 0,
+      "residues": "H2-5"
+     }
+    ],
+    "dropped": [],
+    "helix_hbonds": {
+     "n": 0,
+     "ok": 0,
+     "fraction_ok": null,
+     "mean": null
+    },
+    "phi_psi": {
+     "n": 6,
+     "mae": 51.85,
+     "max": 80.87
+    },
+    "heavy_clashes": 1,
+    "stereo_inverted": 0
+   },
+   "wall_s": 4.282,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.087
+   },
+   "progress_events": 9,
+   "n_calls": 2,
+   "peak_rss_mb": 228.4,
+   "scenario": "SS-legacy",
+   "process_s": 6.584,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 3.971,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/ss-L10-ss-halfH-SS-legacy-s6-1796122629317264830/child.log"
+  },
+  {
+   "case_id": "ss-L10-ss-halfH",
+   "seed": 3,
+   "ss_quality": {
+    "method": "ideal_segments",
+    "conf_id": -1,
+    "segments": [
+     {
+      "chain": 0,
+      "residues": "H2-5"
+     }
+    ],
+    "dropped": [
+     {
+      "chain": 0,
+      "residues": "H1-1",
+      "reason": "too_short"
+     }
+    ],
+    "helix_hbonds": {
+     "n": 0,
+     "ok": 0,
+     "fraction_ok": null,
+     "mean": null
+    },
+    "phi_psi": {
+     "n": 6,
+     "mae": 0.0,
+     "max": 0.0
+    },
+    "heavy_clashes": 0,
+    "stereo_inverted": 0
+   },
+   "wall_s": 2.773,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.155
+   },
+   "progress_events": 10,
+   "n_calls": 1,
+   "peak_rss_mb": 228.8,
+   "scenario": "SS-ideal",
+   "process_s": 5.08,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 2.306,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/ss-L10-ss-halfH-SS-ideal-s3-1796122629319172791/child.log"
+  },
+  {
+   "case_id": "ss-L10-ss-halfH",
+   "seed": 4,
+   "ss_quality": {
+    "method": "ideal_segments",
+    "conf_id": -1,
+    "segments": [
+     {
+      "chain": 0,
+      "residues": "H2-5"
+     }
+    ],
+    "dropped": [
+     {
+      "chain": 0,
+      "residues": "H1-1",
+      "reason": "too_short"
+     }
+    ],
+    "helix_hbonds": {
+     "n": 0,
+     "ok": 0,
+     "fraction_ok": null,
+     "mean": null
+    },
+    "phi_psi": {
+     "n": 6,
+     "mae": 0.0,
+     "max": 0.0
+    },
+    "heavy_clashes": 1,
+    "stereo_inverted": 0
+   },
+   "wall_s": 3.396,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.151
+   },
+   "progress_events": 11,
+   "n_calls": 1,
+   "peak_rss_mb": 229.5,
+   "scenario": "SS-ideal",
+   "process_s": 5.632,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 3.022,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/ss-L10-ss-halfH-SS-ideal-s4-1796122629320580606/child.log"
+  },
+  {
+   "case_id": "ss-L10-ss-halfH",
+   "seed": 5,
+   "ss_quality": {
+    "method": "ideal_segments",
+    "conf_id": -1,
+    "segments": [
+     {
+      "chain": 0,
+      "residues": "H2-5"
+     }
+    ],
+    "dropped": [
+     {
+      "chain": 0,
+      "residues": "H1-1",
+      "reason": "too_short"
+     }
+    ],
+    "helix_hbonds": {
+     "n": 0,
+     "ok": 0,
+     "fraction_ok": null,
+     "mean": null
+    },
+    "phi_psi": {
+     "n": 6,
+     "mae": 0.0,
+     "max": 0.0
+    },
+    "heavy_clashes": 0,
+    "stereo_inverted": 0
+   },
+   "wall_s": 5.265,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     9
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.124
+   },
+   "progress_events": 12,
+   "n_calls": 1,
+   "peak_rss_mb": 228.8,
+   "scenario": "SS-ideal",
+   "process_s": 7.537,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 4.864,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/ss-L10-ss-halfH-SS-ideal-s5-1796122629322384731/child.log"
+  },
+  {
+   "case_id": "ss-L10-ss-halfH",
+   "seed": 6,
+   "ss_quality": {
+    "method": "ideal_segments",
+    "conf_id": -1,
+    "segments": [
+     {
+      "chain": 0,
+      "residues": "H2-5"
+     }
+    ],
+    "dropped": [
+     {
+      "chain": 0,
+      "residues": "H1-1",
+      "reason": "too_short"
+     }
+    ],
+    "helix_hbonds": {
+     "n": 0,
+     "ok": 0,
+     "fraction_ok": null,
+     "mean": null
+    },
+    "phi_psi": {
+     "n": 6,
+     "mae": 0.0,
+     "max": 0.0
+    },
+    "heavy_clashes": 2,
+    "stereo_inverted": 0
+   },
+   "wall_s": 2.933,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 2,
+    "min_contact_ratio": 0.869
+   },
+   "progress_events": 10,
+   "n_calls": 1,
+   "peak_rss_mb": 228.5,
+   "scenario": "SS-ideal",
+   "process_s": 5.38,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 2.554,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/ss-L10-ss-halfH-SS-ideal-s6-1796122629323148130/child.log"
+  }
+ ]
+}

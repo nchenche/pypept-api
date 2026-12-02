@@ -1,0 +1,3928 @@
+{
+ "meta": {
+  "label": "after-pr6",
+  "date": "2026-11-13T15:31:24+00:00",
+  "git_commit": "2982ae0+dirty(app)",
+  "rdkit": "2025.09.1",
+  "python": "3.10.12",
+  "cpu_count": 32,
+  "jobs": 16,
+  "seeds": [
+   1,
+   2,
+   3
+  ],
+  "max_wall_s": 1800.0,
+  "embed_params": null,
+  "filter": "^(8FLQ_P|L30|L40)-",
+  "planned_runs": 84,
+  "template_errors": {},
+  "templates": {
+   "pdb-8FLQ": {
+    "pdb_id": "8FLQ"
+   },
+   "self-L30-cis": {
+    "seed": 42,
+    "pro_omega_deg": -1.4,
+    "method": "ETKDGv3 + restrained MMFF/UFF relax"
+   },
+   "self-L30-trans": {
+    "seed": 42,
+    "pro_omega_deg": -175.0,
+    "method": "ETKDGv3 + restrained MMFF/UFF relax"
+   },
+   "self-L40-cis": {
+    "seed": 44,
+    "embed_s": 1073.1,
+    "attempt_timeout_s": 300.0,
+    "pro_omega_deg": 2.7,
+    "method": "ETKDGv3 + restrained MMFF/UFF relax"
+   },
+   "self-L40-trans": {
+    "seed": 45,
+    "embed_s": 1326.1,
+    "attempt_timeout_s": 300.0,
+    "pro_omega_deg": -178.4,
+    "method": "ETKDGv3 + restrained MMFF/UFF relax"
+   }
+  },
+  "complete": true,
+  "finished_runs": 84
+ },
+ "cases": [
+  {
+   "id": "L30-native-notpl",
+   "kind": "no_template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+   "length": 30,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": null
+  },
+  {
+   "id": "L30-native-tpltrans",
+   "kind": "template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+   "length": 30,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L30-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": false,
+    "pro_pos": 19,
+    "chain": "A",
+    "start": 1,
+    "end": 30
+   }
+  },
+  {
+   "id": "L30-native-tplcis",
+   "kind": "template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+   "length": 30,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "disulfide",
+    "pro",
+    "cis_pro"
+   ],
+   "template": {
+    "key": "self-L30-cis",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": true,
+    "pro_pos": 19,
+    "chain": "A",
+    "start": 1,
+    "end": 30
+   }
+  },
+  {
+   "id": "L30-mut1-notpl",
+   "kind": "no_template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-F-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+   "length": 30,
+   "variant": "mut1",
+   "edits": [
+    {
+     "pos": 15,
+     "from": "R",
+     "to": "F",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": null
+  },
+  {
+   "id": "L30-mut1-tpltrans",
+   "kind": "template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-F-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+   "length": 30,
+   "variant": "mut1",
+   "edits": [
+    {
+     "pos": 15,
+     "from": "R",
+     "to": "F",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L30-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": false,
+    "pro_pos": 19,
+    "chain": "A",
+    "start": 1,
+    "end": 30
+   }
+  },
+  {
+   "id": "L30-mut3-notpl",
+   "kind": "no_template",
+   "biln": "A-C(1,3)-dA-K-R-L-E-A-K-Q-A-E-L-K-meL-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Nle",
+   "length": 30,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 15,
+     "from": "R",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 30,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": null
+  },
+  {
+   "id": "L30-mut3-tpltrans",
+   "kind": "template",
+   "biln": "A-C(1,3)-dA-K-R-L-E-A-K-Q-A-E-L-K-meL-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Nle",
+   "length": 30,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 15,
+     "from": "R",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 30,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L30-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": false,
+    "pro_pos": 19,
+    "chain": "A",
+    "start": 1,
+    "end": 30
+   }
+  },
+  {
+   "id": "L30-mut3-tplcis",
+   "kind": "template",
+   "biln": "A-C(1,3)-dA-K-R-L-E-A-K-Q-A-E-L-K-meL-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Nle",
+   "length": 30,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 15,
+     "from": "R",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 30,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro",
+    "cis_pro"
+   ],
+   "template": {
+    "key": "self-L30-cis",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": true,
+    "pro_pos": 19,
+    "chain": "A",
+    "start": 1,
+    "end": 30
+   }
+  },
+  {
+   "id": "L30-mut5-notpl",
+   "kind": "no_template",
+   "biln": "F-C(1,3)-dA-Y-R-L-E-A-K-Q-A-E-L-K-meL-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Nle",
+   "length": 30,
+   "variant": "mut5",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 15,
+     "from": "R",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 30,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    },
+    {
+     "pos": 1,
+     "from": "A",
+     "to": "F",
+     "kind": "point"
+    },
+    {
+     "pos": 4,
+     "from": "K",
+     "to": "Y",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": null
+  },
+  {
+   "id": "L30-mut5-tpltrans",
+   "kind": "template",
+   "biln": "F-C(1,3)-dA-Y-R-L-E-A-K-Q-A-E-L-K-meL-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Nle",
+   "length": 30,
+   "variant": "mut5",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 15,
+     "from": "R",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 30,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    },
+    {
+     "pos": 1,
+     "from": "A",
+     "to": "F",
+     "kind": "point"
+    },
+    {
+     "pos": 4,
+     "from": "K",
+     "to": "Y",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L30-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": false,
+    "pro_pos": 19,
+    "chain": "A",
+    "start": 1,
+    "end": 30
+   }
+  },
+  {
+   "id": "L40-native-notpl",
+   "kind": "no_template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+   "length": 40,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": null
+  },
+  {
+   "id": "L40-native-tpltrans",
+   "kind": "template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+   "length": 40,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L40-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": false,
+    "pro_pos": 24,
+    "chain": "A",
+    "start": 1,
+    "end": 40
+   }
+  },
+  {
+   "id": "L40-native-tplcis",
+   "kind": "template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+   "length": 40,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "disulfide",
+    "pro",
+    "cis_pro"
+   ],
+   "template": {
+    "key": "self-L40-cis",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": true,
+    "pro_pos": 24,
+    "chain": "A",
+    "start": 1,
+    "end": 40
+   }
+  },
+  {
+   "id": "L40-mut1-notpl",
+   "kind": "no_template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-F-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+   "length": 40,
+   "variant": "mut1",
+   "edits": [
+    {
+     "pos": 20,
+     "from": "Q",
+     "to": "F",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": null
+  },
+  {
+   "id": "L40-mut1-tpltrans",
+   "kind": "template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-F-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+   "length": 40,
+   "variant": "mut1",
+   "edits": [
+    {
+     "pos": 20,
+     "from": "Q",
+     "to": "F",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L40-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": false,
+    "pro_pos": 24,
+    "chain": "A",
+    "start": 1,
+    "end": 40
+   }
+  },
+  {
+   "id": "L40-mut3-notpl",
+   "kind": "no_template",
+   "biln": "A-C(1,3)-dA-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-meL-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Nle",
+   "length": 40,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 20,
+     "from": "Q",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 40,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": null
+  },
+  {
+   "id": "L40-mut3-tpltrans",
+   "kind": "template",
+   "biln": "A-C(1,3)-dA-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-meL-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Nle",
+   "length": 40,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 20,
+     "from": "Q",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 40,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L40-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": false,
+    "pro_pos": 24,
+    "chain": "A",
+    "start": 1,
+    "end": 40
+   }
+  },
+  {
+   "id": "L40-mut3-tplcis",
+   "kind": "template",
+   "biln": "A-C(1,3)-dA-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-meL-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Nle",
+   "length": 40,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 20,
+     "from": "Q",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 40,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro",
+    "cis_pro"
+   ],
+   "template": {
+    "key": "self-L40-cis",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": true,
+    "pro_pos": 24,
+    "chain": "A",
+    "start": 1,
+    "end": 40
+   }
+  },
+  {
+   "id": "L40-mut5-notpl",
+   "kind": "no_template",
+   "biln": "F-C(1,3)-dA-Y-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-meL-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Nle",
+   "length": 40,
+   "variant": "mut5",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 20,
+     "from": "Q",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 40,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    },
+    {
+     "pos": 1,
+     "from": "A",
+     "to": "F",
+     "kind": "point"
+    },
+    {
+     "pos": 4,
+     "from": "K",
+     "to": "Y",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": null
+  },
+  {
+   "id": "L40-mut5-tpltrans",
+   "kind": "template",
+   "biln": "F-C(1,3)-dA-Y-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-meL-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Nle",
+   "length": 40,
+   "variant": "mut5",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 20,
+     "from": "Q",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 40,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    },
+    {
+     "pos": 1,
+     "from": "A",
+     "to": "F",
+     "kind": "point"
+    },
+    {
+     "pos": 4,
+     "from": "K",
+     "to": "Y",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L40-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": false,
+    "pro_pos": 24,
+    "chain": "A",
+    "start": 1,
+    "end": 40
+   }
+  },
+  {
+   "id": "8FLQ_P-native-notpl",
+   "kind": "no_template",
+   "biln": "S-V-S-E-I-Q-L-M-H-N-L-G-K-H-L-N-S-M-E-R-V-E-W-L-R-K-K-L-Q-D-V-H-N-F",
+   "length": 34,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "pdb_template"
+   ],
+   "template": null
+  },
+  {
+   "id": "8FLQ_P-native-tpl",
+   "kind": "template",
+   "biln": "S-V-S-E-I-Q-L-M-H-N-L-G-K-H-L-N-S-M-E-R-V-E-W-L-R-K-K-L-Q-D-V-H-N-F",
+   "length": 34,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "pdb_template"
+   ],
+   "template": {
+    "key": "pdb-8FLQ",
+    "source": "pdb",
+    "pdb_id": "8FLQ",
+    "chain": "P",
+    "start": 1,
+    "end": 34
+   }
+  },
+  {
+   "id": "8FLQ_P-mut1-notpl",
+   "kind": "no_template",
+   "biln": "S-V-S-E-I-Q-L-M-H-N-L-G-K-H-L-N-S-F-E-R-V-E-W-L-R-K-K-L-Q-D-V-H-N-F",
+   "length": 34,
+   "variant": "mut1",
+   "edits": [
+    {
+     "pos": 18,
+     "from": "M",
+     "to": "F",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "pdb_template"
+   ],
+   "template": null
+  },
+  {
+   "id": "8FLQ_P-mut1-tpl",
+   "kind": "template",
+   "biln": "S-V-S-E-I-Q-L-M-H-N-L-G-K-H-L-N-S-F-E-R-V-E-W-L-R-K-K-L-Q-D-V-H-N-F",
+   "length": 34,
+   "variant": "mut1",
+   "edits": [
+    {
+     "pos": 18,
+     "from": "M",
+     "to": "F",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "pdb_template"
+   ],
+   "template": {
+    "key": "pdb-8FLQ",
+    "source": "pdb",
+    "pdb_id": "8FLQ",
+    "chain": "P",
+    "start": 1,
+    "end": 34
+   }
+  },
+  {
+   "id": "8FLQ_P-mut3-notpl",
+   "kind": "no_template",
+   "biln": "S-dA-S-E-I-Q-L-M-H-N-L-G-K-H-L-N-S-meL-E-R-V-E-W-L-R-K-K-L-Q-D-V-H-N-Nle",
+   "length": 34,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 2,
+     "from": "V",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 18,
+     "from": "M",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 34,
+     "from": "F",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "n_methyl",
+    "noncanonical",
+    "pdb_template"
+   ],
+   "template": null
+  },
+  {
+   "id": "8FLQ_P-mut3-tpl",
+   "kind": "template",
+   "biln": "S-dA-S-E-I-Q-L-M-H-N-L-G-K-H-L-N-S-meL-E-R-V-E-W-L-R-K-K-L-Q-D-V-H-N-Nle",
+   "length": 34,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 2,
+     "from": "V",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 18,
+     "from": "M",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 34,
+     "from": "F",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "n_methyl",
+    "noncanonical",
+    "pdb_template"
+   ],
+   "template": {
+    "key": "pdb-8FLQ",
+    "source": "pdb",
+    "pdb_id": "8FLQ",
+    "chain": "P",
+    "start": 1,
+    "end": 34
+   }
+  },
+  {
+   "id": "8FLQ_P-mut5-notpl",
+   "kind": "no_template",
+   "biln": "F-dA-Y-E-I-Q-L-M-H-N-L-G-K-H-L-N-S-meL-E-R-V-E-W-L-R-K-K-L-Q-D-V-H-N-Nle",
+   "length": 34,
+   "variant": "mut5",
+   "edits": [
+    {
+     "pos": 2,
+     "from": "V",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 18,
+     "from": "M",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 34,
+     "from": "F",
+     "to": "Nle",
+     "kind": "noncanonical"
+    },
+    {
+     "pos": 1,
+     "from": "S",
+     "to": "F",
+     "kind": "point"
+    },
+    {
+     "pos": 3,
+     "from": "S",
+     "to": "Y",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "n_methyl",
+    "noncanonical",
+    "pdb_template"
+   ],
+   "template": null
+  },
+  {
+   "id": "8FLQ_P-mut5-tpl",
+   "kind": "template",
+   "biln": "F-dA-Y-E-I-Q-L-M-H-N-L-G-K-H-L-N-S-meL-E-R-V-E-W-L-R-K-K-L-Q-D-V-H-N-Nle",
+   "length": 34,
+   "variant": "mut5",
+   "edits": [
+    {
+     "pos": 2,
+     "from": "V",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 18,
+     "from": "M",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 34,
+     "from": "F",
+     "to": "Nle",
+     "kind": "noncanonical"
+    },
+    {
+     "pos": 1,
+     "from": "S",
+     "to": "F",
+     "kind": "point"
+    },
+    {
+     "pos": 3,
+     "from": "S",
+     "to": "Y",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "n_methyl",
+    "noncanonical",
+    "pdb_template"
+   ],
+   "template": {
+    "key": "pdb-8FLQ",
+    "source": "pdb",
+    "pdb_id": "8FLQ",
+    "chain": "P",
+    "start": 1,
+    "end": 34
+   }
+  }
+ ],
+ "summary": [
+  {
+   "case_id": "L30-native-notpl",
+   "kind": "no_template",
+   "length": 30,
+   "variant": "native",
+   "runs": 3,
+   "success": 3,
+   "outcomes": {
+    "success": 3
+   },
+   "median_time_s": 239.21,
+   "median_time_success_s": 239.21,
+   "median_calls": 2,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": 1,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 7,
+    "MINIMIZE_FOURTH_DIMENSION": 3,
+    "ETK_MINIMIZATION": 1
+   }
+  },
+  {
+   "case_id": "L30-native-tpltrans",
+   "kind": "template",
+   "length": 30,
+   "variant": "native",
+   "runs": 3,
+   "success": 1,
+   "outcomes": {
+    "failed": 2,
+    "success": 1
+   },
+   "median_time_s": 1120.299,
+   "median_time_success_s": 195.618,
+   "median_calls": 10,
+   "median_backbone_rmsd": 0.0,
+   "median_kept_heavy_rmsd": 2.103,
+   "median_clashes": 0,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 41,
+    "MINIMIZE_FOURTH_DIMENSION": 20,
+    "FINAL_CHIRAL_BOUNDS": 17
+   }
+  },
+  {
+   "case_id": "L30-native-tplcis",
+   "kind": "template",
+   "length": 30,
+   "variant": "native",
+   "runs": 3,
+   "success": 0,
+   "outcomes": {
+    "failed": 3
+   },
+   "median_time_s": 1148.593,
+   "median_time_success_s": null,
+   "median_calls": 10,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": null,
+   "median_stereo_mismatches": null,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 54,
+    "CHECK_CHIRAL_CENTERS2": 34,
+    "MINIMIZE_FOURTH_DIMENSION": 24
+   }
+  },
+  {
+   "case_id": "L30-mut1-notpl",
+   "kind": "no_template",
+   "length": 30,
+   "variant": "mut1",
+   "runs": 3,
+   "success": 3,
+   "outcomes": {
+    "success": 3
+   },
+   "median_time_s": 188.58,
+   "median_time_success_s": 188.58,
+   "median_calls": 2,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": 0,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 4,
+    "MINIMIZE_FOURTH_DIMENSION": 2
+   }
+  },
+  {
+   "case_id": "L30-mut1-tpltrans",
+   "kind": "template",
+   "length": 30,
+   "variant": "mut1",
+   "runs": 3,
+   "success": 3,
+   "outcomes": {
+    "success": 3
+   },
+   "median_time_s": 64.685,
+   "median_time_success_s": 64.685,
+   "median_calls": 1,
+   "median_backbone_rmsd": 0.0,
+   "median_kept_heavy_rmsd": 1.716,
+   "median_clashes": 0,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 6,
+    "MINIMIZE_FOURTH_DIMENSION": 3,
+    "FINAL_CHIRAL_BOUNDS": 2
+   }
+  },
+  {
+   "case_id": "L30-mut3-notpl",
+   "kind": "no_template",
+   "length": 30,
+   "variant": "mut3",
+   "runs": 3,
+   "success": 3,
+   "outcomes": {
+    "success": 3
+   },
+   "median_time_s": 66.119,
+   "median_time_success_s": 66.119,
+   "median_calls": 1,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": 1,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 5,
+    "MINIMIZE_FOURTH_DIMENSION": 2,
+    "LINEAR_DOUBLE_BOND": 1
+   }
+  },
+  {
+   "case_id": "L30-mut3-tpltrans",
+   "kind": "template",
+   "length": 30,
+   "variant": "mut3",
+   "runs": 3,
+   "success": 3,
+   "outcomes": {
+    "success": 3
+   },
+   "median_time_s": 191.577,
+   "median_time_success_s": 191.577,
+   "median_calls": 2,
+   "median_backbone_rmsd": 0.0,
+   "median_kept_heavy_rmsd": 1.631,
+   "median_clashes": 0,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 7,
+    "FINAL_CHIRAL_BOUNDS": 5,
+    "MINIMIZE_FOURTH_DIMENSION": 2
+   }
+  },
+  {
+   "case_id": "L30-mut3-tplcis",
+   "kind": "template",
+   "length": 30,
+   "variant": "mut3",
+   "runs": 3,
+   "success": 1,
+   "outcomes": {
+    "failed": 2,
+    "success": 1
+   },
+   "median_time_s": 1102.251,
+   "median_time_success_s": 282.706,
+   "median_calls": 10,
+   "median_backbone_rmsd": 0.0,
+   "median_kept_heavy_rmsd": 2.227,
+   "median_clashes": 1,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 38,
+    "ETK_MINIMIZATION": 19,
+    "MINIMIZE_FOURTH_DIMENSION": 16
+   }
+  },
+  {
+   "case_id": "L30-mut5-notpl",
+   "kind": "no_template",
+   "length": 30,
+   "variant": "mut5",
+   "runs": 3,
+   "success": 3,
+   "outcomes": {
+    "success": 3
+   },
+   "median_time_s": 59.999,
+   "median_time_success_s": 59.999,
+   "median_calls": 1,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": 0,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {
+    "LINEAR_DOUBLE_BOND": 1,
+    "EXCEEDED_TIMEOUT": 1
+   }
+  },
+  {
+   "case_id": "L30-mut5-tpltrans",
+   "kind": "template",
+   "length": 30,
+   "variant": "mut5",
+   "runs": 3,
+   "success": 3,
+   "outcomes": {
+    "success": 3
+   },
+   "median_time_s": 188.247,
+   "median_time_success_s": 188.247,
+   "median_calls": 2,
+   "median_backbone_rmsd": 0.0,
+   "median_kept_heavy_rmsd": 1.892,
+   "median_clashes": 0,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 6,
+    "FINAL_CHIRAL_BOUNDS": 5,
+    "MINIMIZE_FOURTH_DIMENSION": 3
+   }
+  },
+  {
+   "case_id": "L40-native-notpl",
+   "kind": "no_template",
+   "length": 40,
+   "variant": "native",
+   "runs": 3,
+   "success": 3,
+   "outcomes": {
+    "success": 3
+   },
+   "median_time_s": 314.257,
+   "median_time_success_s": 314.257,
+   "median_calls": 2,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": 0,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 11,
+    "MINIMIZE_FOURTH_DIMENSION": 5,
+    "FIRST_MINIMIZATION": 1
+   }
+  },
+  {
+   "case_id": "L40-native-tpltrans",
+   "kind": "template",
+   "length": 40,
+   "variant": "native",
+   "runs": 3,
+   "success": 1,
+   "outcomes": {
+    "failed": 2,
+    "success": 1
+   },
+   "median_time_s": 1542.44,
+   "median_time_success_s": 141.657,
+   "median_calls": 9,
+   "median_backbone_rmsd": 0.0,
+   "median_kept_heavy_rmsd": 2.218,
+   "median_clashes": 0,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 34,
+    "MINIMIZE_FOURTH_DIMENSION": 15,
+    "FIRST_MINIMIZATION": 10
+   }
+  },
+  {
+   "case_id": "L40-native-tplcis",
+   "kind": "template",
+   "length": 40,
+   "variant": "native",
+   "runs": 3,
+   "success": 0,
+   "outcomes": {
+    "failed": 3
+   },
+   "median_time_s": 1573.738,
+   "median_time_success_s": null,
+   "median_calls": 10,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": null,
+   "median_stereo_mismatches": null,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 51,
+    "MINIMIZE_FOURTH_DIMENSION": 22,
+    "FIRST_MINIMIZATION": 12
+   }
+  },
+  {
+   "case_id": "L40-mut1-notpl",
+   "kind": "no_template",
+   "length": 40,
+   "variant": "mut1",
+   "runs": 3,
+   "success": 3,
+   "outcomes": {
+    "success": 3
+   },
+   "median_time_s": 465.387,
+   "median_time_success_s": 465.387,
+   "median_calls": 3,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": 1,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 11,
+    "MINIMIZE_FOURTH_DIMENSION": 5
+   }
+  },
+  {
+   "case_id": "L40-mut1-tpltrans",
+   "kind": "template",
+   "length": 40,
+   "variant": "mut1",
+   "runs": 3,
+   "success": 0,
+   "outcomes": {
+    "failed": 3
+   },
+   "median_time_s": 1511.989,
+   "median_time_success_s": null,
+   "median_calls": 9,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": null,
+   "median_stereo_mismatches": null,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 53,
+    "MINIMIZE_FOURTH_DIMENSION": 25,
+    "FINAL_CHIRAL_BOUNDS": 18
+   }
+  },
+  {
+   "case_id": "L40-mut3-notpl",
+   "kind": "no_template",
+   "length": 40,
+   "variant": "mut3",
+   "runs": 3,
+   "success": 3,
+   "outcomes": {
+    "success": 3
+   },
+   "median_time_s": 336.157,
+   "median_time_success_s": 336.157,
+   "median_calls": 2,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": 1,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 7,
+    "MINIMIZE_FOURTH_DIMENSION": 3,
+    "LINEAR_DOUBLE_BOND": 1
+   }
+  },
+  {
+   "case_id": "L40-mut3-tpltrans",
+   "kind": "template",
+   "length": 40,
+   "variant": "mut3",
+   "runs": 3,
+   "success": 0,
+   "outcomes": {
+    "failed": 3
+   },
+   "median_time_s": 1597.33,
+   "median_time_success_s": null,
+   "median_calls": 10,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": null,
+   "median_stereo_mismatches": null,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 57,
+    "MINIMIZE_FOURTH_DIMENSION": 27,
+    "FINAL_CHIRAL_BOUNDS": 13
+   }
+  },
+  {
+   "case_id": "L40-mut3-tplcis",
+   "kind": "template",
+   "length": 40,
+   "variant": "mut3",
+   "runs": 3,
+   "success": 0,
+   "outcomes": {
+    "failed": 3
+   },
+   "median_time_s": 1556.854,
+   "median_time_success_s": null,
+   "median_calls": 10,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": null,
+   "median_stereo_mismatches": null,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 52,
+    "FIRST_MINIMIZATION": 31,
+    "MINIMIZE_FOURTH_DIMENSION": 22
+   }
+  },
+  {
+   "case_id": "L40-mut5-notpl",
+   "kind": "no_template",
+   "length": 40,
+   "variant": "mut5",
+   "runs": 3,
+   "success": 3,
+   "outcomes": {
+    "success": 3
+   },
+   "median_time_s": 444.745,
+   "median_time_success_s": 444.745,
+   "median_calls": 3,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": 0,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 14,
+    "MINIMIZE_FOURTH_DIMENSION": 6,
+    "LINEAR_DOUBLE_BOND": 1
+   }
+  },
+  {
+   "case_id": "L40-mut5-tpltrans",
+   "kind": "template",
+   "length": 40,
+   "variant": "mut5",
+   "runs": 3,
+   "success": 0,
+   "outcomes": {
+    "failed": 3
+   },
+   "median_time_s": 1516.733,
+   "median_time_success_s": null,
+   "median_calls": 10,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": null,
+   "median_stereo_mismatches": null,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 53,
+    "MINIMIZE_FOURTH_DIMENSION": 24,
+    "CHECK_CHIRAL_CENTERS2": 18
+   }
+  },
+  {
+   "case_id": "8FLQ_P-native-notpl",
+   "kind": "no_template",
+   "length": 34,
+   "variant": "native",
+   "runs": 3,
+   "success": 3,
+   "outcomes": {
+    "success": 3
+   },
+   "median_time_s": 74.428,
+   "median_time_success_s": 74.428,
+   "median_calls": 1,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": 0,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 2,
+    "MINIMIZE_FOURTH_DIMENSION": 1,
+    "LINEAR_DOUBLE_BOND": 1
+   }
+  },
+  {
+   "case_id": "8FLQ_P-native-tpl",
+   "kind": "template",
+   "length": 34,
+   "variant": "native",
+   "runs": 3,
+   "success": 3,
+   "outcomes": {
+    "success": 3
+   },
+   "median_time_s": 309.347,
+   "median_time_success_s": 309.347,
+   "median_calls": 3,
+   "median_backbone_rmsd": 0.0,
+   "median_kept_heavy_rmsd": 2.143,
+   "median_clashes": 0,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 13,
+    "FINAL_CHIRAL_BOUNDS": 8,
+    "MINIMIZE_FOURTH_DIMENSION": 6
+   }
+  },
+  {
+   "case_id": "8FLQ_P-mut1-notpl",
+   "kind": "no_template",
+   "length": 34,
+   "variant": "mut1",
+   "runs": 3,
+   "success": 3,
+   "outcomes": {
+    "success": 3
+   },
+   "median_time_s": 63.231,
+   "median_time_success_s": 63.231,
+   "median_calls": 1,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": 0,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {}
+  },
+  {
+   "case_id": "8FLQ_P-mut1-tpl",
+   "kind": "template",
+   "length": 34,
+   "variant": "mut1",
+   "runs": 3,
+   "success": 3,
+   "outcomes": {
+    "success": 3
+   },
+   "median_time_s": 675.942,
+   "median_time_success_s": 675.942,
+   "median_calls": 5,
+   "median_backbone_rmsd": 0.072,
+   "median_kept_heavy_rmsd": 2.1,
+   "median_clashes": 0,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 17,
+    "FINAL_CHIRAL_BOUNDS": 14,
+    "MINIMIZE_FOURTH_DIMENSION": 8
+   }
+  },
+  {
+   "case_id": "8FLQ_P-mut3-notpl",
+   "kind": "no_template",
+   "length": 34,
+   "variant": "mut3",
+   "runs": 3,
+   "success": 3,
+   "outcomes": {
+    "success": 3
+   },
+   "median_time_s": 56.945,
+   "median_time_success_s": 56.945,
+   "median_calls": 1,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": 0,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {}
+  },
+  {
+   "case_id": "8FLQ_P-mut3-tpl",
+   "kind": "template",
+   "length": 34,
+   "variant": "mut3",
+   "runs": 3,
+   "success": 3,
+   "outcomes": {
+    "success": 3
+   },
+   "median_time_s": 372.497,
+   "median_time_success_s": 372.497,
+   "median_calls": 3,
+   "median_backbone_rmsd": 0.0,
+   "median_kept_heavy_rmsd": 2.06,
+   "median_clashes": 1,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {
+    "FINAL_CHIRAL_BOUNDS": 14,
+    "EXCEEDED_TIMEOUT": 11,
+    "MINIMIZE_FOURTH_DIMENSION": 4
+   }
+  },
+  {
+   "case_id": "8FLQ_P-mut5-notpl",
+   "kind": "no_template",
+   "length": 34,
+   "variant": "mut5",
+   "runs": 3,
+   "success": 3,
+   "outcomes": {
+    "success": 3
+   },
+   "median_time_s": 83.205,
+   "median_time_success_s": 83.205,
+   "median_calls": 1,
+   "median_backbone_rmsd": null,
+   "median_kept_heavy_rmsd": null,
+   "median_clashes": 1,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {}
+  },
+  {
+   "case_id": "8FLQ_P-mut5-tpl",
+   "kind": "template",
+   "length": 34,
+   "variant": "mut5",
+   "runs": 3,
+   "success": 3,
+   "outcomes": {
+    "success": 3
+   },
+   "median_time_s": 69.93,
+   "median_time_success_s": 69.93,
+   "median_calls": 1,
+   "median_backbone_rmsd": 0.0,
+   "median_kept_heavy_rmsd": 2.148,
+   "median_clashes": 1,
+   "median_stereo_mismatches": 0,
+   "top_failure_causes": {
+    "FINAL_CHIRAL_BOUNDS": 10,
+    "EXCEEDED_TIMEOUT": 9,
+    "MINIMIZE_FOURTH_DIMENSION": 4
+   }
+  }
+ ],
+ "runs": [
+  {
+   "case_id": "L30-native-notpl",
+   "seed": 1,
+   "wall_s": 239.21,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 1,
+    "min_contact_ratio": 0.928
+   },
+   "progress_events": 246,
+   "n_calls": 2,
+   "process_s": 244.921,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 237.353,
+    "failed_calls": 1,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-native-notpl-s1-1794583884298679307/child.log"
+  },
+  {
+   "case_id": "L30-native-notpl",
+   "seed": 2,
+   "wall_s": 195.418,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     4
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 2,
+    "min_contact_ratio": 0.874
+   },
+   "progress_events": 201,
+   "n_calls": 2,
+   "process_s": 200.56,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 193.829,
+    "failed_calls": 1,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-native-notpl-s2-1794583884299026816/child.log"
+  },
+  {
+   "case_id": "L30-native-notpl",
+   "seed": 3,
+   "wall_s": 370.632,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.03
+   },
+   "progress_events": 378,
+   "n_calls": 3,
+   "process_s": 376.534,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 368.93,
+    "failed_calls": 2,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 3,
+     "MINIMIZE_FOURTH_DIMENSION": 1,
+     "ETK_MINIMIZATION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-native-notpl-s3-1794583884299996796/child.log"
+  },
+  {
+   "case_id": "L30-native-tpltrans",
+   "seed": 1,
+   "template_warnings": [],
+   "wall_s": 1120.299,
+   "outcome": "failed",
+   "progress_events": 1135,
+   "n_calls": 10,
+   "process_s": 1123.818,
+   "calls": {
+    "n_calls": 10,
+    "embed_s": 1116.171,
+    "failed_calls": 10,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 20,
+     "MINIMIZE_FOURTH_DIMENSION": 10,
+     "FINAL_CHIRAL_BOUNDS": 8,
+     "ETK_MINIMIZATION": 2,
+     "CHECK_CHIRAL_CENTERS2": 2,
+     "LINEAR_DOUBLE_BOND": 2
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-native-tpltrans-s1-1794583884300799538/child.log"
+  },
+  {
+   "case_id": "L30-native-tpltrans",
+   "seed": 2,
+   "template_warnings": [],
+   "wall_s": 195.618,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.121,
+    "backbone_rmsd": 0.0,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 2.103,
+    "kept_heavy_atoms": 239,
+    "cis_bonds_template": []
+   },
+   "progress_events": 198,
+   "n_calls": 2,
+   "process_s": 199.499,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 190.774,
+    "failed_calls": 1,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1,
+     "FINAL_CHIRAL_BOUNDS": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-native-tpltrans-s2-1794583884303811599/child.log"
+  },
+  {
+   "case_id": "L30-native-tpltrans",
+   "seed": 3,
+   "template_warnings": [],
+   "wall_s": 1140.381,
+   "outcome": "failed",
+   "progress_events": 1155,
+   "n_calls": 10,
+   "process_s": 1144.121,
+   "calls": {
+    "n_calls": 10,
+    "embed_s": 1135.604,
+    "failed_calls": 10,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 19,
+     "MINIMIZE_FOURTH_DIMENSION": 9,
+     "FINAL_CHIRAL_BOUNDS": 8,
+     "ETK_MINIMIZATION": 2,
+     "CHECK_CHIRAL_CENTERS2": 2,
+     "LINEAR_DOUBLE_BOND": 1,
+     "FIRST_MINIMIZATION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-native-tpltrans-s3-1794583884304909427/child.log"
+  },
+  {
+   "case_id": "L30-native-tplcis",
+   "seed": 1,
+   "template_warnings": [],
+   "wall_s": 1133.824,
+   "outcome": "failed",
+   "progress_events": 1152,
+   "n_calls": 10,
+   "process_s": 1137.109,
+   "calls": {
+    "n_calls": 10,
+    "embed_s": 1132.975,
+    "failed_calls": 10,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 18,
+     "CHECK_CHIRAL_CENTERS2": 13,
+     "MINIMIZE_FOURTH_DIMENSION": 8,
+     "FINAL_CHIRAL_BOUNDS": 2,
+     "ETK_MINIMIZATION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-native-tplcis-s1-1794583884305918053/child.log"
+  },
+  {
+   "case_id": "L30-native-tplcis",
+   "seed": 2,
+   "template_warnings": [],
+   "wall_s": 1155.362,
+   "outcome": "failed",
+   "progress_events": 1172,
+   "n_calls": 10,
+   "process_s": 1158.632,
+   "calls": {
+    "n_calls": 10,
+    "embed_s": 1154.33,
+    "failed_calls": 10,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 19,
+     "MINIMIZE_FOURTH_DIMENSION": 9,
+     "CHECK_CHIRAL_CENTERS2": 9,
+     "FINAL_CHIRAL_BOUNDS": 6,
+     "ETK_MINIMIZATION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-native-tplcis-s2-1794583884308375183/child.log"
+  },
+  {
+   "case_id": "L30-native-tplcis",
+   "seed": 3,
+   "template_warnings": [],
+   "wall_s": 1148.593,
+   "outcome": "failed",
+   "progress_events": 1166,
+   "n_calls": 10,
+   "process_s": 1151.829,
+   "calls": {
+    "n_calls": 10,
+    "embed_s": 1147.57,
+    "failed_calls": 10,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 17,
+     "CHECK_CHIRAL_CENTERS2": 12,
+     "MINIMIZE_FOURTH_DIMENSION": 7,
+     "FINAL_CHIRAL_BOUNDS": 4,
+     "ETK_MINIMIZATION": 2
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-native-tplcis-s3-1794583884309858567/child.log"
+  },
+  {
+   "case_id": "L30-mut1-notpl",
+   "seed": 1,
+   "wall_s": 192.261,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 1,
+    "min_contact_ratio": 0.918
+   },
+   "progress_events": 198,
+   "n_calls": 2,
+   "process_s": 196.679,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 190.163,
+    "failed_calls": 1,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut1-notpl-s1-1794583884312138973/child.log"
+  },
+  {
+   "case_id": "L30-mut1-notpl",
+   "seed": 2,
+   "wall_s": 78.872,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.062
+   },
+   "progress_events": 83,
+   "n_calls": 1,
+   "process_s": 84.407,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 76.685,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut1-notpl-s2-1794583884313466548/child.log"
+  },
+  {
+   "case_id": "L30-mut1-notpl",
+   "seed": 3,
+   "wall_s": 188.58,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     19
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.01
+   },
+   "progress_events": 195,
+   "n_calls": 2,
+   "process_s": 194.215,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 186.514,
+    "failed_calls": 1,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut1-notpl-s3-1794583884314425532/child.log"
+  },
+  {
+   "case_id": "L30-mut1-tpltrans",
+   "seed": 1,
+   "template_warnings": [],
+   "wall_s": 63.269,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.111,
+    "backbone_rmsd": 0.0,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 1.744,
+    "kept_heavy_atoms": 228,
+    "cis_bonds_template": []
+   },
+   "progress_events": 64,
+   "n_calls": 1,
+   "process_s": 67.867,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 57.747,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut1-tpltrans-s1-1794583884318927718/child.log"
+  },
+  {
+   "case_id": "L30-mut1-tpltrans",
+   "seed": 2,
+   "template_warnings": [],
+   "wall_s": 416.753,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.159,
+    "backbone_rmsd": 0.208,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 1.434,
+    "kept_heavy_atoms": 228,
+    "cis_bonds_template": []
+   },
+   "progress_events": 423,
+   "n_calls": 4,
+   "process_s": 421.169,
+   "calls": {
+    "n_calls": 4,
+    "embed_s": 411.38,
+    "failed_calls": 3,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 6,
+     "MINIMIZE_FOURTH_DIMENSION": 3,
+     "FINAL_CHIRAL_BOUNDS": 2,
+     "CHECK_CHIRAL_CENTERS2": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut1-tpltrans-s2-1794583884320547334/child.log"
+  },
+  {
+   "case_id": "L30-mut1-tpltrans",
+   "seed": 3,
+   "template_warnings": [],
+   "wall_s": 64.685,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.15,
+    "backbone_rmsd": 0.0,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 1.716,
+    "kept_heavy_atoms": 228,
+    "cis_bonds_template": []
+   },
+   "progress_events": 66,
+   "n_calls": 1,
+   "process_s": 70.377,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 59.164,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut1-tpltrans-s3-1794583884321818659/child.log"
+  },
+  {
+   "case_id": "L30-mut3-notpl",
+   "seed": 1,
+   "wall_s": 442.518,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 1,
+    "min_contact_ratio": 0.984
+   },
+   "progress_events": 452,
+   "n_calls": 4,
+   "process_s": 447.569,
+   "calls": {
+    "n_calls": 4,
+    "embed_s": 441.018,
+    "failed_calls": 3,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 5,
+     "MINIMIZE_FOURTH_DIMENSION": 2,
+     "LINEAR_DOUBLE_BOND": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut3-notpl-s1-1794583884323013514/child.log"
+  },
+  {
+   "case_id": "L30-mut3-notpl",
+   "seed": 2,
+   "wall_s": 66.119,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.056
+   },
+   "progress_events": 71,
+   "n_calls": 1,
+   "process_s": 70.99,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 64.675,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut3-notpl-s2-1794583952190856828/child.log"
+  },
+  {
+   "case_id": "L30-mut3-notpl",
+   "seed": 3,
+   "wall_s": 63.713,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 1,
+    "min_contact_ratio": 0.946
+   },
+   "progress_events": 69,
+   "n_calls": 1,
+   "process_s": 69.291,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 62.19,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut3-notpl-s3-1794583954701856529/child.log"
+  },
+  {
+   "case_id": "L30-mut3-tpltrans",
+   "seed": 1,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 425.001,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.072,
+    "backbone_rmsd": 0.11,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 1.631,
+    "kept_heavy_atoms": 210,
+    "cis_bonds_template": []
+   },
+   "progress_events": 433,
+   "n_calls": 4,
+   "process_s": 430.624,
+   "calls": {
+    "n_calls": 4,
+    "embed_s": 420.356,
+    "failed_calls": 3,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 4,
+     "FINAL_CHIRAL_BOUNDS": 3,
+     "ETK_MINIMIZATION": 1,
+     "MINIMIZE_FOURTH_DIMENSION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut3-tpltrans-s1-1794583968723023755/child.log"
+  },
+  {
+   "case_id": "L30-mut3-tpltrans",
+   "seed": 2,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 156.23,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.182,
+    "backbone_rmsd": 0.0,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 1.628,
+    "kept_heavy_atoms": 210,
+    "cis_bonds_template": []
+   },
+   "progress_events": 162,
+   "n_calls": 2,
+   "process_s": 160.113,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 152.955,
+    "failed_calls": 1,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "FINAL_CHIRAL_BOUNDS": 1,
+     "EXCEEDED_TIMEOUT": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut3-tpltrans-s2-1794584023196167403/child.log"
+  },
+  {
+   "case_id": "L30-mut3-tpltrans",
+   "seed": 3,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 191.577,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.155,
+    "backbone_rmsd": 0.0,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 1.674,
+    "kept_heavy_atoms": 210,
+    "cis_bonds_template": []
+   },
+   "progress_events": 196,
+   "n_calls": 2,
+   "process_s": 196.03,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 186.942,
+    "failed_calls": 1,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1,
+     "FINAL_CHIRAL_BOUNDS": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut3-tpltrans-s3-1794584023999756865/child.log"
+  },
+  {
+   "case_id": "L30-mut3-tplcis",
+   "seed": 1,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 1102.251,
+   "outcome": "failed",
+   "progress_events": 1121,
+   "n_calls": 10,
+   "process_s": 1106.131,
+   "calls": {
+    "n_calls": 10,
+    "embed_s": 1101.136,
+    "failed_calls": 10,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 17,
+     "ETK_MINIMIZATION": 10,
+     "MINIMIZE_FOURTH_DIMENSION": 7,
+     "FINAL_CHIRAL_BOUNDS": 5,
+     "CHECK_CHIRAL_CENTERS2": 5
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut3-tplcis-s1-1794584078532245920/child.log"
+  },
+  {
+   "case_id": "L30-mut3-tplcis",
+   "seed": 2,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 282.706,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     19
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 1,
+    "min_contact_ratio": 0.921,
+    "backbone_rmsd": 0.0,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 2.227,
+    "kept_heavy_atoms": 210,
+    "cis_bonds_template": [
+     19
+    ]
+   },
+   "progress_events": 292,
+   "n_calls": 3,
+   "process_s": 287.438,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 281.254,
+    "failed_calls": 2,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 3,
+     "ETK_MINIMIZATION": 2,
+     "CHECK_CHIRAL_CENTERS2": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut3-tplcis-s2-1794584080993687485/child.log"
+  },
+  {
+   "case_id": "L30-mut3-tplcis",
+   "seed": 3,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 1104.368,
+   "outcome": "failed",
+   "progress_events": 1123,
+   "n_calls": 10,
+   "process_s": 1108.53,
+   "calls": {
+    "n_calls": 10,
+    "embed_s": 1103.183,
+    "failed_calls": 10,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 18,
+     "MINIMIZE_FOURTH_DIMENSION": 8,
+     "ETK_MINIMIZATION": 7,
+     "FINAL_CHIRAL_BOUNDS": 6,
+     "CHECK_CHIRAL_CENTERS2": 5
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut3-tplcis-s3-1794584083805544603/child.log"
+  },
+  {
+   "case_id": "L30-mut5-notpl",
+   "seed": 1,
+   "wall_s": 203.823,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     19
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.069
+   },
+   "progress_events": 210,
+   "n_calls": 2,
+   "process_s": 210.074,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 202.068,
+    "failed_calls": 1,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "LINEAR_DOUBLE_BOND": 1,
+     "EXCEEDED_TIMEOUT": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut5-notpl-s1-1794584084860515590/child.log"
+  },
+  {
+   "case_id": "L30-mut5-notpl",
+   "seed": 2,
+   "wall_s": 47.089,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.104
+   },
+   "progress_events": 52,
+   "n_calls": 1,
+   "process_s": 52.669,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 45.706,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut5-notpl-s2-1794584129220833508/child.log"
+  },
+  {
+   "case_id": "L30-mut5-notpl",
+   "seed": 3,
+   "wall_s": 59.999,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     19
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.031
+   },
+   "progress_events": 65,
+   "n_calls": 1,
+   "process_s": 63.907,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 58.793,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut5-notpl-s3-1794584181900688560/child.log"
+  },
+  {
+   "case_id": "L30-mut5-tpltrans",
+   "seed": 1,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 289.051,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.151,
+    "backbone_rmsd": 0.0,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 1.892,
+    "kept_heavy_atoms": 196,
+    "cis_bonds_template": []
+   },
+   "progress_events": 295,
+   "n_calls": 3,
+   "process_s": 293.162,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 284.037,
+    "failed_calls": 2,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 4,
+     "FINAL_CHIRAL_BOUNDS": 3,
+     "MINIMIZE_FOURTH_DIMENSION": 2
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut5-tpltrans-s1-1794584183319387172/child.log"
+  },
+  {
+   "case_id": "L30-mut5-tpltrans",
+   "seed": 2,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 80.089,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.161,
+    "backbone_rmsd": 0.0,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 2.156,
+    "kept_heavy_atoms": 196,
+    "cis_bonds_template": []
+   },
+   "progress_events": 82,
+   "n_calls": 1,
+   "process_s": 84.135,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 74.56,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut5-tpltrans-s2-1794584220040037153/child.log"
+  },
+  {
+   "case_id": "L30-mut5-tpltrans",
+   "seed": 3,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 188.247,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.153,
+    "backbone_rmsd": 0.0,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 1.789,
+    "kept_heavy_atoms": 196,
+    "cis_bonds_template": []
+   },
+   "progress_events": 193,
+   "n_calls": 2,
+   "process_s": 192.268,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 183.457,
+    "failed_calls": 1,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "FINAL_CHIRAL_BOUNDS": 2,
+     "EXCEEDED_TIMEOUT": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1,
+     "CHECK_CHIRAL_CENTERS2": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut5-tpltrans-s3-1794584245828473557/child.log"
+  },
+  {
+   "case_id": "L40-native-notpl",
+   "seed": 1,
+   "wall_s": 1001.783,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.126
+   },
+   "progress_events": 1013,
+   "n_calls": 6,
+   "process_s": 1007.814,
+   "calls": {
+    "n_calls": 6,
+    "embed_s": 999.306,
+    "failed_calls": 5,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 9,
+     "MINIMIZE_FOURTH_DIMENSION": 4,
+     "FIRST_MINIMIZATION": 1,
+     "LINEAR_DOUBLE_BOND": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-native-notpl-s1-1794584260835951781/child.log"
+  },
+  {
+   "case_id": "L40-native-notpl",
+   "seed": 2,
+   "wall_s": 110.204,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.061
+   },
+   "progress_events": 115,
+   "n_calls": 1,
+   "process_s": 115.648,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 108.04,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-native-notpl-s2-1794584294942109832/child.log"
+  },
+  {
+   "case_id": "L40-native-notpl",
+   "seed": 3,
+   "wall_s": 314.257,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.13
+   },
+   "progress_events": 320,
+   "n_calls": 2,
+   "process_s": 319.922,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 312.114,
+    "failed_calls": 1,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-native-notpl-s3-1794584304185670329/child.log"
+  },
+  {
+   "case_id": "L40-native-tpltrans",
+   "seed": 1,
+   "template_warnings": [],
+   "wall_s": 1542.44,
+   "outcome": "failed",
+   "progress_events": 1552,
+   "n_calls": 9,
+   "process_s": 1546.718,
+   "calls": {
+    "n_calls": 9,
+    "embed_s": 1535.19,
+    "failed_calls": 9,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 17,
+     "MINIMIZE_FOURTH_DIMENSION": 8,
+     "FIRST_MINIMIZATION": 7,
+     "CHECK_CHIRAL_CENTERS2": 3,
+     "ETK_MINIMIZATION": 2
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-native-tpltrans-s1-1794584305491141068/child.log"
+  },
+  {
+   "case_id": "L40-native-tpltrans",
+   "seed": 2,
+   "template_warnings": [],
+   "wall_s": 1558.141,
+   "outcome": "failed",
+   "progress_events": 1570,
+   "n_calls": 10,
+   "process_s": 1561.714,
+   "calls": {
+    "n_calls": 10,
+    "embed_s": 1550.776,
+    "failed_calls": 10,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 17,
+     "MINIMIZE_FOURTH_DIMENSION": 7,
+     "FIRST_MINIMIZATION": 3,
+     "CHECK_CHIRAL_CENTERS2": 1,
+     "ETK_MINIMIZATION": 1,
+     "FINAL_CHIRAL_BOUNDS": 1,
+     "LINEAR_DOUBLE_BOND": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-native-tpltrans-s2-1794584331897180461/child.log"
+  },
+  {
+   "case_id": "L40-native-tpltrans",
+   "seed": 3,
+   "template_warnings": [],
+   "wall_s": 141.657,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.174,
+    "backbone_rmsd": 0.0,
+    "backbone_atoms": 160,
+    "kept_heavy_rmsd": 2.218,
+    "kept_heavy_atoms": 321,
+    "cis_bonds_template": []
+   },
+   "progress_events": 139,
+   "n_calls": 1,
+   "process_s": 146.112,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 133.009,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-native-tpltrans-s3-1794584368441683399/child.log"
+  },
+  {
+   "case_id": "L40-native-tplcis",
+   "seed": 1,
+   "template_warnings": [],
+   "wall_s": 1630.636,
+   "outcome": "failed",
+   "progress_events": 1647,
+   "n_calls": 10,
+   "process_s": 1635.833,
+   "calls": {
+    "n_calls": 10,
+    "embed_s": 1628.399,
+    "failed_calls": 10,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 18,
+     "MINIMIZE_FOURTH_DIMENSION": 8,
+     "FIRST_MINIMIZATION": 4,
+     "FINAL_CHIRAL_BOUNDS": 3,
+     "CHECK_CHIRAL_CENTERS2": 3,
+     "ETK_MINIMIZATION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-native-tplcis-s1-1794584399357868243/child.log"
+  },
+  {
+   "case_id": "L40-native-tplcis",
+   "seed": 2,
+   "template_warnings": [],
+   "wall_s": 1516.197,
+   "outcome": "failed",
+   "progress_events": 1532,
+   "n_calls": 9,
+   "process_s": 1521.133,
+   "calls": {
+    "n_calls": 9,
+    "embed_s": 1513.529,
+    "failed_calls": 9,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 14,
+     "MINIMIZE_FOURTH_DIMENSION": 5,
+     "FIRST_MINIMIZATION": 5,
+     "FINAL_CHIRAL_BOUNDS": 4,
+     "ETK_MINIMIZATION": 2,
+     "CHECK_CHIRAL_CENTERS2": 2
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-native-tplcis-s2-1794584410598671752/child.log"
+  },
+  {
+   "case_id": "L40-native-tplcis",
+   "seed": 3,
+   "template_warnings": [],
+   "wall_s": 1573.738,
+   "outcome": "failed",
+   "progress_events": 1589,
+   "n_calls": 10,
+   "process_s": 1577.467,
+   "calls": {
+    "n_calls": 10,
+    "embed_s": 1571.651,
+    "failed_calls": 10,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 19,
+     "MINIMIZE_FOURTH_DIMENSION": 9,
+     "FIRST_MINIMIZATION": 3,
+     "CHECK_CHIRAL_CENTERS2": 2,
+     "FINAL_CHIRAL_BOUNDS": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-native-tplcis-s3-1794584438105916081/child.log"
+  },
+  {
+   "case_id": "L40-mut1-notpl",
+   "seed": 1,
+   "wall_s": 556.166,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 1,
+    "min_contact_ratio": 0.971
+   },
+   "progress_events": 565,
+   "n_calls": 4,
+   "process_s": 561.931,
+   "calls": {
+    "n_calls": 4,
+    "embed_s": 553.879,
+    "failed_calls": 3,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 5,
+     "MINIMIZE_FOURTH_DIMENSION": 2
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut1-notpl-s1-1794584476489456316/child.log"
+  },
+  {
+   "case_id": "L40-mut1-notpl",
+   "seed": 2,
+   "wall_s": 465.387,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.026
+   },
+   "progress_events": 473,
+   "n_calls": 3,
+   "process_s": 471.214,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 463.257,
+    "failed_calls": 2,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 4,
+     "MINIMIZE_FOURTH_DIMENSION": 2
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut1-notpl-s2-1794584514565950077/child.log"
+  },
+  {
+   "case_id": "L40-mut1-notpl",
+   "seed": 3,
+   "wall_s": 292.948,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 1,
+    "min_contact_ratio": 0.983
+   },
+   "progress_events": 298,
+   "n_calls": 2,
+   "process_s": 300.19,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 290.097,
+    "failed_calls": 1,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut1-notpl-s3-1794584624114470837/child.log"
+  },
+  {
+   "case_id": "L40-mut1-tpltrans",
+   "seed": 1,
+   "template_warnings": [],
+   "wall_s": 1511.989,
+   "outcome": "failed",
+   "progress_events": 1520,
+   "n_calls": 9,
+   "process_s": 1516.301,
+   "calls": {
+    "n_calls": 9,
+    "embed_s": 1503.363,
+    "failed_calls": 9,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 16,
+     "MINIMIZE_FOURTH_DIMENSION": 7,
+     "FINAL_CHIRAL_BOUNDS": 6,
+     "CHECK_CHIRAL_CENTERS2": 3,
+     "FIRST_MINIMIZATION": 1,
+     "LINEAR_DOUBLE_BOND": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut1-tpltrans-s1-1794584924316624782/child.log"
+  },
+  {
+   "case_id": "L40-mut1-tpltrans",
+   "seed": 2,
+   "template_warnings": [],
+   "wall_s": 1511.799,
+   "outcome": "failed",
+   "progress_events": 1522,
+   "n_calls": 9,
+   "process_s": 1515.535,
+   "calls": {
+    "n_calls": 9,
+    "embed_s": 1503.532,
+    "failed_calls": 9,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 17,
+     "MINIMIZE_FOURTH_DIMENSION": 8,
+     "FINAL_CHIRAL_BOUNDS": 6,
+     "FIRST_MINIMIZATION": 5,
+     "CHECK_CHIRAL_CENTERS2": 3,
+     "ETK_MINIMIZATION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut1-tpltrans-s2-1794584985787168460/child.log"
+  },
+  {
+   "case_id": "L40-mut1-tpltrans",
+   "seed": 3,
+   "template_warnings": [],
+   "wall_s": 1655.004,
+   "outcome": "failed",
+   "progress_events": 1665,
+   "n_calls": 10,
+   "process_s": 1658.649,
+   "calls": {
+    "n_calls": 10,
+    "embed_s": 1646.119,
+    "failed_calls": 10,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 20,
+     "MINIMIZE_FOURTH_DIMENSION": 10,
+     "FINAL_CHIRAL_BOUNDS": 6,
+     "CHECK_CHIRAL_CENTERS2": 3,
+     "FIRST_MINIMIZATION": 2
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut1-tpltrans-s3-1794585008121065892/child.log"
+  },
+  {
+   "case_id": "L40-mut3-notpl",
+   "seed": 1,
+   "wall_s": 413.15,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 1,
+    "min_contact_ratio": 0.925
+   },
+   "progress_events": 420,
+   "n_calls": 3,
+   "process_s": 420.46,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 410.591,
+    "failed_calls": 2,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 3,
+     "MINIMIZE_FOURTH_DIMENSION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut3-notpl-s1-1794585021417156608/child.log"
+  },
+  {
+   "case_id": "L40-mut3-notpl",
+   "seed": 2,
+   "wall_s": 259.597,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     24
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 3,
+    "min_contact_ratio": 0.949
+   },
+   "progress_events": 265,
+   "n_calls": 2,
+   "process_s": 266.463,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 257.14,
+    "failed_calls": 1,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut3-notpl-s2-1794585028428596379/child.log"
+  },
+  {
+   "case_id": "L40-mut3-notpl",
+   "seed": 3,
+   "wall_s": 336.157,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.019
+   },
+   "progress_events": 342,
+   "n_calls": 2,
+   "process_s": 342.314,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 333.894,
+    "failed_calls": 1,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1,
+     "LINEAR_DOUBLE_BOND": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut3-notpl-s3-1794585036141785873/child.log"
+  },
+  {
+   "case_id": "L40-mut3-tpltrans",
+   "seed": 1,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 1597.33,
+   "outcome": "failed",
+   "progress_events": 1609,
+   "n_calls": 10,
+   "process_s": 1600.874,
+   "calls": {
+    "n_calls": 10,
+    "embed_s": 1589.442,
+    "failed_calls": 10,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 20,
+     "MINIMIZE_FOURTH_DIMENSION": 10,
+     "FINAL_CHIRAL_BOUNDS": 5,
+     "ETK_MINIMIZATION": 2,
+     "CHECK_CHIRAL_CENTERS2": 2,
+     "LINEAR_DOUBLE_BOND": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut3-tpltrans-s1-1794585038432477504/child.log"
+  },
+  {
+   "case_id": "L40-mut3-tpltrans",
+   "seed": 2,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 1599.699,
+   "outcome": "failed",
+   "progress_events": 1612,
+   "n_calls": 10,
+   "process_s": 1603.762,
+   "calls": {
+    "n_calls": 10,
+    "embed_s": 1592.058,
+    "failed_calls": 10,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 18,
+     "MINIMIZE_FOURTH_DIMENSION": 8,
+     "FIRST_MINIMIZATION": 4,
+     "FINAL_CHIRAL_BOUNDS": 3,
+     "ETK_MINIMIZATION": 3,
+     "CHECK_CHIRAL_CENTERS2": 2,
+     "LINEAR_DOUBLE_BOND": 2
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut3-tpltrans-s2-1794585042944134258/child.log"
+  },
+  {
+   "case_id": "L40-mut3-tpltrans",
+   "seed": 3,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 1580.588,
+   "outcome": "failed",
+   "progress_events": 1590,
+   "n_calls": 10,
+   "process_s": 1584.379,
+   "calls": {
+    "n_calls": 10,
+    "embed_s": 1571.327,
+    "failed_calls": 10,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 19,
+     "MINIMIZE_FOURTH_DIMENSION": 9,
+     "FINAL_CHIRAL_BOUNDS": 5,
+     "CHECK_CHIRAL_CENTERS2": 3,
+     "FIRST_MINIMIZATION": 2,
+     "ETK_MINIMIZATION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut3-tpltrans-s3-1794585184674244813/child.log"
+  },
+  {
+   "case_id": "L40-mut3-tplcis",
+   "seed": 1,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 1556.854,
+   "outcome": "failed",
+   "progress_events": 1574,
+   "n_calls": 10,
+   "process_s": 1561.753,
+   "calls": {
+    "n_calls": 10,
+    "embed_s": 1554.339,
+    "failed_calls": 10,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 15,
+     "FIRST_MINIMIZATION": 9,
+     "FINAL_CHIRAL_BOUNDS": 8,
+     "MINIMIZE_FOURTH_DIMENSION": 5,
+     "ETK_MINIMIZATION": 2,
+     "CHECK_CHIRAL_CENTERS2": 1,
+     "LINEAR_DOUBLE_BOND": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut3-tplcis-s1-1794585192347731783/child.log"
+  },
+  {
+   "case_id": "L40-mut3-tplcis",
+   "seed": 2,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 1549.308,
+   "outcome": "failed",
+   "progress_events": 1566,
+   "n_calls": 10,
+   "process_s": 1552.923,
+   "calls": {
+    "n_calls": 10,
+    "embed_s": 1547.369,
+    "failed_calls": 10,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 19,
+     "FIRST_MINIMIZATION": 17,
+     "MINIMIZE_FOURTH_DIMENSION": 9,
+     "ETK_MINIMIZATION": 4,
+     "CHECK_CHIRAL_CENTERS2": 3,
+     "FINAL_CHIRAL_BOUNDS": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut3-tplcis-s2-1794585268662315754/child.log"
+  },
+  {
+   "case_id": "L40-mut3-tplcis",
+   "seed": 3,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 1622.456,
+   "outcome": "failed",
+   "progress_events": 1638,
+   "n_calls": 10,
+   "process_s": 1626.498,
+   "calls": {
+    "n_calls": 10,
+    "embed_s": 1620.436,
+    "failed_calls": 10,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 18,
+     "MINIMIZE_FOURTH_DIMENSION": 8,
+     "FIRST_MINIMIZATION": 5,
+     "FINAL_CHIRAL_BOUNDS": 5,
+     "CHECK_CHIRAL_CENTERS2": 4,
+     "ETK_MINIMIZATION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut3-tplcis-s3-1794585294906418260/child.log"
+  },
+  {
+   "case_id": "L40-mut5-notpl",
+   "seed": 1,
+   "wall_s": 1127.875,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.028
+   },
+   "progress_events": 1140,
+   "n_calls": 7,
+   "process_s": 1135.756,
+   "calls": {
+    "n_calls": 7,
+    "embed_s": 1124.532,
+    "failed_calls": 6,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 10,
+     "MINIMIZE_FOURTH_DIMENSION": 4,
+     "LINEAR_DOUBLE_BOND": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut5-notpl-s1-1794585378468986558/child.log"
+  },
+  {
+   "case_id": "L40-mut5-notpl",
+   "seed": 2,
+   "wall_s": 444.745,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     24
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.029
+   },
+   "progress_events": 451,
+   "n_calls": 3,
+   "process_s": 452.272,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 441.752,
+    "failed_calls": 2,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 4,
+     "MINIMIZE_FOURTH_DIMENSION": 2
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut5-notpl-s2-1794585441884364833/child.log"
+  },
+  {
+   "case_id": "L40-mut5-notpl",
+   "seed": 3,
+   "wall_s": 117.225,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.064
+   },
+   "progress_events": 121,
+   "n_calls": 1,
+   "process_s": 123.574,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 114.535,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut5-notpl-s3-1794585852222161566/child.log"
+  },
+  {
+   "case_id": "L40-mut5-tpltrans",
+   "seed": 1,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 1563.471,
+   "outcome": "failed",
+   "progress_events": 1574,
+   "n_calls": 10,
+   "process_s": 1566.775,
+   "calls": {
+    "n_calls": 10,
+    "embed_s": 1554.97,
+    "failed_calls": 10,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 19,
+     "MINIMIZE_FOURTH_DIMENSION": 9,
+     "CHECK_CHIRAL_CENTERS2": 5,
+     "FINAL_CHIRAL_BOUNDS": 3,
+     "FIRST_MINIMIZATION": 2
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut5-tpltrans-s1-1794585893621574379/child.log"
+  },
+  {
+   "case_id": "L40-mut5-tpltrans",
+   "seed": 2,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 1516.733,
+   "outcome": "failed",
+   "progress_events": 1525,
+   "n_calls": 9,
+   "process_s": 1520.869,
+   "calls": {
+    "n_calls": 9,
+    "embed_s": 1506.238,
+    "failed_calls": 9,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 16,
+     "MINIMIZE_FOURTH_DIMENSION": 7,
+     "CHECK_CHIRAL_CENTERS2": 6,
+     "FINAL_CHIRAL_BOUNDS": 2,
+     "FIRST_MINIMIZATION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut5-tpltrans-s2-1794585894166270142/child.log"
+  },
+  {
+   "case_id": "L40-mut5-tpltrans",
+   "seed": 3,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 1509.378,
+   "outcome": "failed",
+   "progress_events": 1521,
+   "n_calls": 10,
+   "process_s": 1512.86,
+   "calls": {
+    "n_calls": 10,
+    "embed_s": 1501.109,
+    "failed_calls": 10,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 18,
+     "MINIMIZE_FOURTH_DIMENSION": 8,
+     "CHECK_CHIRAL_CENTERS2": 7,
+     "FINAL_CHIRAL_BOUNDS": 3
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut5-tpltrans-s3-1794585931745165570/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-native-notpl",
+   "seed": 1,
+   "wall_s": 176.257,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 1,
+    "min_contact_ratio": 0.987
+   },
+   "progress_events": 181,
+   "n_calls": 2,
+   "process_s": 182.053,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 173.582,
+    "failed_calls": 1,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1,
+     "LINEAR_DOUBLE_BOND": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-native-notpl-s1-1794585975798588457/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-native-notpl",
+   "seed": 2,
+   "wall_s": 73.625,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.015
+   },
+   "progress_events": 77,
+   "n_calls": 1,
+   "process_s": 81.502,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 70.053,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-native-notpl-s2-1794586015586630222/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-native-notpl",
+   "seed": 3,
+   "wall_s": 74.428,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.052
+   },
+   "progress_events": 78,
+   "n_calls": 1,
+   "process_s": 80.037,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 71.716,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-native-notpl-s3-1794586035205638756/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-native-tpl",
+   "seed": 1,
+   "template_warnings": [],
+   "wall_s": 762.645,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.169,
+    "backbone_rmsd": 0.155,
+    "backbone_atoms": 128,
+    "kept_heavy_rmsd": 2.172,
+    "kept_heavy_atoms": 269,
+    "cis_bonds_template": []
+   },
+   "progress_events": 768,
+   "n_calls": 6,
+   "process_s": 768.616,
+   "calls": {
+    "n_calls": 6,
+    "embed_s": 754.203,
+    "failed_calls": 5,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 9,
+     "FINAL_CHIRAL_BOUNDS": 6,
+     "MINIMIZE_FOURTH_DIMENSION": 4,
+     "LINEAR_DOUBLE_BOND": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-native-tpl-s1-1794586097098153650/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-native-tpl",
+   "seed": 2,
+   "template_warnings": [],
+   "wall_s": 309.347,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.229,
+    "backbone_rmsd": 0.0,
+    "backbone_atoms": 128,
+    "kept_heavy_rmsd": 1.846,
+    "kept_heavy_atoms": 269,
+    "cis_bonds_template": []
+   },
+   "progress_events": 312,
+   "n_calls": 3,
+   "process_s": 315.321,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 302.832,
+    "failed_calls": 2,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 4,
+     "MINIMIZE_FOURTH_DIMENSION": 2,
+     "FINAL_CHIRAL_BOUNDS": 2
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-native-tpl-s2-1794586115257449362/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-native-tpl",
+   "seed": 3,
+   "template_warnings": [],
+   "wall_s": 65.574,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.06,
+    "backbone_rmsd": 0.0,
+    "backbone_atoms": 128,
+    "kept_heavy_rmsd": 2.143,
+    "kept_heavy_atoms": 269,
+    "cis_bonds_template": []
+   },
+   "progress_events": 65,
+   "n_calls": 1,
+   "process_s": 71.252,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 58.952,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-native-tpl-s3-1794586157865848411/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut1-notpl",
+   "seed": 1,
+   "wall_s": 76.466,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.04
+   },
+   "progress_events": 80,
+   "n_calls": 1,
+   "process_s": 84.295,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 73.036,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut1-notpl-s1-1794586229132377858/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut1-notpl",
+   "seed": 2,
+   "wall_s": 63.231,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.022
+   },
+   "progress_events": 67,
+   "n_calls": 1,
+   "process_s": 69.919,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 60.467,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut1-notpl-s2-1794586313445405214/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut1-notpl",
+   "seed": 3,
+   "wall_s": 59.435,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.054
+   },
+   "progress_events": 63,
+   "n_calls": 1,
+   "process_s": 66.179,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 56.705,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut1-notpl-s3-1794586383380251390/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut1-tpl",
+   "seed": 1,
+   "template_warnings": [],
+   "wall_s": 51.847,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.253,
+    "backbone_rmsd": 0.0,
+    "backbone_atoms": 128,
+    "kept_heavy_rmsd": 2.1,
+    "kept_heavy_atoms": 261,
+    "cis_bonds_template": []
+   },
+   "progress_events": 51,
+   "n_calls": 1,
+   "process_s": 57.084,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 44.481,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut1-tpl-s1-1794586430593580490/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut1-tpl",
+   "seed": 2,
+   "template_warnings": [],
+   "wall_s": 675.942,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.193,
+    "backbone_rmsd": 0.176,
+    "backbone_atoms": 128,
+    "kept_heavy_rmsd": 2.372,
+    "kept_heavy_atoms": 261,
+    "cis_bonds_template": []
+   },
+   "progress_events": 682,
+   "n_calls": 5,
+   "process_s": 682.06,
+   "calls": {
+    "n_calls": 5,
+    "embed_s": 668.978,
+    "failed_calls": 4,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 8,
+     "FINAL_CHIRAL_BOUNDS": 7,
+     "MINIMIZE_FOURTH_DIMENSION": 4,
+     "FIRST_MINIMIZATION": 3,
+     "CHECK_CHIRAL_CENTERS2": 1,
+     "LINEAR_DOUBLE_BOND": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut1-tpl-s2-1794586440626602026/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut1-tpl",
+   "seed": 3,
+   "template_warnings": [],
+   "wall_s": 789.036,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.043,
+    "backbone_rmsd": 0.072,
+    "backbone_atoms": 128,
+    "kept_heavy_rmsd": 1.984,
+    "kept_heavy_atoms": 261,
+    "cis_bonds_template": []
+   },
+   "progress_events": 795,
+   "n_calls": 6,
+   "process_s": 795.037,
+   "calls": {
+    "n_calls": 6,
+    "embed_s": 780.621,
+    "failed_calls": 5,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 9,
+     "FINAL_CHIRAL_BOUNDS": 7,
+     "MINIMIZE_FOURTH_DIMENSION": 4,
+     "LINEAR_DOUBLE_BOND": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut1-tpl-s3-1794586449570676310/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut3-notpl",
+   "seed": 1,
+   "wall_s": 56.945,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     18
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 1,
+    "min_contact_ratio": 0.88
+   },
+   "progress_events": 61,
+   "n_calls": 1,
+   "process_s": 62.076,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 54.654,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut3-notpl-s1-1794586487688123420/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut3-notpl",
+   "seed": 2,
+   "wall_s": 59.795,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.069
+   },
+   "progress_events": 64,
+   "n_calls": 1,
+   "process_s": 64.82,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 57.518,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut3-notpl-s2-1794586501334868191/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut3-notpl",
+   "seed": 3,
+   "wall_s": 48.471,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.002
+   },
+   "progress_events": 52,
+   "n_calls": 1,
+   "process_s": 53.997,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 45.704,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut3-notpl-s3-1794586514237218894/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut3-tpl",
+   "seed": 1,
+   "template_warnings": [
+    "Template VAL2 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 542.241,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 1,
+    "min_contact_ratio": 0.949,
+    "backbone_rmsd": 0.13,
+    "backbone_atoms": 128,
+    "kept_heavy_rmsd": 2.06,
+    "kept_heavy_atoms": 254,
+    "cis_bonds_template": []
+   },
+   "progress_events": 549,
+   "n_calls": 5,
+   "process_s": 547.231,
+   "calls": {
+    "n_calls": 5,
+    "embed_s": 536.245,
+    "failed_calls": 4,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "FINAL_CHIRAL_BOUNDS": 7,
+     "EXCEEDED_TIMEOUT": 6,
+     "MINIMIZE_FOURTH_DIMENSION": 2,
+     "CHECK_CHIRAL_CENTERS2": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut3-tpl-s1-1794586549771313419/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut3-tpl",
+   "seed": 2,
+   "template_warnings": [
+    "Template VAL2 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 233.681,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 1,
+    "min_contact_ratio": 0.742,
+    "backbone_rmsd": 0.0,
+    "backbone_atoms": 128,
+    "kept_heavy_rmsd": 2.112,
+    "kept_heavy_atoms": 254,
+    "cis_bonds_template": []
+   },
+   "progress_events": 237,
+   "n_calls": 2,
+   "process_s": 238.194,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 227.838,
+    "failed_calls": 1,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "FINAL_CHIRAL_BOUNDS": 2,
+     "EXCEEDED_TIMEOUT": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut3-tpl-s2-1794586566166990258/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut3-tpl",
+   "seed": 3,
+   "template_warnings": [
+    "Template VAL2 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 372.497,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 1,
+    "min_contact_ratio": 0.788,
+    "backbone_rmsd": 0.0,
+    "backbone_atoms": 128,
+    "kept_heavy_rmsd": 1.985,
+    "kept_heavy_atoms": 254,
+    "cis_bonds_template": []
+   },
+   "progress_events": 377,
+   "n_calls": 3,
+   "process_s": 377.722,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 366.139,
+    "failed_calls": 2,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "FINAL_CHIRAL_BOUNDS": 5,
+     "EXCEEDED_TIMEOUT": 3,
+     "MINIMIZE_FOURTH_DIMENSION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut3-tpl-s3-1794586568250240298/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut5-notpl",
+   "seed": 1,
+   "wall_s": 72.199,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 1,
+    "min_contact_ratio": 0.963
+   },
+   "progress_events": 76,
+   "n_calls": 1,
+   "process_s": 77.602,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 69.771,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut5-notpl-s1-1794586639316069774/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut5-notpl",
+   "seed": 2,
+   "wall_s": 88.232,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     18
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 1,
+    "min_contact_ratio": 0.986
+   },
+   "progress_events": 92,
+   "n_calls": 1,
+   "process_s": 94.191,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 85.831,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut5-notpl-s2-1794586646708900222/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut5-notpl",
+   "seed": 3,
+   "wall_s": 83.205,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     18
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.064
+   },
+   "progress_events": 87,
+   "n_calls": 1,
+   "process_s": 88.494,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 80.569,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut5-notpl-s3-1794586666783486458/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut5-tpl",
+   "seed": 1,
+   "template_warnings": [
+    "Template VAL2 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 723.091,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 1,
+    "min_contact_ratio": 0.776,
+    "backbone_rmsd": 0.183,
+    "backbone_atoms": 128,
+    "kept_heavy_rmsd": 2.148,
+    "kept_heavy_atoms": 242,
+    "cis_bonds_template": []
+   },
+   "progress_events": 732,
+   "n_calls": 6,
+   "process_s": 727.42,
+   "calls": {
+    "n_calls": 6,
+    "embed_s": 716.556,
+    "failed_calls": 5,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "FINAL_CHIRAL_BOUNDS": 10,
+     "EXCEEDED_TIMEOUT": 9,
+     "MINIMIZE_FOURTH_DIMENSION": 4
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut5-tpl-s1-1794586716932133323/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut5-tpl",
+   "seed": 2,
+   "template_warnings": [
+    "Template VAL2 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 55.276,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.085,
+    "backbone_rmsd": 0.0,
+    "backbone_atoms": 128,
+    "kept_heavy_rmsd": 2.092,
+    "kept_heavy_atoms": 242,
+    "cis_bonds_template": []
+   },
+   "progress_events": 56,
+   "n_calls": 1,
+   "process_s": 59.758,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 49.007,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut5-tpl-s2-1794586740917216167/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut5-tpl",
+   "seed": 3,
+   "template_warnings": [
+    "Template VAL2 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "wall_s": 69.93,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 1,
+    "min_contact_ratio": 0.786,
+    "backbone_rmsd": 0.0,
+    "backbone_atoms": 128,
+    "kept_heavy_rmsd": 2.289,
+    "kept_heavy_atoms": 242,
+    "cis_bonds_template": []
+   },
+   "progress_events": 71,
+   "n_calls": 1,
+   "process_s": 74.936,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 63.118,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut5-tpl-s3-1794586754114901454/child.log"
+  }
+ ]
+}

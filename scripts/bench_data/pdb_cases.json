@@ -1,0 +1,11 @@
+[
+  {
+    "id": "8FLQ_P",
+    "pdb_id": "8FLQ",
+    "chain": "P",
+    "start": 1,
+    "end": 34,
+    "sequence": "SVSEIQLMHNLGKHLNSMERVEWLRKKLQDVHNF",
+    "description": "Parathyroid hormone 1-34 bound to PTH1R/Gs (cryo-EM); residues 33-34 unresolved. Reported as very slow or failing with template embedding."
+  }
+]
