@@ -2,7 +2,7 @@
 
 Plan: [`plan.md`](plan.md) · Design: [`../../../superpowers/specs/2026-12-02-template-viewer-design.md`](../../../superpowers/specs/2026-12-02-template-viewer-design.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-12-02 (step 4 + camera fix; manual re-check and a 1-monomer bug open; step 5 next)
+State: `active` · Last updated: 2026-12-02 (step 4 done and checked; step 5 next)
 
 ## Next step
 
@@ -60,15 +60,19 @@ risks plan §6 "Residue addressing" and "Mol* colouring"). Repo: pp-editor
     focus run once per chain choice / template load (refs). Lock camera sets
     `canvas3d.camera.manualReset` and is a lock button in `TemplateViewControl` (removed from the
     template panel). 2 new tests (153 tests, 148 passed).
-- Open: **single-monomer peptide not shown in Peptide mode** (user report). Not reproduced or
-  explained yet; asked the user for a console check (`window.plugin` hierarchy). May be gone with the
-  visibility-based modes (Peptide used to rebuild the conformer reps).
+- Single-monomer peptide not shown in Peptide mode (user report): gone after the camera fix
+  (visibility-based modes; Peptide no longer rebuilds the conformer reps). Cause not isolated.
+- Re-check by the user after `4b09e80`: camera stays put, monomer shows. Step 4 done.
+- Found in the check: identical C-terminal Phe loses its side chain (OXT `missing_atoms`, plan Q9).
+  Follow-up workstream to create with `/work-new` (backend: keep matched atoms for
+  `missing_atoms`, place only the missing ones). Evidence: job `207cc604-…` (`E-T-F`, template
+  `b527c552-…` = 1YCR, chain B 17–22): F3 side chain RMSD 0.90 Å, CZ 1.25 Å; E1/T2 within 0.3 Å.
 - Earlier the viewer showed nothing: `Need "MAX_VERTEX_TEXTURE_IMAGE_UNITS" >= 8` at plugin init =
   the browser gave a lost WebGL context; fixed by restarting the browser (not code). Known weakness,
   not fixed: `useMolstarPlugin.js` leaks the plugin (and its WebGL context) when the viewer unmounts
   during the async `plugin.init()`.
-- Exact next action: user re-checks step 4 (modes keep the camera; lock button; 1-monomer case),
-  fix the 1-monomer bug if it persists, then step 5.
+- Exact next action: step 5. Previously: user re-checks step 4 (modes keep the camera; lock button; 1-monomer case),
+  (done) → step 5.
 
 ## Progress
 
@@ -80,7 +84,7 @@ risks plan §6 "Residue addressing" and "Mol* colouring"). Repo: pp-editor
 | 2 Setup view | pp-editor `54d9064` | tests 138 (133 passed, 1 skipped, 4 known failures); lint 82 → 83 (one new `react/prop-types` for `showOtherChains`, like every other `Viewer3D` prop); build OK; manual check OK (user, 2026-12-02) |
 | 3 Per-residue fit | pypept-api `89bc4b5` | 623 tests (612 + 11), only the 2 known failures; plan cost 0.29 s on a 36-mer mode-B job |
 | 4 View control | pp-editor `b9188f9` | tests 151 (146 passed, 1 skipped, 4 known failures); lint 72 → 73 on `PeptideEditorMain.jsx` + `Viewer3D.jsx` (one `react/prop-types` for `mainVisible`); build OK; manual check pending |
-| 4 fix: camera on mode switch | pp-editor `4b09e80` | tests 153 (148 passed, 1 skipped, 4 known failures); lint 73 → 74 (`react/prop-types` for `templateHidden`); build OK; manual re-check pending |
+| 4 fix: camera on mode switch | pp-editor `4b09e80` | tests 153 (148 passed, 1 skipped, 4 known failures); lint 73 → 74 (`react/prop-types` for `templateHidden`); build OK; manual re-check OK (user, 2026-12-02) |
 
 ## Repository and branches
 

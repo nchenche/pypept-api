@@ -23,6 +23,7 @@ uploaded before any conformer is not visible at all.
 | Q6 | Edited residues | **Backbone only** (no side-chain pairing). |
 | Q7 | Fit scope | First conformer, heavy atoms, delivered frame (no re-alignment), every template pipeline (A, B, fallbacks). New jobs only (no backfill). |
 | Q8 | Branches | pypept-api `improvement/template-viewer` (from `development` `b9b7ec1`, holds the design `2df3156`); pp-editor `improvement/template-viewer` from `development` `66307bd`. Merge into `development` at the end. |
+| Q9 | Missing terminal OXT (found in step 4 check) | A design whose C-terminal residue sits inside the template chain (e.g. `E-T-F` on 1YCR B17–19) has an OXT the template lacks: `template_subset` → `missing_atoms` → `rebuild_sidechain`, so the identical Phe side chain is rebuilt (up to 1.25 Å off). **Fix: for `missing_atoms`, keep every matched template atom and place only the missing ones.** Backend change, **separate follow-up workstream** (not in template-viewer). Asked 2026-12-02. |
 
 ---
 
