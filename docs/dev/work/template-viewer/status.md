@@ -6,9 +6,9 @@ State: `done` · Last updated: 2026-12-02 (closed after step 5; merged into `dev
 
 ## Next step
 
-None: the workstream is closed. Follow-up: **missing terminal OXT side chains** (plan Q9) needs its own
-workstream (`/work-new`): for `missing_atoms`, keep every matched template atom and place only the
-missing ones. Evidence and the test case are in the handoff below (1YCR job `207cc604-…`, F3 yellow).
+None: the workstream is closed. The follow-up **missing terminal OXT side chains** (plan Q9) was done in
+the [keep-matching-atoms](../keep-matching-atoms/status.md) workstream (pypept-api `5eb441b`, 2026-12-02):
+1YCR F3 is now green.
 
 ## Handoff from the last session
 
@@ -38,7 +38,7 @@ missing ones. Evidence and the test case are in the handoff below (1YCR job `207
   · rebuilt"; Peptide/Template views use normal colours; log dialog has "Template fit"; an older job
   shows "Fit not available for this job"; colour-by change and opacity change keep the fit colours
   in Both; multi-chain peptide: residues coloured on the right chain (plan §6 risk).
-- Exact next action: none here; see the Q9 follow-up.
+- Exact next action: none (Q9 follow-up done in keep-matching-atoms).
 
 ## Progress
 
@@ -52,7 +52,7 @@ missing ones. Evidence and the test case are in the handoff below (1YCR job `207
 | 4 View control | pp-editor `b9188f9` | tests 151 (146 passed, 1 skipped, 4 known failures); lint 72 → 73 on `PeptideEditorMain.jsx` + `Viewer3D.jsx` (one `react/prop-types` for `mainVisible`); build OK; manual check OK (user, 2026-12-02) |
 | 4 fix: camera on mode switch | pp-editor `4b09e80` | tests 153 (148 passed, 1 skipped, 4 known failures); lint 73 → 74 (`react/prop-types` for `templateHidden`); build OK; manual re-check OK (user, 2026-12-02) |
 | 5 Fit display | pp-editor `28a798f` | tests 171 (166 passed, 1 skipped, 4 known failures); lint 74 → 76 on `PeptideEditorMain.jsx` + `Viewer3D.jsx` (prop-types for `templateFit`, `fitActive`), other touched files unchanged (14 → 14), new files clean; build OK; manual check OK (user, 2026-12-02) |
-| Close | merge commits on `development` (both repos) | acceptance criteria plan §5 met (checked by the user); Q9 follow-up open |
+| Close | merge commits on `development` (both repos) | acceptance criteria plan §5 met (checked by the user); Q9 follow-up done in keep-matching-atoms (`5eb441b`) |
 
 ## Repository and branches
 

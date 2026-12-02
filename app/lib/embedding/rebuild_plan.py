@@ -66,6 +66,9 @@ class ResidueUnit:
     action: ResidueAction = ResidueAction.UNMAPPED
     reasons: List[str] = field(default_factory=list)
     backbone_unchanged: bool = False
+    # Rebuilt, but every matched template atom is kept: only the atoms the template lacks are placed
+    # (reason ``missing_atoms`` without geometry issues, e.g. a designed OXT absent from the template).
+    keep_matched: bool = False
     template: Optional[TemplateResidue] = None
     template_coords: Dict[int, XYZ] = field(default_factory=dict)   # matched atoms
     global_index: int = 0
@@ -87,9 +90,10 @@ class ResidueUnit:
         return self.action != ResidueAction.KEEP
 
     def fixed_coords(self) -> Dict[int, XYZ]:
-        """Template coordinates local rebuild keeps: every matched atom of a kept residue, the
-        backbone of a rebuilt residue whose backbone is unchanged, nothing otherwise."""
-        if self.action == ResidueAction.KEEP:
+        """Template coordinates local rebuild keeps: every matched atom of a kept residue or of a
+        ``keep_matched`` one, the backbone of a rebuilt residue whose backbone is unchanged, nothing
+        otherwise."""
+        if self.action == ResidueAction.KEEP or self.keep_matched:
             return dict(self.template_coords)
         if not self.backbone_unchanged:
             return {}
@@ -101,9 +105,11 @@ class ResidueUnit:
             "chain": self.chain, "index": self.index, "global_index": self.global_index,
             "label": self.label, "resname": self.resname, "action": self.action.value,
             "reasons": list(self.reasons), "details": dict(self.details),
-            "backbone_unchanged": self.backbone_unchanged, "slot_status": self.slot_status,
+            "backbone_unchanged": self.backbone_unchanged, "keep_matched": self.keep_matched,
+            "slot_status": self.slot_status,
             "template": self.template.label if self.template is not None else None,
             "n_atoms": len(self.atom_indices), "n_template_atoms": len(self.template_coords),
+            "n_fixed_atoms": len(self.fixed_coords()),
         }
 
 
@@ -363,8 +369,9 @@ def backbone_class_changes(rd_mol: Chem.Mol, unit: ResidueUnit, tmpl: TemplateRe
 
 
 def _set(unit: ResidueUnit, action: ResidueAction, reasons: List[str], *, backbone_unchanged: bool,
-         coords: Optional[Dict[int, XYZ]] = None) -> None:
+         coords: Optional[Dict[int, XYZ]] = None, keep_matched: bool = False) -> None:
     unit.action, unit.reasons, unit.backbone_unchanged = action, list(reasons), backbone_unchanged
+    unit.keep_matched = keep_matched
     unit.template_coords = dict(coords or {})
 
 
@@ -431,11 +438,17 @@ def _classify_mapped(rd_mol: Chem.Mol, unit: ResidueUnit, position: Dict[str, An
     if match.method == "full" and not match.issues:
         _set(unit, ResidueAction.KEEP, [], backbone_unchanged=True, coords=coords)
         return
+    issue_reasons = sorted({ISSUE_REASONS[i["code"]] for i in match.issues})
     if match.method == "full":
-        reasons = sorted({ISSUE_REASONS[i["code"]] for i in match.issues})
+        reasons = issue_reasons
+    elif match.method == "template_subset":
+        reasons = [SIDECHAIN_REASONS[match.method]] + issue_reasons
     else:
         reasons = [SIDECHAIN_REASONS[match.method]]
-    _set(unit, ResidueAction.REBUILD_SIDECHAIN, reasons, backbone_unchanged=True, coords=coords)
+    # The template only lacks designed atoms: keep what it has and place the rest (decision Q1/Q2).
+    keep_matched = match.method == "template_subset" and not match.issues
+    _set(unit, ResidueAction.REBUILD_SIDECHAIN, reasons, backbone_unchanged=True, coords=coords,
+         keep_matched=keep_matched)
 
 
 def classify_residues(
@@ -594,15 +607,17 @@ def find_crosslinks(rd_mol: Chem.Mol, units: Sequence[ResidueUnit],
 
 
 def apply_new_crosslinks(units: Sequence[ResidueUnit], crosslinks: Sequence[CrosslinkInfo]) -> None:
-    """A link the template does not have between two fixed atoms: rebuild both ends (§4.4)."""
+    """A link the template does not have between two fixed atoms: rebuild both ends (§4.4). A
+    ``keep_matched`` end releases its side chain (or its backbone, when the crossing atom is one)."""
     by_g = {u.global_index: u for u in units}
     for x in crosslinks:
         if x.status != "new":
             continue
         for g, atom in zip(x.residues, x.atoms):
             u = by_g[g]
-            if u.action != ResidueAction.KEEP:
+            if u.action != ResidueAction.KEEP and not u.keep_matched:
                 continue
+            u.keep_matched = False
             if atom in u.backbone.values():
                 u.action, u.backbone_unchanged = ResidueAction.REBUILD_FULL, False
             else:
@@ -896,8 +911,8 @@ def select_anchors(spec: FragmentSpec, units: Sequence[ResidueUnit],
 
     Boundary atoms and crosslink anchors always; for the window residues kept as is, the backbone
     (``backbone``), plus CB (``backbone_cb``) or every matched heavy atom (``flank_heavy``); for
-    rebuilt residues, their backbone only when it is unchanged. Atoms without template
-    coordinates are never anchors.
+    rebuilt residues, every matched atom when ``keep_matched``, else their backbone only when it is
+    unchanged. Atoms without template coordinates are never anchors.
     """
     if anchor_atom_set not in ANCHOR_ATOM_SETS:
         raise ValueError(f"unknown anchor_atom_set {anchor_atom_set!r}")
@@ -919,7 +934,9 @@ def select_anchors(spec: FragmentSpec, units: Sequence[ResidueUnit],
         u = by_g[g]
         backbone = [u.backbone.get(n) for n in BACKBONE_NAMES]
         if g in targets:
-            if u.backbone_unchanged:
+            if u.keep_matched:
+                add(u, u.atom_indices)
+            elif u.backbone_unchanged:
                 add(u, backbone)
         elif anchor_atom_set == "flank_heavy":
             add(u, u.atom_indices)

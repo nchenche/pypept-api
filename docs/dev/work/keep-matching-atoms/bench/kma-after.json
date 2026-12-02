@@ -1,0 +1,4982 @@
+{
+ "meta": {
+  "label": "kma-after",
+  "date": "2026-12-02T12:34:39+00:00",
+  "git_commit": "4232f43",
+  "rdkit": "2025.09.1",
+  "python": "3.10.12",
+  "cpu_count": 32,
+  "jobs": 8,
+  "seeds": [
+   1,
+   2
+  ],
+  "max_wall_s": 1800,
+  "embed_params": null,
+  "scenarios": {
+   "A-default": {
+    "embedding": {
+     "num_threads": 1
+    },
+    "template": {
+     "template_mode": "local_rebuild"
+    }
+   }
+  },
+  "filter": "tpl",
+  "planned_runs": 56,
+  "template_errors": {},
+  "templates": {
+   "pdb-8FLQ": {
+    "pdb_id": "8FLQ"
+   },
+   "self-L10-cis": {
+    "seed": 42,
+    "pro_omega_deg": -4.9,
+    "method": "ETKDGv3 + restrained MMFF/UFF relax"
+   },
+   "self-L10-trans": {
+    "seed": 42,
+    "pro_omega_deg": 178.9,
+    "method": "ETKDGv3 + restrained MMFF/UFF relax"
+   },
+   "self-L20-cis": {
+    "seed": 42,
+    "pro_omega_deg": -5.0,
+    "method": "ETKDGv3 + restrained MMFF/UFF relax"
+   },
+   "self-L20-trans": {
+    "seed": 42,
+    "pro_omega_deg": -175.0,
+    "method": "ETKDGv3 + restrained MMFF/UFF relax"
+   },
+   "self-L30-cis": {
+    "seed": 42,
+    "pro_omega_deg": -1.4,
+    "method": "ETKDGv3 + restrained MMFF/UFF relax"
+   },
+   "self-L30-trans": {
+    "seed": 42,
+    "pro_omega_deg": -175.0,
+    "method": "ETKDGv3 + restrained MMFF/UFF relax"
+   },
+   "self-L40-cis": {
+    "seed": 44,
+    "embed_s": 1073.1,
+    "attempt_timeout_s": 300.0,
+    "pro_omega_deg": 2.7,
+    "method": "ETKDGv3 + restrained MMFF/UFF relax"
+   },
+   "self-L40-trans": {
+    "seed": 45,
+    "embed_s": 1326.1,
+    "attempt_timeout_s": 300.0,
+    "pro_omega_deg": -178.4,
+    "method": "ETKDGv3 + restrained MMFF/UFF relax"
+   }
+  },
+  "complete": true,
+  "finished_runs": 56
+ },
+ "cases": [
+  {
+   "id": "L10-native-notpl",
+   "kind": "no_template",
+   "biln": "A-C(1,3)-L-K-R-L-C(1,3)-A-P-Q",
+   "length": 10,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": null,
+   "ss": null
+  },
+  {
+   "id": "L10-native-tpltrans",
+   "kind": "template",
+   "biln": "A-C(1,3)-L-K-R-L-C(1,3)-A-P-Q",
+   "length": 10,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L10-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-C(1,3)-A-P-Q",
+    "cis_pro": false,
+    "pro_pos": 9,
+    "chain": "A",
+    "start": 1,
+    "end": 10
+   },
+   "ss": null
+  },
+  {
+   "id": "L10-native-tplcis",
+   "kind": "template",
+   "biln": "A-C(1,3)-L-K-R-L-C(1,3)-A-P-Q",
+   "length": 10,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "disulfide",
+    "pro",
+    "cis_pro"
+   ],
+   "template": {
+    "key": "self-L10-cis",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-C(1,3)-A-P-Q",
+    "cis_pro": true,
+    "pro_pos": 9,
+    "chain": "A",
+    "start": 1,
+    "end": 10
+   },
+   "ss": null
+  },
+  {
+   "id": "L10-mut1-notpl",
+   "kind": "no_template",
+   "biln": "A-C(1,3)-L-K-F-L-C(1,3)-A-P-Q",
+   "length": 10,
+   "variant": "mut1",
+   "edits": [
+    {
+     "pos": 5,
+     "from": "R",
+     "to": "F",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": null,
+   "ss": null
+  },
+  {
+   "id": "L10-mut1-tpltrans",
+   "kind": "template",
+   "biln": "A-C(1,3)-L-K-F-L-C(1,3)-A-P-Q",
+   "length": 10,
+   "variant": "mut1",
+   "edits": [
+    {
+     "pos": 5,
+     "from": "R",
+     "to": "F",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L10-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-C(1,3)-A-P-Q",
+    "cis_pro": false,
+    "pro_pos": 9,
+    "chain": "A",
+    "start": 1,
+    "end": 10
+   },
+   "ss": null
+  },
+  {
+   "id": "L10-mut3-notpl",
+   "kind": "no_template",
+   "biln": "A-C(1,3)-dA-K-meL-L-C(1,3)-A-P-Nle",
+   "length": 10,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 5,
+     "from": "R",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 10,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": null,
+   "ss": null
+  },
+  {
+   "id": "L10-mut3-tpltrans",
+   "kind": "template",
+   "biln": "A-C(1,3)-dA-K-meL-L-C(1,3)-A-P-Nle",
+   "length": 10,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 5,
+     "from": "R",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 10,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L10-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-C(1,3)-A-P-Q",
+    "cis_pro": false,
+    "pro_pos": 9,
+    "chain": "A",
+    "start": 1,
+    "end": 10
+   },
+   "ss": null
+  },
+  {
+   "id": "L10-mut3-tplcis",
+   "kind": "template",
+   "biln": "A-C(1,3)-dA-K-meL-L-C(1,3)-A-P-Nle",
+   "length": 10,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 5,
+     "from": "R",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 10,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro",
+    "cis_pro"
+   ],
+   "template": {
+    "key": "self-L10-cis",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-C(1,3)-A-P-Q",
+    "cis_pro": true,
+    "pro_pos": 9,
+    "chain": "A",
+    "start": 1,
+    "end": 10
+   },
+   "ss": null
+  },
+  {
+   "id": "L10-mut5-notpl",
+   "kind": "no_template",
+   "biln": "F-C(1,3)-dA-Y-meL-L-C(1,3)-A-P-Nle",
+   "length": 10,
+   "variant": "mut5",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 5,
+     "from": "R",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 10,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    },
+    {
+     "pos": 1,
+     "from": "A",
+     "to": "F",
+     "kind": "point"
+    },
+    {
+     "pos": 4,
+     "from": "K",
+     "to": "Y",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": null,
+   "ss": null
+  },
+  {
+   "id": "L10-mut5-tpltrans",
+   "kind": "template",
+   "biln": "F-C(1,3)-dA-Y-meL-L-C(1,3)-A-P-Nle",
+   "length": 10,
+   "variant": "mut5",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 5,
+     "from": "R",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 10,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    },
+    {
+     "pos": 1,
+     "from": "A",
+     "to": "F",
+     "kind": "point"
+    },
+    {
+     "pos": 4,
+     "from": "K",
+     "to": "Y",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L10-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-C(1,3)-A-P-Q",
+    "cis_pro": false,
+    "pro_pos": 9,
+    "chain": "A",
+    "start": 1,
+    "end": 10
+   },
+   "ss": null
+  },
+  {
+   "id": "L20-native-notpl",
+   "kind": "no_template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q",
+   "length": 20,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": null,
+   "ss": null
+  },
+  {
+   "id": "L20-native-tpltrans",
+   "kind": "template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q",
+   "length": 20,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L20-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q",
+    "cis_pro": false,
+    "pro_pos": 14,
+    "chain": "A",
+    "start": 1,
+    "end": 20
+   },
+   "ss": null
+  },
+  {
+   "id": "L20-native-tplcis",
+   "kind": "template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q",
+   "length": 20,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "disulfide",
+    "pro",
+    "cis_pro"
+   ],
+   "template": {
+    "key": "self-L20-cis",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q",
+    "cis_pro": true,
+    "pro_pos": 14,
+    "chain": "A",
+    "start": 1,
+    "end": 20
+   },
+   "ss": null
+  },
+  {
+   "id": "L20-mut1-notpl",
+   "kind": "no_template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-F-A-C(1,3)-L-P-R-L-E-A-K-Q",
+   "length": 20,
+   "variant": "mut1",
+   "edits": [
+    {
+     "pos": 10,
+     "from": "Q",
+     "to": "F",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": null,
+   "ss": null
+  },
+  {
+   "id": "L20-mut1-tpltrans",
+   "kind": "template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-F-A-C(1,3)-L-P-R-L-E-A-K-Q",
+   "length": 20,
+   "variant": "mut1",
+   "edits": [
+    {
+     "pos": 10,
+     "from": "Q",
+     "to": "F",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L20-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q",
+    "cis_pro": false,
+    "pro_pos": 14,
+    "chain": "A",
+    "start": 1,
+    "end": 20
+   },
+   "ss": null
+  },
+  {
+   "id": "L20-mut3-notpl",
+   "kind": "no_template",
+   "biln": "A-C(1,3)-dA-K-R-L-E-A-K-meL-A-C(1,3)-L-P-R-L-E-A-K-Nle",
+   "length": 20,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 10,
+     "from": "Q",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 20,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": null,
+   "ss": null
+  },
+  {
+   "id": "L20-mut3-tpltrans",
+   "kind": "template",
+   "biln": "A-C(1,3)-dA-K-R-L-E-A-K-meL-A-C(1,3)-L-P-R-L-E-A-K-Nle",
+   "length": 20,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 10,
+     "from": "Q",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 20,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L20-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q",
+    "cis_pro": false,
+    "pro_pos": 14,
+    "chain": "A",
+    "start": 1,
+    "end": 20
+   },
+   "ss": null
+  },
+  {
+   "id": "L20-mut3-tplcis",
+   "kind": "template",
+   "biln": "A-C(1,3)-dA-K-R-L-E-A-K-meL-A-C(1,3)-L-P-R-L-E-A-K-Nle",
+   "length": 20,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 10,
+     "from": "Q",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 20,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro",
+    "cis_pro"
+   ],
+   "template": {
+    "key": "self-L20-cis",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q",
+    "cis_pro": true,
+    "pro_pos": 14,
+    "chain": "A",
+    "start": 1,
+    "end": 20
+   },
+   "ss": null
+  },
+  {
+   "id": "L20-mut5-notpl",
+   "kind": "no_template",
+   "biln": "F-C(1,3)-dA-Y-R-L-E-A-K-meL-A-C(1,3)-L-P-R-L-E-A-K-Nle",
+   "length": 20,
+   "variant": "mut5",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 10,
+     "from": "Q",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 20,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    },
+    {
+     "pos": 1,
+     "from": "A",
+     "to": "F",
+     "kind": "point"
+    },
+    {
+     "pos": 4,
+     "from": "K",
+     "to": "Y",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": null,
+   "ss": null
+  },
+  {
+   "id": "L20-mut5-tpltrans",
+   "kind": "template",
+   "biln": "F-C(1,3)-dA-Y-R-L-E-A-K-meL-A-C(1,3)-L-P-R-L-E-A-K-Nle",
+   "length": 20,
+   "variant": "mut5",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 10,
+     "from": "Q",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 20,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    },
+    {
+     "pos": 1,
+     "from": "A",
+     "to": "F",
+     "kind": "point"
+    },
+    {
+     "pos": 4,
+     "from": "K",
+     "to": "Y",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L20-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q",
+    "cis_pro": false,
+    "pro_pos": 14,
+    "chain": "A",
+    "start": 1,
+    "end": 20
+   },
+   "ss": null
+  },
+  {
+   "id": "L30-native-notpl",
+   "kind": "no_template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+   "length": 30,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": null,
+   "ss": null
+  },
+  {
+   "id": "L30-native-tpltrans",
+   "kind": "template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+   "length": 30,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L30-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": false,
+    "pro_pos": 19,
+    "chain": "A",
+    "start": 1,
+    "end": 30
+   },
+   "ss": null
+  },
+  {
+   "id": "L30-native-tplcis",
+   "kind": "template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+   "length": 30,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "disulfide",
+    "pro",
+    "cis_pro"
+   ],
+   "template": {
+    "key": "self-L30-cis",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": true,
+    "pro_pos": 19,
+    "chain": "A",
+    "start": 1,
+    "end": 30
+   },
+   "ss": null
+  },
+  {
+   "id": "L30-mut1-notpl",
+   "kind": "no_template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-F-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+   "length": 30,
+   "variant": "mut1",
+   "edits": [
+    {
+     "pos": 15,
+     "from": "R",
+     "to": "F",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": null,
+   "ss": null
+  },
+  {
+   "id": "L30-mut1-tpltrans",
+   "kind": "template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-F-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+   "length": 30,
+   "variant": "mut1",
+   "edits": [
+    {
+     "pos": 15,
+     "from": "R",
+     "to": "F",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L30-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": false,
+    "pro_pos": 19,
+    "chain": "A",
+    "start": 1,
+    "end": 30
+   },
+   "ss": null
+  },
+  {
+   "id": "L30-mut3-notpl",
+   "kind": "no_template",
+   "biln": "A-C(1,3)-dA-K-R-L-E-A-K-Q-A-E-L-K-meL-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Nle",
+   "length": 30,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 15,
+     "from": "R",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 30,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": null,
+   "ss": null
+  },
+  {
+   "id": "L30-mut3-tpltrans",
+   "kind": "template",
+   "biln": "A-C(1,3)-dA-K-R-L-E-A-K-Q-A-E-L-K-meL-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Nle",
+   "length": 30,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 15,
+     "from": "R",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 30,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L30-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": false,
+    "pro_pos": 19,
+    "chain": "A",
+    "start": 1,
+    "end": 30
+   },
+   "ss": null
+  },
+  {
+   "id": "L30-mut3-tplcis",
+   "kind": "template",
+   "biln": "A-C(1,3)-dA-K-R-L-E-A-K-Q-A-E-L-K-meL-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Nle",
+   "length": 30,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 15,
+     "from": "R",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 30,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro",
+    "cis_pro"
+   ],
+   "template": {
+    "key": "self-L30-cis",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": true,
+    "pro_pos": 19,
+    "chain": "A",
+    "start": 1,
+    "end": 30
+   },
+   "ss": null
+  },
+  {
+   "id": "L30-mut5-notpl",
+   "kind": "no_template",
+   "biln": "F-C(1,3)-dA-Y-R-L-E-A-K-Q-A-E-L-K-meL-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Nle",
+   "length": 30,
+   "variant": "mut5",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 15,
+     "from": "R",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 30,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    },
+    {
+     "pos": 1,
+     "from": "A",
+     "to": "F",
+     "kind": "point"
+    },
+    {
+     "pos": 4,
+     "from": "K",
+     "to": "Y",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": null,
+   "ss": null
+  },
+  {
+   "id": "L30-mut5-tpltrans",
+   "kind": "template",
+   "biln": "F-C(1,3)-dA-Y-R-L-E-A-K-Q-A-E-L-K-meL-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Nle",
+   "length": 30,
+   "variant": "mut5",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 15,
+     "from": "R",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 30,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    },
+    {
+     "pos": 1,
+     "from": "A",
+     "to": "F",
+     "kind": "point"
+    },
+    {
+     "pos": 4,
+     "from": "K",
+     "to": "Y",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L30-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-C(1,3)-A-P-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": false,
+    "pro_pos": 19,
+    "chain": "A",
+    "start": 1,
+    "end": 30
+   },
+   "ss": null
+  },
+  {
+   "id": "L40-native-notpl",
+   "kind": "no_template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+   "length": 40,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": null,
+   "ss": null
+  },
+  {
+   "id": "L40-native-tpltrans",
+   "kind": "template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+   "length": 40,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L40-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": false,
+    "pro_pos": 24,
+    "chain": "A",
+    "start": 1,
+    "end": 40
+   },
+   "ss": null
+  },
+  {
+   "id": "L40-native-tplcis",
+   "kind": "template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+   "length": 40,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "disulfide",
+    "pro",
+    "cis_pro"
+   ],
+   "template": {
+    "key": "self-L40-cis",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": true,
+    "pro_pos": 24,
+    "chain": "A",
+    "start": 1,
+    "end": 40
+   },
+   "ss": null
+  },
+  {
+   "id": "L40-mut1-notpl",
+   "kind": "no_template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-F-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+   "length": 40,
+   "variant": "mut1",
+   "edits": [
+    {
+     "pos": 20,
+     "from": "Q",
+     "to": "F",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": null,
+   "ss": null
+  },
+  {
+   "id": "L40-mut1-tpltrans",
+   "kind": "template",
+   "biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-F-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+   "length": 40,
+   "variant": "mut1",
+   "edits": [
+    {
+     "pos": 20,
+     "from": "Q",
+     "to": "F",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "disulfide",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L40-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": false,
+    "pro_pos": 24,
+    "chain": "A",
+    "start": 1,
+    "end": 40
+   },
+   "ss": null
+  },
+  {
+   "id": "L40-mut3-notpl",
+   "kind": "no_template",
+   "biln": "A-C(1,3)-dA-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-meL-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Nle",
+   "length": 40,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 20,
+     "from": "Q",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 40,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": null,
+   "ss": null
+  },
+  {
+   "id": "L40-mut3-tpltrans",
+   "kind": "template",
+   "biln": "A-C(1,3)-dA-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-meL-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Nle",
+   "length": 40,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 20,
+     "from": "Q",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 40,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L40-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": false,
+    "pro_pos": 24,
+    "chain": "A",
+    "start": 1,
+    "end": 40
+   },
+   "ss": null
+  },
+  {
+   "id": "L40-mut3-tplcis",
+   "kind": "template",
+   "biln": "A-C(1,3)-dA-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-meL-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Nle",
+   "length": 40,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 20,
+     "from": "Q",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 40,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro",
+    "cis_pro"
+   ],
+   "template": {
+    "key": "self-L40-cis",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": true,
+    "pro_pos": 24,
+    "chain": "A",
+    "start": 1,
+    "end": 40
+   },
+   "ss": null
+  },
+  {
+   "id": "L40-mut5-notpl",
+   "kind": "no_template",
+   "biln": "F-C(1,3)-dA-Y-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-meL-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Nle",
+   "length": 40,
+   "variant": "mut5",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 20,
+     "from": "Q",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 40,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    },
+    {
+     "pos": 1,
+     "from": "A",
+     "to": "F",
+     "kind": "point"
+    },
+    {
+     "pos": 4,
+     "from": "K",
+     "to": "Y",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": null,
+   "ss": null
+  },
+  {
+   "id": "L40-mut5-tpltrans",
+   "kind": "template",
+   "biln": "F-C(1,3)-dA-Y-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-meL-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Nle",
+   "length": 40,
+   "variant": "mut5",
+   "edits": [
+    {
+     "pos": 3,
+     "from": "L",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 20,
+     "from": "Q",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 40,
+     "from": "Q",
+     "to": "Nle",
+     "kind": "noncanonical"
+    },
+    {
+     "pos": 1,
+     "from": "A",
+     "to": "F",
+     "kind": "point"
+    },
+    {
+     "pos": 4,
+     "from": "K",
+     "to": "Y",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "disulfide",
+    "n_methyl",
+    "noncanonical",
+    "pro"
+   ],
+   "template": {
+    "key": "self-L40-trans",
+    "source": "self",
+    "parent_biln": "A-C(1,3)-L-K-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q-A-C(1,3)-L-P-R-L-E-A-K-Q-A-E-L-K-R-L-E-A-K-Q",
+    "cis_pro": false,
+    "pro_pos": 24,
+    "chain": "A",
+    "start": 1,
+    "end": 40
+   },
+   "ss": null
+  },
+  {
+   "id": "8FLQ_P-native-notpl",
+   "kind": "no_template",
+   "biln": "S-V-S-E-I-Q-L-M-H-N-L-G-K-H-L-N-S-M-E-R-V-E-W-L-R-K-K-L-Q-D-V-H-N-F",
+   "length": 34,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "pdb_template"
+   ],
+   "template": null,
+   "ss": null
+  },
+  {
+   "id": "8FLQ_P-native-tpl",
+   "kind": "template",
+   "biln": "S-V-S-E-I-Q-L-M-H-N-L-G-K-H-L-N-S-M-E-R-V-E-W-L-R-K-K-L-Q-D-V-H-N-F",
+   "length": 34,
+   "variant": "native",
+   "edits": [],
+   "features": [
+    "pdb_template"
+   ],
+   "template": {
+    "key": "pdb-8FLQ",
+    "source": "pdb",
+    "pdb_id": "8FLQ",
+    "chain": "P",
+    "start": 1,
+    "end": 34
+   },
+   "ss": null
+  },
+  {
+   "id": "8FLQ_P-mut1-notpl",
+   "kind": "no_template",
+   "biln": "S-V-S-E-I-Q-L-M-H-N-L-G-K-H-L-N-S-F-E-R-V-E-W-L-R-K-K-L-Q-D-V-H-N-F",
+   "length": 34,
+   "variant": "mut1",
+   "edits": [
+    {
+     "pos": 18,
+     "from": "M",
+     "to": "F",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "pdb_template"
+   ],
+   "template": null,
+   "ss": null
+  },
+  {
+   "id": "8FLQ_P-mut1-tpl",
+   "kind": "template",
+   "biln": "S-V-S-E-I-Q-L-M-H-N-L-G-K-H-L-N-S-F-E-R-V-E-W-L-R-K-K-L-Q-D-V-H-N-F",
+   "length": 34,
+   "variant": "mut1",
+   "edits": [
+    {
+     "pos": 18,
+     "from": "M",
+     "to": "F",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "pdb_template"
+   ],
+   "template": {
+    "key": "pdb-8FLQ",
+    "source": "pdb",
+    "pdb_id": "8FLQ",
+    "chain": "P",
+    "start": 1,
+    "end": 34
+   },
+   "ss": null
+  },
+  {
+   "id": "8FLQ_P-mut3-notpl",
+   "kind": "no_template",
+   "biln": "S-dA-S-E-I-Q-L-M-H-N-L-G-K-H-L-N-S-meL-E-R-V-E-W-L-R-K-K-L-Q-D-V-H-N-Nle",
+   "length": 34,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 2,
+     "from": "V",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 18,
+     "from": "M",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 34,
+     "from": "F",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "n_methyl",
+    "noncanonical",
+    "pdb_template"
+   ],
+   "template": null,
+   "ss": null
+  },
+  {
+   "id": "8FLQ_P-mut3-tpl",
+   "kind": "template",
+   "biln": "S-dA-S-E-I-Q-L-M-H-N-L-G-K-H-L-N-S-meL-E-R-V-E-W-L-R-K-K-L-Q-D-V-H-N-Nle",
+   "length": 34,
+   "variant": "mut3",
+   "edits": [
+    {
+     "pos": 2,
+     "from": "V",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 18,
+     "from": "M",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 34,
+     "from": "F",
+     "to": "Nle",
+     "kind": "noncanonical"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "n_methyl",
+    "noncanonical",
+    "pdb_template"
+   ],
+   "template": {
+    "key": "pdb-8FLQ",
+    "source": "pdb",
+    "pdb_id": "8FLQ",
+    "chain": "P",
+    "start": 1,
+    "end": 34
+   },
+   "ss": null
+  },
+  {
+   "id": "8FLQ_P-mut5-notpl",
+   "kind": "no_template",
+   "biln": "F-dA-Y-E-I-Q-L-M-H-N-L-G-K-H-L-N-S-meL-E-R-V-E-W-L-R-K-K-L-Q-D-V-H-N-Nle",
+   "length": 34,
+   "variant": "mut5",
+   "edits": [
+    {
+     "pos": 2,
+     "from": "V",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 18,
+     "from": "M",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 34,
+     "from": "F",
+     "to": "Nle",
+     "kind": "noncanonical"
+    },
+    {
+     "pos": 1,
+     "from": "S",
+     "to": "F",
+     "kind": "point"
+    },
+    {
+     "pos": 3,
+     "from": "S",
+     "to": "Y",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "n_methyl",
+    "noncanonical",
+    "pdb_template"
+   ],
+   "template": null,
+   "ss": null
+  },
+  {
+   "id": "8FLQ_P-mut5-tpl",
+   "kind": "template",
+   "biln": "F-dA-Y-E-I-Q-L-M-H-N-L-G-K-H-L-N-S-meL-E-R-V-E-W-L-R-K-K-L-Q-D-V-H-N-Nle",
+   "length": 34,
+   "variant": "mut5",
+   "edits": [
+    {
+     "pos": 2,
+     "from": "V",
+     "to": "dA",
+     "kind": "d_residue"
+    },
+    {
+     "pos": 18,
+     "from": "M",
+     "to": "meL",
+     "kind": "n_methyl"
+    },
+    {
+     "pos": 34,
+     "from": "F",
+     "to": "Nle",
+     "kind": "noncanonical"
+    },
+    {
+     "pos": 1,
+     "from": "S",
+     "to": "F",
+     "kind": "point"
+    },
+    {
+     "pos": 3,
+     "from": "S",
+     "to": "Y",
+     "kind": "point"
+    }
+   ],
+   "features": [
+    "d_residue",
+    "n_methyl",
+    "noncanonical",
+    "pdb_template"
+   ],
+   "template": {
+    "key": "pdb-8FLQ",
+    "source": "pdb",
+    "pdb_id": "8FLQ",
+    "chain": "P",
+    "start": 1,
+    "end": 34
+   },
+   "ss": null
+  }
+ ],
+ "summary": [
+  {
+   "row": "L10-native-tpltrans [A-default]",
+   "case_id": "L10-native-tpltrans",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 10,
+   "variant": "native",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 0.756,
+   "max_time_s": 0.762,
+   "median_time_success_s": 0.756,
+   "median_calls": 0.0,
+   "median_backbone_rmsd": 0.17,
+   "median_kept_heavy_rmsd": 0.16,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 221.85,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {}
+  },
+  {
+   "row": "L10-native-tplcis [A-default]",
+   "case_id": "L10-native-tplcis",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 10,
+   "variant": "native",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 1.018,
+   "max_time_s": 1.067,
+   "median_time_success_s": 1.018,
+   "median_calls": 0.0,
+   "median_backbone_rmsd": 0.207,
+   "median_kept_heavy_rmsd": 0.204,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 221.9,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {}
+  },
+  {
+   "row": "L10-mut1-tpltrans [A-default]",
+   "case_id": "L10-mut1-tpltrans",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 10,
+   "variant": "mut1",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 6.552,
+   "max_time_s": 6.573,
+   "median_time_success_s": 6.552,
+   "median_calls": 1.0,
+   "median_backbone_rmsd": 0.174,
+   "median_kept_heavy_rmsd": 0.164,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 228.75,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {}
+  },
+  {
+   "row": "L10-mut3-tpltrans [A-default]",
+   "case_id": "L10-mut3-tpltrans",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 10,
+   "variant": "mut3",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 26.761,
+   "max_time_s": 27.837,
+   "median_time_success_s": 26.761,
+   "median_calls": 1.0,
+   "median_backbone_rmsd": 0.279,
+   "median_kept_heavy_rmsd": 0.208,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 230.25,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {
+    "ETK_MINIMIZATION": 2
+   }
+  },
+  {
+   "row": "L10-mut3-tplcis [A-default]",
+   "case_id": "L10-mut3-tplcis",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 10,
+   "variant": "mut3",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 26.639,
+   "max_time_s": 28.445,
+   "median_time_success_s": 26.639,
+   "median_calls": 1.0,
+   "median_backbone_rmsd": 0.28,
+   "median_kept_heavy_rmsd": 0.222,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 230.25,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {}
+  },
+  {
+   "row": "L10-mut5-tpltrans [A-default]",
+   "case_id": "L10-mut5-tpltrans",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 10,
+   "variant": "mut5",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 28.4,
+   "max_time_s": 29.388,
+   "median_time_success_s": 28.4,
+   "median_calls": 1.0,
+   "median_backbone_rmsd": 0.256,
+   "median_kept_heavy_rmsd": 0.204,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 231.7,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {}
+  },
+  {
+   "row": "L20-native-tpltrans [A-default]",
+   "case_id": "L20-native-tpltrans",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 20,
+   "variant": "native",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 3.573,
+   "max_time_s": 3.812,
+   "median_time_success_s": 3.573,
+   "median_calls": 0.0,
+   "median_backbone_rmsd": 0.195,
+   "median_kept_heavy_rmsd": 0.201,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 230.7,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {}
+  },
+  {
+   "row": "L20-native-tplcis [A-default]",
+   "case_id": "L20-native-tplcis",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 20,
+   "variant": "native",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 3.632,
+   "max_time_s": 3.66,
+   "median_time_success_s": 3.632,
+   "median_calls": 0.0,
+   "median_backbone_rmsd": 0.174,
+   "median_kept_heavy_rmsd": 0.186,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 230.85,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {}
+  },
+  {
+   "row": "L20-mut1-tpltrans [A-default]",
+   "case_id": "L20-mut1-tpltrans",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 20,
+   "variant": "mut1",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 9.587,
+   "max_time_s": 9.783,
+   "median_time_success_s": 9.587,
+   "median_calls": 1.0,
+   "median_backbone_rmsd": 0.207,
+   "median_kept_heavy_rmsd": 0.21,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 237.8,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {}
+  },
+  {
+   "row": "L20-mut3-tpltrans [A-default]",
+   "case_id": "L20-mut3-tpltrans",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 20,
+   "variant": "mut3",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 44.647,
+   "max_time_s": 45.321,
+   "median_time_success_s": 44.647,
+   "median_calls": 2.0,
+   "median_backbone_rmsd": 0.378,
+   "median_kept_heavy_rmsd": 0.209,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 237.4,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {
+    "FIRST_MINIMIZATION": 5
+   }
+  },
+  {
+   "row": "L20-mut3-tplcis [A-default]",
+   "case_id": "L20-mut3-tplcis",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 20,
+   "variant": "mut3",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 44.121,
+   "max_time_s": 44.25,
+   "median_time_success_s": 44.121,
+   "median_calls": 2.0,
+   "median_backbone_rmsd": 0.242,
+   "median_kept_heavy_rmsd": 0.217,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 237.9,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {}
+  },
+  {
+   "row": "L20-mut5-tpltrans [A-default]",
+   "case_id": "L20-mut5-tpltrans",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 20,
+   "variant": "mut5",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 76.715,
+   "max_time_s": 77.716,
+   "median_time_success_s": 76.715,
+   "median_calls": 3.0,
+   "median_backbone_rmsd": 0.255,
+   "median_kept_heavy_rmsd": 0.226,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 238.95,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 2,
+    "ETK_MINIMIZATION": 1,
+    "FIRST_MINIMIZATION": 1
+   }
+  },
+  {
+   "row": "L30-native-tpltrans [A-default]",
+   "case_id": "L30-native-tpltrans",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 30,
+   "variant": "native",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 8.885,
+   "max_time_s": 9.123,
+   "median_time_success_s": 8.885,
+   "median_calls": 0.0,
+   "median_backbone_rmsd": 0.177,
+   "median_kept_heavy_rmsd": 0.202,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 246.3,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {}
+  },
+  {
+   "row": "L30-native-tplcis [A-default]",
+   "case_id": "L30-native-tplcis",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 30,
+   "variant": "native",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 10.174,
+   "max_time_s": 10.307,
+   "median_time_success_s": 10.174,
+   "median_calls": 0.0,
+   "median_backbone_rmsd": 0.226,
+   "median_kept_heavy_rmsd": 0.232,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 245.9,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {}
+  },
+  {
+   "row": "L30-mut1-tpltrans [A-default]",
+   "case_id": "L30-mut1-tpltrans",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 30,
+   "variant": "mut1",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 14.031,
+   "max_time_s": 14.18,
+   "median_time_success_s": 14.031,
+   "median_calls": 1.0,
+   "median_backbone_rmsd": 0.176,
+   "median_kept_heavy_rmsd": 0.199,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 252.55,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {}
+  },
+  {
+   "row": "L30-mut3-tpltrans [A-default]",
+   "case_id": "L30-mut3-tpltrans",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 30,
+   "variant": "mut3",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 73.657,
+   "max_time_s": 73.69,
+   "median_time_success_s": 73.657,
+   "median_calls": 3.0,
+   "median_backbone_rmsd": 0.234,
+   "median_kept_heavy_rmsd": 0.21,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 252.5,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 4,
+    "MINIMIZE_FOURTH_DIMENSION": 2
+   }
+  },
+  {
+   "row": "L30-mut3-tplcis [A-default]",
+   "case_id": "L30-mut3-tplcis",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 30,
+   "variant": "mut3",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 82.146,
+   "max_time_s": 84.854,
+   "median_time_success_s": 82.146,
+   "median_calls": 3.0,
+   "median_backbone_rmsd": 0.282,
+   "median_kept_heavy_rmsd": 0.238,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 251.95,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {
+    "ETK_MINIMIZATION": 4,
+    "EXCEEDED_TIMEOUT": 4,
+    "MINIMIZE_FOURTH_DIMENSION": 2
+   }
+  },
+  {
+   "row": "L30-mut5-tpltrans [A-default]",
+   "case_id": "L30-mut5-tpltrans",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 30,
+   "variant": "mut5",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 100.408,
+   "max_time_s": 100.784,
+   "median_time_success_s": 100.408,
+   "median_calls": 3.0,
+   "median_backbone_rmsd": 0.246,
+   "median_kept_heavy_rmsd": 0.213,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 254.2,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 3,
+    "MINIMIZE_FOURTH_DIMENSION": 1
+   }
+  },
+  {
+   "row": "L40-native-tpltrans [A-default]",
+   "case_id": "L40-native-tpltrans",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 40,
+   "variant": "native",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 19.622,
+   "max_time_s": 19.791,
+   "median_time_success_s": 19.622,
+   "median_calls": 0.0,
+   "median_backbone_rmsd": 0.185,
+   "median_kept_heavy_rmsd": 0.201,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 265.35,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {}
+  },
+  {
+   "row": "L40-native-tplcis [A-default]",
+   "case_id": "L40-native-tplcis",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 40,
+   "variant": "native",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 15.515,
+   "max_time_s": 16.08,
+   "median_time_success_s": 15.515,
+   "median_calls": 0.0,
+   "median_backbone_rmsd": 0.186,
+   "median_kept_heavy_rmsd": 0.202,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 265.4,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {}
+  },
+  {
+   "row": "L40-mut1-tpltrans [A-default]",
+   "case_id": "L40-mut1-tpltrans",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 40,
+   "variant": "mut1",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 23.555,
+   "max_time_s": 24.389,
+   "median_time_success_s": 23.555,
+   "median_calls": 1.0,
+   "median_backbone_rmsd": 0.185,
+   "median_kept_heavy_rmsd": 0.202,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 272.45,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {}
+  },
+  {
+   "row": "L40-mut3-tpltrans [A-default]",
+   "case_id": "L40-mut3-tpltrans",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 40,
+   "variant": "mut3",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 62.871,
+   "max_time_s": 70.043,
+   "median_time_success_s": 62.871,
+   "median_calls": 2.5,
+   "median_backbone_rmsd": 0.207,
+   "median_kept_heavy_rmsd": 0.196,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 272.25,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 2,
+    "MINIMIZE_FOURTH_DIMENSION": 1,
+    "ETK_MINIMIZATION": 1
+   }
+  },
+  {
+   "row": "L40-mut3-tplcis [A-default]",
+   "case_id": "L40-mut3-tplcis",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 40,
+   "variant": "mut3",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 56.142,
+   "max_time_s": 58.545,
+   "median_time_success_s": 56.142,
+   "median_calls": 2.0,
+   "median_backbone_rmsd": 0.211,
+   "median_kept_heavy_rmsd": 0.206,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 271.3,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {}
+  },
+  {
+   "row": "L40-mut5-tpltrans [A-default]",
+   "case_id": "L40-mut5-tpltrans",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 40,
+   "variant": "mut5",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 95.451,
+   "max_time_s": 98.913,
+   "median_time_success_s": 95.451,
+   "median_calls": 3.0,
+   "median_backbone_rmsd": 0.218,
+   "median_kept_heavy_rmsd": 0.198,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 273.3,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {
+    "EXCEEDED_TIMEOUT": 4,
+    "MINIMIZE_FOURTH_DIMENSION": 2
+   }
+  },
+  {
+   "row": "8FLQ_P-native-tpl [A-default]",
+   "case_id": "8FLQ_P-native-tpl",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 34,
+   "variant": "native",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 28.415,
+   "max_time_s": 32.169,
+   "median_time_success_s": 28.415,
+   "median_calls": 1.0,
+   "median_backbone_rmsd": 0.19,
+   "median_kept_heavy_rmsd": 0.288,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 263.6,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {}
+  },
+  {
+   "row": "8FLQ_P-mut1-tpl [A-default]",
+   "case_id": "8FLQ_P-mut1-tpl",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 34,
+   "variant": "mut1",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 34.517,
+   "max_time_s": 35.574,
+   "median_time_success_s": 34.517,
+   "median_calls": 2.0,
+   "median_backbone_rmsd": 0.186,
+   "median_kept_heavy_rmsd": 0.288,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 264.1,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {}
+  },
+  {
+   "row": "8FLQ_P-mut3-tpl [A-default]",
+   "case_id": "8FLQ_P-mut3-tpl",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 34,
+   "variant": "mut3",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 36.752,
+   "max_time_s": 38.386,
+   "median_time_success_s": 36.752,
+   "median_calls": 3.0,
+   "median_backbone_rmsd": 0.227,
+   "median_kept_heavy_rmsd": 0.299,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 264.25,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {
+    "ETK_MINIMIZATION": 4,
+    "FIRST_MINIMIZATION": 3
+   }
+  },
+  {
+   "row": "8FLQ_P-mut5-tpl [A-default]",
+   "case_id": "8FLQ_P-mut5-tpl",
+   "scenario": "A-default",
+   "kind": "template",
+   "length": 34,
+   "variant": "mut5",
+   "runs": 2,
+   "success": 2,
+   "outcomes": {
+    "success": 2
+   },
+   "median_time_s": 46.073,
+   "max_time_s": 48.362,
+   "median_time_success_s": 46.073,
+   "median_calls": 3.0,
+   "median_backbone_rmsd": 0.226,
+   "median_kept_heavy_rmsd": 0.302,
+   "median_clashes": 0.0,
+   "median_stereo_mismatches": 0.0,
+   "median_peak_rss_mb": 266.0,
+   "pipeline_modes": {
+    "local_rebuild": 2
+   },
+   "validation_passed": "2/2",
+   "top_failure_causes": {
+    "ETK_MINIMIZATION": 4,
+    "FIRST_MINIMIZATION": 3
+   }
+  }
+ ],
+ "runs": [
+  {
+   "case_id": "L10-native-tpltrans",
+   "seed": 1,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 0,
+    "n_fragments": 0,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 0.751,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.348,
+    "backbone_rmsd": 0.17,
+    "backbone_atoms": 40,
+    "kept_heavy_rmsd": 0.16,
+    "kept_heavy_atoms": 75,
+    "cis_bonds_template": []
+   },
+   "progress_events": 8,
+   "n_calls": 0,
+   "peak_rss_mb": 221.9,
+   "scenario": "A-default",
+   "process_s": 3.178,
+   "calls": {
+    "n_calls": 0,
+    "embed_s": 0,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L10-native-tpltrans-A-default-s1-1796214880006813332/child.log"
+  },
+  {
+   "case_id": "L10-native-tpltrans",
+   "seed": 2,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 0,
+    "n_fragments": 0,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 0.762,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.348,
+    "backbone_rmsd": 0.17,
+    "backbone_atoms": 40,
+    "kept_heavy_rmsd": 0.16,
+    "kept_heavy_atoms": 75,
+    "cis_bonds_template": []
+   },
+   "progress_events": 8,
+   "n_calls": 0,
+   "peak_rss_mb": 221.8,
+   "scenario": "A-default",
+   "process_s": 3.078,
+   "calls": {
+    "n_calls": 0,
+    "embed_s": 0,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L10-native-tpltrans-A-default-s2-1796214880008009781/child.log"
+  },
+  {
+   "case_id": "L10-native-tplcis",
+   "seed": 1,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 0,
+    "n_fragments": 0,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 1.067,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     9
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.338,
+    "backbone_rmsd": 0.207,
+    "backbone_atoms": 40,
+    "kept_heavy_rmsd": 0.204,
+    "kept_heavy_atoms": 75,
+    "cis_bonds_template": [
+     9
+    ]
+   },
+   "progress_events": 8,
+   "n_calls": 0,
+   "peak_rss_mb": 221.7,
+   "scenario": "A-default",
+   "process_s": 3.483,
+   "calls": {
+    "n_calls": 0,
+    "embed_s": 0,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L10-native-tplcis-A-default-s1-1796214880009931647/child.log"
+  },
+  {
+   "case_id": "L10-native-tplcis",
+   "seed": 2,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 0,
+    "n_fragments": 0,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 0.97,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     9
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.338,
+    "backbone_rmsd": 0.207,
+    "backbone_atoms": 40,
+    "kept_heavy_rmsd": 0.204,
+    "kept_heavy_atoms": 75,
+    "cis_bonds_template": [
+     9
+    ]
+   },
+   "progress_events": 8,
+   "n_calls": 0,
+   "peak_rss_mb": 222.1,
+   "scenario": "A-default",
+   "process_s": 3.39,
+   "calls": {
+    "n_calls": 0,
+    "embed_s": 0,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L10-native-tplcis-A-default-s2-1796214880011405869/child.log"
+  },
+  {
+   "case_id": "L10-mut1-tpltrans",
+   "seed": 1,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 1,
+    "n_fragments": 1,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 6.573,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.347,
+    "backbone_rmsd": 0.176,
+    "backbone_atoms": 40,
+    "kept_heavy_rmsd": 0.168,
+    "kept_heavy_atoms": 64,
+    "cis_bonds_template": []
+   },
+   "progress_events": 16,
+   "n_calls": 1,
+   "peak_rss_mb": 228.8,
+   "scenario": "A-default",
+   "process_s": 9.313,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 5.165,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L10-mut1-tpltrans-A-default-s1-1796214880012939032/child.log"
+  },
+  {
+   "case_id": "L10-mut1-tpltrans",
+   "seed": 2,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 1,
+    "n_fragments": 1,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 6.53,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.348,
+    "backbone_rmsd": 0.172,
+    "backbone_atoms": 40,
+    "kept_heavy_rmsd": 0.16,
+    "kept_heavy_atoms": 64,
+    "cis_bonds_template": []
+   },
+   "progress_events": 16,
+   "n_calls": 1,
+   "peak_rss_mb": 228.7,
+   "scenario": "A-default",
+   "process_s": 8.996,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 5.173,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L10-mut1-tpltrans-A-default-s2-1796214880016383423/child.log"
+  },
+  {
+   "case_id": "L10-mut3-tpltrans",
+   "seed": 1,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 3,
+    "n_fragments": 1,
+    "validation_passed": true,
+    "validation_failed_checks": [
+     "omega"
+    ]
+   },
+   "wall_s": 25.686,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.314,
+    "backbone_rmsd": 0.292,
+    "backbone_atoms": 40,
+    "kept_heavy_rmsd": 0.216,
+    "kept_heavy_atoms": 46,
+    "cis_bonds_template": []
+   },
+   "progress_events": 31,
+   "n_calls": 1,
+   "peak_rss_mb": 230.7,
+   "scenario": "A-default",
+   "process_s": 28.017,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 19.805,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L10-mut3-tpltrans-A-default-s1-1796214880021167108/child.log"
+  },
+  {
+   "case_id": "L10-mut3-tpltrans",
+   "seed": 2,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 3,
+    "n_fragments": 1,
+    "validation_passed": true,
+    "validation_failed_checks": [
+     "omega"
+    ]
+   },
+   "wall_s": 27.837,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.345,
+    "backbone_rmsd": 0.266,
+    "backbone_atoms": 40,
+    "kept_heavy_rmsd": 0.2,
+    "kept_heavy_atoms": 46,
+    "cis_bonds_template": []
+   },
+   "progress_events": 34,
+   "n_calls": 1,
+   "peak_rss_mb": 229.8,
+   "scenario": "A-default",
+   "process_s": 30.52,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 22.295,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "ETK_MINIMIZATION": 2
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L10-mut3-tpltrans-A-default-s2-1796214880022735898/child.log"
+  },
+  {
+   "case_id": "L10-mut3-tplcis",
+   "seed": 1,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 3,
+    "n_fragments": 1,
+    "validation_passed": true,
+    "validation_failed_checks": [
+     "omega"
+    ]
+   },
+   "wall_s": 28.445,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     9
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.348,
+    "backbone_rmsd": 0.278,
+    "backbone_atoms": 40,
+    "kept_heavy_rmsd": 0.205,
+    "kept_heavy_atoms": 46,
+    "cis_bonds_template": [
+     9
+    ]
+   },
+   "progress_events": 34,
+   "n_calls": 1,
+   "peak_rss_mb": 230.5,
+   "scenario": "A-default",
+   "process_s": 31.013,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 22.823,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L10-mut3-tplcis-A-default-s1-1796214883088038864/child.log"
+  },
+  {
+   "case_id": "L10-mut3-tplcis",
+   "seed": 2,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 3,
+    "n_fragments": 1,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 24.834,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     9
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.332,
+    "backbone_rmsd": 0.283,
+    "backbone_atoms": 40,
+    "kept_heavy_rmsd": 0.24,
+    "kept_heavy_atoms": 46,
+    "cis_bonds_template": [
+     9
+    ]
+   },
+   "progress_events": 31,
+   "n_calls": 1,
+   "peak_rss_mb": 230.0,
+   "scenario": "A-default",
+   "process_s": 27.312,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 19.093,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L10-mut3-tplcis-A-default-s2-1796214883186253597/child.log"
+  },
+  {
+   "case_id": "L10-mut5-tpltrans",
+   "seed": 1,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 5,
+    "n_fragments": 1,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 27.411,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.27,
+    "backbone_rmsd": 0.262,
+    "backbone_atoms": 40,
+    "kept_heavy_rmsd": 0.2,
+    "kept_heavy_atoms": 32,
+    "cis_bonds_template": []
+   },
+   "progress_events": 32,
+   "n_calls": 1,
+   "peak_rss_mb": 231.6,
+   "scenario": "A-default",
+   "process_s": 29.868,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 20.83,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L10-mut5-tpltrans-A-default-s1-1796214883403069204/child.log"
+  },
+  {
+   "case_id": "L10-mut5-tpltrans",
+   "seed": 2,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 5,
+    "n_fragments": 1,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 29.388,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.268,
+    "backbone_rmsd": 0.25,
+    "backbone_atoms": 40,
+    "kept_heavy_rmsd": 0.207,
+    "kept_heavy_atoms": 32,
+    "cis_bonds_template": []
+   },
+   "progress_events": 34,
+   "n_calls": 1,
+   "peak_rss_mb": 231.8,
+   "scenario": "A-default",
+   "process_s": 31.924,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 22.858,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L10-mut5-tpltrans-A-default-s2-1796214883498611900/child.log"
+  },
+  {
+   "case_id": "L20-native-tpltrans",
+   "seed": 1,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 0,
+    "n_fragments": 0,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 3.334,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     12
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.25,
+    "backbone_rmsd": 0.195,
+    "backbone_atoms": 80,
+    "kept_heavy_rmsd": 0.201,
+    "kept_heavy_atoms": 157,
+    "cis_bonds_template": [
+     12
+    ]
+   },
+   "progress_events": 8,
+   "n_calls": 0,
+   "peak_rss_mb": 230.8,
+   "scenario": "A-default",
+   "process_s": 6.583,
+   "calls": {
+    "n_calls": 0,
+    "embed_s": 0,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L20-native-tpltrans-A-default-s1-1796214889015151692/child.log"
+  },
+  {
+   "case_id": "L20-native-tpltrans",
+   "seed": 2,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 0,
+    "n_fragments": 0,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 3.812,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     12
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.25,
+    "backbone_rmsd": 0.195,
+    "backbone_atoms": 80,
+    "kept_heavy_rmsd": 0.201,
+    "kept_heavy_atoms": 157,
+    "cis_bonds_template": [
+     12
+    ]
+   },
+   "progress_events": 8,
+   "n_calls": 0,
+   "peak_rss_mb": 230.6,
+   "scenario": "A-default",
+   "process_s": 6.435,
+   "calls": {
+    "n_calls": 0,
+    "embed_s": 0,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L20-native-tpltrans-A-default-s2-1796214889327605733/child.log"
+  },
+  {
+   "case_id": "L20-native-tplcis",
+   "seed": 1,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 0,
+    "n_fragments": 0,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 3.604,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     14
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.29,
+    "backbone_rmsd": 0.174,
+    "backbone_atoms": 80,
+    "kept_heavy_rmsd": 0.186,
+    "kept_heavy_atoms": 157,
+    "cis_bonds_template": [
+     14
+    ]
+   },
+   "progress_events": 8,
+   "n_calls": 0,
+   "peak_rss_mb": 230.7,
+   "scenario": "A-default",
+   "process_s": 6.484,
+   "calls": {
+    "n_calls": 0,
+    "embed_s": 0,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L20-native-tplcis-A-default-s1-1796214895612555063/child.log"
+  },
+  {
+   "case_id": "L20-native-tplcis",
+   "seed": 2,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 0,
+    "n_fragments": 0,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 3.66,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     14
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.29,
+    "backbone_rmsd": 0.174,
+    "backbone_atoms": 80,
+    "kept_heavy_rmsd": 0.186,
+    "kept_heavy_atoms": 157,
+    "cis_bonds_template": [
+     14
+    ]
+   },
+   "progress_events": 8,
+   "n_calls": 0,
+   "peak_rss_mb": 231.0,
+   "scenario": "A-default",
+   "process_s": 6.387,
+   "calls": {
+    "n_calls": 0,
+    "embed_s": 0,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L20-native-tplcis-A-default-s2-1796214895777624398/child.log"
+  },
+  {
+   "case_id": "L20-mut1-tpltrans",
+   "seed": 1,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 1,
+    "n_fragments": 1,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 9.391,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     12
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.255,
+    "backbone_rmsd": 0.193,
+    "backbone_atoms": 80,
+    "kept_heavy_rmsd": 0.202,
+    "kept_heavy_atoms": 148,
+    "cis_bonds_template": [
+     12
+    ]
+   },
+   "progress_events": 14,
+   "n_calls": 1,
+   "peak_rss_mb": 237.8,
+   "scenario": "A-default",
+   "process_s": 11.965,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 3.189,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L20-mut1-tpltrans-A-default-s1-1796214902106216085/child.log"
+  },
+  {
+   "case_id": "L20-mut1-tpltrans",
+   "seed": 2,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 1,
+    "n_fragments": 1,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 9.783,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     12
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.259,
+    "backbone_rmsd": 0.22,
+    "backbone_atoms": 80,
+    "kept_heavy_rmsd": 0.217,
+    "kept_heavy_atoms": 148,
+    "cis_bonds_template": [
+     12
+    ]
+   },
+   "progress_events": 14,
+   "n_calls": 1,
+   "peak_rss_mb": 237.8,
+   "scenario": "A-default",
+   "process_s": 12.208,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 3.345,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L20-mut1-tpltrans-A-default-s2-1796214902174804719/child.log"
+  },
+  {
+   "case_id": "L20-mut3-tpltrans",
+   "seed": 1,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 3,
+    "n_fragments": 2,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 43.974,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     12
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.251,
+    "backbone_rmsd": 0.386,
+    "backbone_atoms": 80,
+    "kept_heavy_rmsd": 0.211,
+    "kept_heavy_atoms": 130,
+    "cis_bonds_template": [
+     12
+    ]
+   },
+   "progress_events": 40,
+   "n_calls": 2,
+   "peak_rss_mb": 237.3,
+   "scenario": "A-default",
+   "process_s": 46.471,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 25.614,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "FIRST_MINIMIZATION": 3
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L20-mut3-tpltrans-A-default-s1-1796214908039875950/child.log"
+  },
+  {
+   "case_id": "L20-mut3-tpltrans",
+   "seed": 2,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 3,
+    "n_fragments": 2,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 45.321,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     12
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.251,
+    "backbone_rmsd": 0.369,
+    "backbone_atoms": 80,
+    "kept_heavy_rmsd": 0.207,
+    "kept_heavy_atoms": 130,
+    "cis_bonds_template": [
+     12
+    ]
+   },
+   "progress_events": 41,
+   "n_calls": 2,
+   "peak_rss_mb": 237.5,
+   "scenario": "A-default",
+   "process_s": 47.821,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 26.964,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "FIRST_MINIMIZATION": 2
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L20-mut3-tpltrans-A-default-s2-1796214910510153560/child.log"
+  },
+  {
+   "case_id": "L20-mut3-tplcis",
+   "seed": 1,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 3,
+    "n_fragments": 2,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 43.992,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     14
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.301,
+    "backbone_rmsd": 0.242,
+    "backbone_atoms": 80,
+    "kept_heavy_rmsd": 0.218,
+    "kept_heavy_atoms": 130,
+    "cis_bonds_template": [
+     14
+    ]
+   },
+   "progress_events": 38,
+   "n_calls": 2,
+   "peak_rss_mb": 238.0,
+   "scenario": "A-default",
+   "process_s": 46.369,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 23.233,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L20-mut3-tplcis-A-default-s1-1796214910545420498/child.log"
+  },
+  {
+   "case_id": "L20-mut3-tplcis",
+   "seed": 2,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 3,
+    "n_fragments": 2,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 44.25,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     14
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.303,
+    "backbone_rmsd": 0.242,
+    "backbone_atoms": 80,
+    "kept_heavy_rmsd": 0.217,
+    "kept_heavy_atoms": 130,
+    "cis_bonds_template": [
+     14
+    ]
+   },
+   "progress_events": 40,
+   "n_calls": 2,
+   "peak_rss_mb": 237.8,
+   "scenario": "A-default",
+   "process_s": 46.771,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 25.966,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L20-mut3-tplcis-A-default-s2-1796214913279299379/child.log"
+  },
+  {
+   "case_id": "L20-mut5-tpltrans",
+   "seed": 1,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 5,
+    "n_fragments": 2,
+    "validation_passed": true,
+    "validation_failed_checks": [
+     "omega"
+    ]
+   },
+   "wall_s": 77.716,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     12
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.257,
+    "backbone_rmsd": 0.247,
+    "backbone_atoms": 80,
+    "kept_heavy_rmsd": 0.224,
+    "kept_heavy_atoms": 116,
+    "cis_bonds_template": [
+     12
+    ]
+   },
+   "progress_events": 77,
+   "n_calls": 3,
+   "peak_rss_mb": 239.1,
+   "scenario": "A-default",
+   "process_s": 80.308,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 61.366,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L20-mut5-tpltrans-A-default-s1-1796214914087958377/child.log"
+  },
+  {
+   "case_id": "L20-mut5-tpltrans",
+   "seed": 2,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 5,
+    "n_fragments": 2,
+    "validation_passed": true,
+    "validation_failed_checks": [
+     "omega"
+    ]
+   },
+   "wall_s": 75.715,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     12
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.245,
+    "backbone_rmsd": 0.262,
+    "backbone_atoms": 80,
+    "kept_heavy_rmsd": 0.227,
+    "kept_heavy_atoms": 116,
+    "cis_bonds_template": [
+     12
+    ]
+   },
+   "progress_events": 76,
+   "n_calls": 3,
+   "peak_rss_mb": 238.8,
+   "scenario": "A-default",
+   "process_s": 78.375,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 60.483,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "ETK_MINIMIZATION": 1,
+     "EXCEEDED_TIMEOUT": 1,
+     "FIRST_MINIMIZATION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L20-mut5-tpltrans-A-default-s2-1796214914108321408/child.log"
+  },
+  {
+   "case_id": "L30-native-tpltrans",
+   "seed": 1,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 0,
+    "n_fragments": 0,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 9.123,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.247,
+    "backbone_rmsd": 0.177,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 0.202,
+    "kept_heavy_atoms": 239,
+    "cis_bonds_template": []
+   },
+   "progress_events": 8,
+   "n_calls": 0,
+   "peak_rss_mb": 246.0,
+   "scenario": "A-default",
+   "process_s": 11.847,
+   "calls": {
+    "n_calls": 0,
+    "embed_s": 0,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-native-tpltrans-A-default-s1-1796214914395012702/child.log"
+  },
+  {
+   "case_id": "L30-native-tpltrans",
+   "seed": 2,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 0,
+    "n_fragments": 0,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 8.647,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.247,
+    "backbone_rmsd": 0.177,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 0.202,
+    "kept_heavy_atoms": 239,
+    "cis_bonds_template": []
+   },
+   "progress_events": 8,
+   "n_calls": 0,
+   "peak_rss_mb": 246.6,
+   "scenario": "A-default",
+   "process_s": 11.502,
+   "calls": {
+    "n_calls": 0,
+    "embed_s": 0,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-native-tpltrans-A-default-s2-1796214915435179487/child.log"
+  },
+  {
+   "case_id": "L30-native-tplcis",
+   "seed": 1,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 0,
+    "n_fragments": 0,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 10.307,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     19
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.25,
+    "backbone_rmsd": 0.226,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 0.232,
+    "kept_heavy_atoms": 239,
+    "cis_bonds_template": [
+     19
+    ]
+   },
+   "progress_events": 8,
+   "n_calls": 0,
+   "peak_rss_mb": 245.2,
+   "scenario": "A-default",
+   "process_s": 12.956,
+   "calls": {
+    "n_calls": 0,
+    "embed_s": 0,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-native-tplcis-A-default-s1-1796214926254975637/child.log"
+  },
+  {
+   "case_id": "L30-native-tplcis",
+   "seed": 2,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 0,
+    "n_fragments": 0,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 10.04,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     19
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.25,
+    "backbone_rmsd": 0.226,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 0.232,
+    "kept_heavy_atoms": 239,
+    "cis_bonds_template": [
+     19
+    ]
+   },
+   "progress_events": 8,
+   "n_calls": 0,
+   "peak_rss_mb": 246.6,
+   "scenario": "A-default",
+   "process_s": 12.552,
+   "calls": {
+    "n_calls": 0,
+    "embed_s": 0,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-native-tplcis-A-default-s2-1796214926955252824/child.log"
+  },
+  {
+   "case_id": "L30-mut1-tpltrans",
+   "seed": 1,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 1,
+    "n_fragments": 1,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 13.882,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.246,
+    "backbone_rmsd": 0.176,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 0.199,
+    "kept_heavy_atoms": 228,
+    "cis_bonds_template": []
+   },
+   "progress_events": 16,
+   "n_calls": 1,
+   "peak_rss_mb": 252.9,
+   "scenario": "A-default",
+   "process_s": 16.969,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 5.578,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut1-tpltrans-A-default-s1-1796214939221462331/child.log"
+  },
+  {
+   "case_id": "L30-mut1-tpltrans",
+   "seed": 2,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 1,
+    "n_fragments": 1,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 14.18,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.246,
+    "backbone_rmsd": 0.176,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 0.199,
+    "kept_heavy_atoms": 228,
+    "cis_bonds_template": []
+   },
+   "progress_events": 16,
+   "n_calls": 1,
+   "peak_rss_mb": 252.2,
+   "scenario": "A-default",
+   "process_s": 17.024,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 5.736,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut1-tpltrans-A-default-s2-1796214939522348877/child.log"
+  },
+  {
+   "case_id": "L30-mut3-tpltrans",
+   "seed": 1,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 3,
+    "n_fragments": 2,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 73.625,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.242,
+    "backbone_rmsd": 0.235,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 0.211,
+    "kept_heavy_atoms": 210,
+    "cis_bonds_template": []
+   },
+   "progress_events": 74,
+   "n_calls": 3,
+   "peak_rss_mb": 252.4,
+   "scenario": "A-default",
+   "process_s": 76.141,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 58.623,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut3-tpltrans-A-default-s1-1796214954521409713/child.log"
+  },
+  {
+   "case_id": "L30-mut3-tpltrans",
+   "seed": 2,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 3,
+    "n_fragments": 2,
+    "validation_passed": true,
+    "validation_failed_checks": [
+     "omega"
+    ]
+   },
+   "wall_s": 73.69,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.244,
+    "backbone_rmsd": 0.234,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 0.21,
+    "kept_heavy_atoms": 210,
+    "cis_bonds_template": []
+   },
+   "progress_events": 74,
+   "n_calls": 3,
+   "peak_rss_mb": 252.6,
+   "scenario": "A-default",
+   "process_s": 76.132,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 58.409,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut3-tpltrans-A-default-s2-1796214956201779240/child.log"
+  },
+  {
+   "case_id": "L30-mut3-tplcis",
+   "seed": 1,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 3,
+    "n_fragments": 2,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 84.854,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     19
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.137,
+    "backbone_rmsd": 0.286,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 0.243,
+    "kept_heavy_atoms": 210,
+    "cis_bonds_template": [
+     19
+    ]
+   },
+   "progress_events": 77,
+   "n_calls": 3,
+   "peak_rss_mb": 252.3,
+   "scenario": "A-default",
+   "process_s": 87.225,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 61.398,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "ETK_MINIMIZATION": 4,
+     "EXCEEDED_TIMEOUT": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut3-tplcis-A-default-s1-1796214956563931882/child.log"
+  },
+  {
+   "case_id": "L30-mut3-tplcis",
+   "seed": 2,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 3,
+    "n_fragments": 2,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 79.438,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     19
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.128,
+    "backbone_rmsd": 0.278,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 0.234,
+    "kept_heavy_atoms": 210,
+    "cis_bonds_template": [
+     19
+    ]
+   },
+   "progress_events": 75,
+   "n_calls": 3,
+   "peak_rss_mb": 251.6,
+   "scenario": "A-default",
+   "process_s": 82.103,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 58.848,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut3-tplcis-A-default-s2-1796214956926371517/child.log"
+  },
+  {
+   "case_id": "L30-mut5-tpltrans",
+   "seed": 1,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 5,
+    "n_fragments": 2,
+    "validation_passed": true,
+    "validation_failed_checks": [
+     "omega"
+    ]
+   },
+   "wall_s": 100.032,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.255,
+    "backbone_rmsd": 0.251,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 0.211,
+    "kept_heavy_atoms": 196,
+    "cis_bonds_template": []
+   },
+   "progress_events": 97,
+   "n_calls": 3,
+   "peak_rss_mb": 254.1,
+   "scenario": "A-default",
+   "process_s": 102.617,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 81.052,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut5-tpltrans-A-default-s1-1796214958347754533/child.log"
+  },
+  {
+   "case_id": "L30-mut5-tpltrans",
+   "seed": 2,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 5,
+    "n_fragments": 2,
+    "validation_passed": true,
+    "validation_failed_checks": [
+     "omega"
+    ]
+   },
+   "wall_s": 100.784,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.242,
+    "backbone_rmsd": 0.242,
+    "backbone_atoms": 120,
+    "kept_heavy_rmsd": 0.216,
+    "kept_heavy_atoms": 196,
+    "cis_bonds_template": []
+   },
+   "progress_events": 96,
+   "n_calls": 3,
+   "peak_rss_mb": 254.3,
+   "scenario": "A-default",
+   "process_s": 103.316,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 80.638,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L30-mut5-tpltrans-A-default-s2-1796214960063942835/child.log"
+  },
+  {
+   "case_id": "L40-native-tpltrans",
+   "seed": 1,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 0,
+    "n_fragments": 0,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 19.791,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.229,
+    "backbone_rmsd": 0.185,
+    "backbone_atoms": 160,
+    "kept_heavy_rmsd": 0.201,
+    "kept_heavy_atoms": 321,
+    "cis_bonds_template": []
+   },
+   "progress_events": 8,
+   "n_calls": 0,
+   "peak_rss_mb": 265.9,
+   "scenario": "A-default",
+   "process_s": 22.997,
+   "calls": {
+    "n_calls": 0,
+    "embed_s": 0,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-native-tpltrans-A-default-s1-1796214992496213489/child.log"
+  },
+  {
+   "case_id": "L40-native-tpltrans",
+   "seed": 2,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 0,
+    "n_fragments": 0,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 19.453,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.229,
+    "backbone_rmsd": 0.185,
+    "backbone_atoms": 160,
+    "kept_heavy_rmsd": 0.201,
+    "kept_heavy_atoms": 321,
+    "cis_bonds_template": []
+   },
+   "progress_events": 8,
+   "n_calls": 0,
+   "peak_rss_mb": 264.8,
+   "scenario": "A-default",
+   "process_s": 22.941,
+   "calls": {
+    "n_calls": 0,
+    "embed_s": 0,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-native-tpltrans-A-default-s2-1796214994402893450/child.log"
+  },
+  {
+   "case_id": "L40-native-tplcis",
+   "seed": 1,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 0,
+    "n_fragments": 0,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 14.95,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     24,
+     33,
+     34
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.277,
+    "backbone_rmsd": 0.186,
+    "backbone_atoms": 160,
+    "kept_heavy_rmsd": 0.202,
+    "kept_heavy_atoms": 321,
+    "cis_bonds_template": [
+     24,
+     33,
+     34
+    ]
+   },
+   "progress_events": 8,
+   "n_calls": 0,
+   "peak_rss_mb": 265.1,
+   "scenario": "A-default",
+   "process_s": 17.567,
+   "calls": {
+    "n_calls": 0,
+    "embed_s": 0,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-native-tplcis-A-default-s1-1796215015512414317/child.log"
+  },
+  {
+   "case_id": "L40-native-tplcis",
+   "seed": 2,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 0,
+    "n_fragments": 0,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 16.08,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     24,
+     33,
+     34
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.277,
+    "backbone_rmsd": 0.186,
+    "backbone_atoms": 160,
+    "kept_heavy_rmsd": 0.202,
+    "kept_heavy_atoms": 321,
+    "cis_bonds_template": [
+     24,
+     33,
+     34
+    ]
+   },
+   "progress_events": 8,
+   "n_calls": 0,
+   "peak_rss_mb": 265.7,
+   "scenario": "A-default",
+   "process_s": 18.672,
+   "calls": {
+    "n_calls": 0,
+    "embed_s": 0,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-native-tplcis-A-default-s2-1796215017363872115/child.log"
+  },
+  {
+   "case_id": "L40-mut1-tpltrans",
+   "seed": 1,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 1,
+    "n_fragments": 1,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 22.721,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.229,
+    "backbone_rmsd": 0.185,
+    "backbone_atoms": 160,
+    "kept_heavy_rmsd": 0.202,
+    "kept_heavy_atoms": 312,
+    "cis_bonds_template": []
+   },
+   "progress_events": 14,
+   "n_calls": 1,
+   "peak_rss_mb": 272.6,
+   "scenario": "A-default",
+   "process_s": 25.749,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 3.57,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut1-tpltrans-A-default-s1-1796215030674021024/child.log"
+  },
+  {
+   "case_id": "L40-mut1-tpltrans",
+   "seed": 2,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 1,
+    "n_fragments": 1,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 24.389,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.229,
+    "backbone_rmsd": 0.185,
+    "backbone_atoms": 160,
+    "kept_heavy_rmsd": 0.202,
+    "kept_heavy_atoms": 312,
+    "cis_bonds_template": []
+   },
+   "progress_events": 14,
+   "n_calls": 1,
+   "peak_rss_mb": 272.3,
+   "scenario": "A-default",
+   "process_s": 27.096,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 3.575,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut1-tpltrans-A-default-s2-1796215032347074345/child.log"
+  },
+  {
+   "case_id": "L40-mut3-tpltrans",
+   "seed": 1,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 3,
+    "n_fragments": 2,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 55.698,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.233,
+    "backbone_rmsd": 0.208,
+    "backbone_atoms": 160,
+    "kept_heavy_rmsd": 0.196,
+    "kept_heavy_atoms": 294,
+    "cis_bonds_template": []
+   },
+   "progress_events": 46,
+   "n_calls": 2,
+   "peak_rss_mb": 272.4,
+   "scenario": "A-default",
+   "process_s": 58.346,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 32.042,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut3-tpltrans-A-default-s1-1796215033098472116/child.log"
+  },
+  {
+   "case_id": "L40-mut3-tpltrans",
+   "seed": 2,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 3,
+    "n_fragments": 2,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 70.043,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.232,
+    "backbone_rmsd": 0.207,
+    "backbone_atoms": 160,
+    "kept_heavy_rmsd": 0.195,
+    "kept_heavy_atoms": 294,
+    "cis_bonds_template": []
+   },
+   "progress_events": 67,
+   "n_calls": 3,
+   "peak_rss_mb": 272.1,
+   "scenario": "A-default",
+   "process_s": 72.569,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 50.499,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1,
+     "ETK_MINIMIZATION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut3-tpltrans-A-default-s2-1796215036054243864/child.log"
+  },
+  {
+   "case_id": "L40-mut3-tplcis",
+   "seed": 1,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 3,
+    "n_fragments": 2,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 58.545,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     24,
+     33,
+     34
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.221,
+    "backbone_rmsd": 0.212,
+    "backbone_atoms": 160,
+    "kept_heavy_rmsd": 0.207,
+    "kept_heavy_atoms": 294,
+    "cis_bonds_template": [
+     24,
+     33,
+     34
+    ]
+   },
+   "progress_events": 41,
+   "n_calls": 2,
+   "peak_rss_mb": 271.4,
+   "scenario": "A-default",
+   "process_s": 61.455,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 27.188,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut3-tplcis-A-default-s1-1796215039050772116/child.log"
+  },
+  {
+   "case_id": "L40-mut3-tplcis",
+   "seed": 2,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 3,
+    "n_fragments": 2,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 53.739,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [
+     24,
+     33,
+     34
+    ],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.221,
+    "backbone_rmsd": 0.21,
+    "backbone_atoms": 160,
+    "kept_heavy_rmsd": 0.206,
+    "kept_heavy_atoms": 294,
+    "cis_bonds_template": [
+     24,
+     33,
+     34
+    ]
+   },
+   "progress_events": 42,
+   "n_calls": 2,
+   "peak_rss_mb": 271.2,
+   "scenario": "A-default",
+   "process_s": 56.585,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 27.286,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut3-tplcis-A-default-s2-1796215043800030848/child.log"
+  },
+  {
+   "case_id": "L40-mut5-tpltrans",
+   "seed": 1,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 5,
+    "n_fragments": 2,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 98.913,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.228,
+    "backbone_rmsd": 0.221,
+    "backbone_atoms": 160,
+    "kept_heavy_rmsd": 0.197,
+    "kept_heavy_atoms": 280,
+    "cis_bonds_template": []
+   },
+   "progress_events": 86,
+   "n_calls": 3,
+   "peak_rss_mb": 272.8,
+   "scenario": "A-default",
+   "process_s": 102.402,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 70.129,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut5-tpltrans-A-default-s1-1796215056442627161/child.log"
+  },
+  {
+   "case_id": "L40-mut5-tpltrans",
+   "seed": 2,
+   "template_warnings": [
+    "Template LEU3 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 5,
+    "n_fragments": 2,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 91.988,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.232,
+    "backbone_rmsd": 0.216,
+    "backbone_atoms": 160,
+    "kept_heavy_rmsd": 0.199,
+    "kept_heavy_atoms": 280,
+    "cis_bonds_template": []
+   },
+   "progress_events": 81,
+   "n_calls": 3,
+   "peak_rss_mb": 273.8,
+   "scenario": "A-default",
+   "process_s": 94.953,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 65.873,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "EXCEEDED_TIMEOUT": 2,
+     "MINIMIZE_FOURTH_DIMENSION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/L40-mut5-tpltrans-A-default-s2-1796215059462870218/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-native-tpl",
+   "seed": 1,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 2,
+    "n_fragments": 1,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 24.661,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.27,
+    "backbone_rmsd": 0.188,
+    "backbone_atoms": 128,
+    "kept_heavy_rmsd": 0.287,
+    "kept_heavy_atoms": 269,
+    "cis_bonds_template": []
+   },
+   "progress_events": 14,
+   "n_calls": 1,
+   "peak_rss_mb": 263.2,
+   "scenario": "A-default",
+   "process_s": 28.052,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 3.132,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-native-tpl-A-default-s1-1796215060984693194/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-native-tpl",
+   "seed": 2,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 2,
+    "n_fragments": 1,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 32.169,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.315,
+    "backbone_rmsd": 0.191,
+    "backbone_atoms": 128,
+    "kept_heavy_rmsd": 0.289,
+    "kept_heavy_atoms": 269,
+    "cis_bonds_template": []
+   },
+   "progress_events": 15,
+   "n_calls": 1,
+   "peak_rss_mb": 264.0,
+   "scenario": "A-default",
+   "process_s": 36.027,
+   "calls": {
+    "n_calls": 1,
+    "embed_s": 4.052,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-native-tpl-A-default-s2-1796215063391423180/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut1-tpl",
+   "seed": 1,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 3,
+    "n_fragments": 2,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 33.461,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.268,
+    "backbone_rmsd": 0.187,
+    "backbone_atoms": 128,
+    "kept_heavy_rmsd": 0.288,
+    "kept_heavy_atoms": 261,
+    "cis_bonds_template": []
+   },
+   "progress_events": 21,
+   "n_calls": 2,
+   "peak_rss_mb": 263.9,
+   "scenario": "A-default",
+   "process_s": 36.933,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 7.866,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut1-tpl-A-default-s1-1796215089060525543/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut1-tpl",
+   "seed": 2,
+   "template_warnings": [],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 3,
+    "n_fragments": 2,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 35.574,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.321,
+    "backbone_rmsd": 0.185,
+    "backbone_atoms": 128,
+    "kept_heavy_rmsd": 0.288,
+    "kept_heavy_atoms": 261,
+    "cis_bonds_template": []
+   },
+   "progress_events": 21,
+   "n_calls": 2,
+   "peak_rss_mb": 264.3,
+   "scenario": "A-default",
+   "process_s": 39.05,
+   "calls": {
+    "n_calls": 2,
+    "embed_s": 8.205,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {}
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut1-tpl-A-default-s2-1796215091464030296/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut3-tpl",
+   "seed": 1,
+   "template_warnings": [
+    "Template VAL2 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 4,
+    "n_fragments": 3,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 35.117,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.214,
+    "backbone_rmsd": 0.204,
+    "backbone_atoms": 128,
+    "kept_heavy_rmsd": 0.296,
+    "kept_heavy_atoms": 254,
+    "cis_bonds_template": []
+   },
+   "progress_events": 25,
+   "n_calls": 3,
+   "peak_rss_mb": 263.9,
+   "scenario": "A-default",
+   "process_s": 37.992,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 8.397,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "FIRST_MINIMIZATION": 2
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut3-tpl-A-default-s1-1796215099442517110/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut3-tpl",
+   "seed": 2,
+   "template_warnings": [
+    "Template VAL2 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 4,
+    "n_fragments": 3,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 38.386,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.129,
+    "backbone_rmsd": 0.25,
+    "backbone_atoms": 128,
+    "kept_heavy_rmsd": 0.302,
+    "kept_heavy_atoms": 254,
+    "cis_bonds_template": []
+   },
+   "progress_events": 28,
+   "n_calls": 3,
+   "peak_rss_mb": 264.6,
+   "scenario": "A-default",
+   "process_s": 41.258,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 11.2,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "ETK_MINIMIZATION": 4,
+     "FIRST_MINIMIZATION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut3-tpl-A-default-s2-1796215100406282129/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut5-tpl",
+   "seed": 1,
+   "template_warnings": [
+    "Template VAL2 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 6,
+    "n_fragments": 3,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 43.783,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.214,
+    "backbone_rmsd": 0.198,
+    "backbone_atoms": 128,
+    "kept_heavy_rmsd": 0.3,
+    "kept_heavy_atoms": 242,
+    "cis_bonds_template": []
+   },
+   "progress_events": 29,
+   "n_calls": 3,
+   "peak_rss_mb": 266.1,
+   "scenario": "A-default",
+   "process_s": 47.122,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 12.525,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "FIRST_MINIMIZATION": 2
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut5-tpl-A-default-s1-1796215100527369014/child.log"
+  },
+  {
+   "case_id": "8FLQ_P-mut5-tpl",
+   "seed": 2,
+   "template_warnings": [
+    "Template VAL2 is L but the designed residue is D: its backbone is constrained to a L-residue geometry."
+   ],
+   "pipeline": {
+    "pipeline_mode": "local_rebuild",
+    "plan_mode": "local_rebuild",
+    "route_reasons": [],
+    "n_targets": 6,
+    "n_fragments": 3,
+    "validation_passed": true,
+    "validation_failed_checks": []
+   },
+   "wall_s": 48.362,
+   "outcome": "success",
+   "metrics": {
+    "cis_bonds_output": [],
+    "stereo_mismatches": 0,
+    "clashes": 0,
+    "min_contact_ratio": 1.13,
+    "backbone_rmsd": 0.254,
+    "backbone_atoms": 128,
+    "kept_heavy_rmsd": 0.305,
+    "kept_heavy_atoms": 242,
+    "cis_bonds_template": []
+   },
+   "progress_events": 31,
+   "n_calls": 3,
+   "peak_rss_mb": 265.9,
+   "scenario": "A-default",
+   "process_s": 51.824,
+   "calls": {
+    "n_calls": 3,
+    "embed_s": 14.397,
+    "failed_calls": 0,
+    "bounds_inconsistent_calls": 0,
+    "failure_totals": {
+     "ETK_MINIMIZATION": 4,
+     "FIRST_MINIMIZATION": 1
+    }
+   },
+   "log": "/home/nche/.cache/pepedit-bench/runs/8FLQ_P-mut5-tpl-A-default-s2-1796215108643645225/child.log"
+  }
+ ]
+}
