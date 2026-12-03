@@ -17,7 +17,7 @@ uploaded before any conformer is not visible at all.
 |---|---|---|
 | Q1 | Purpose of the comparison | Judge how closely the conformer's atoms sit on the matching template atoms: backbone first, side chains where relevant. **Draw attention to rebuilt/edited residues, show the whole peptide too.** |
 | Q2 | Source of the fit numbers | **Backend measures it** (design approach A) with the atom pairs the job used; the viewer only displays it. Browser-side pairing (B) and Mol* superposition (C) rejected (design §Approaches). |
-| Q3 | Where the comparison lives | In the existing viewer, not a separate window. A **Peptide / Both / Template** control on the 3D toolbar replaces the "Template overlay" switch; opacity next to it, 5–100%. Default after a template job: **Both**. |
+| Q3 | Where the comparison lives | In the existing viewer, not a separate window. A **Peptide / Both / Template** control on the 3D toolbar replaces the "Template overlay" switch; opacity next to it, 5–100%. Default after a template job: **Both**. *Superseded 2026-12-03 (user, pp-editor `5ff5002`): the mode is never switched on job success; the active mode is kept across re-runs, and Both is shown only for the first conformer when no mode was ever chosen. The displayed conformer keeps its fit during a re-run.* |
 | Q4 | Setup view | Chosen chain(s) only; other chains **hidden** by default ("Show other chains" shows them faint); **all chains** shown until one is chosen. Camera follows the chosen chain. |
 | Q5 | Fit colours | Per residue, worse of backbone and side chain: green < 0.5 Å, yellow < 1.5 Å, red ≥ 1.5 Å. |
 | Q6 | Edited residues | **Backbone only** (no side-chain pairing). |
