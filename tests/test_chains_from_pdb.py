@@ -181,3 +181,66 @@ def test_bremelanotide_like_chain_full_sequence():
     assert by_name["ASP"]["is_modified"] is False
     # Residue numbering preserved
     assert [r["resid"] for r in chain["residues"]] == [1, 2, 3, 4, 5, 6, 7]
+
+
+# --------------------------------------------------------------------------
+# Atom clashes (reported at upload instead of an RDKit rejection)
+# --------------------------------------------------------------------------
+
+def _clash_pdb(extra=()):
+    """Chain A (3 residues, peptide C–N bonds at 1.33 Å) and chain B, whose CA sits 0.5 Å from A2 CB."""
+    records = []
+    for k, resseq in enumerate((1, 2, 3)):
+        x = resseq * 3.8
+        records += [
+            _atom(10 * k + 1, "N", "ALA", "A", resseq, x - 1.33, 0.0, 0.0),
+            _atom(10 * k + 2, "CA", "ALA", "A", resseq, x, 1.0, 0.0),
+            _atom(10 * k + 3, "C", "ALA", "A", resseq, x + 1.14, 0.0, 0.0),
+            _atom(10 * k + 4, "O", "ALA", "A", resseq, x + 1.14, -1.2, 0.0),
+            _atom(10 * k + 5, "CB", "ALA", "A", resseq, x, 2.5, 0.0),
+        ]
+    records += [_atom(41, "CA", "GLY", "B", 1, 7.6, 3.0, 0.0), _atom(42, "N", "GLY", "B", 1, 7.6, 6.0, 0.0)]
+    return _build_pdb(list(extra) + records)
+
+
+def test_find_atom_clashes_skips_bonds_and_reports_overlaps():
+    from app.services.structures import clash_label, find_atom_clashes
+
+    clashes = find_atom_clashes(_clash_pdb())
+    assert [clash_label(c) for c in clashes] == ["ALA2 A:CB – GLY1 B:CA (0.50 Å)"]
+
+
+def test_declared_link_is_not_a_clash():
+    from app.services.structures import find_atom_clashes
+
+    link = "LINK         CB  ALA A   2                 CA  GLY B   1     1555   1555  0.50  "
+    assert find_atom_clashes(_clash_pdb([link])) == []
+
+
+def test_upload_with_clashes_is_accepted_with_a_warning(monkeypatch):
+    import io
+    from werkzeug.datastructures import FileStorage
+    from app.services import structures
+
+    stored = {}
+    monkeypatch.setattr(structures, "handle_template_upload",
+                        lambda **kw: stored.update(kw) or {"_id": "t", **kw})
+    upload = FileStorage(stream=io.BytesIO(_clash_pdb().encode()), filename="clash.pdb")
+    doc = structures.parse_pdb_file(file_storage=upload)
+    assert [c["distance"] for c in stored["clashes"]] == [0.5]
+    assert any(w.startswith("Atom clashes: 1 pair(s)") and "between chains A and B: 1" in w
+               for w in doc["warnings"])
+    assert "PDB does not contain an END record." not in doc["warnings"]   # unpadded "END" line
+
+
+def test_mapped_template_clashes_keeps_pairs_inside_the_mapping():
+    from app.services.pypept_service import mapped_template_clashes
+
+    def clash(*ends):
+        return {"distance": 1.0, "atoms": [{"chain": c, "resid": r, "icode": "", "resname": "ALA", "name": "CB"}
+                                          for c, r in ends]}
+
+    clashes = [clash(("A", 2), ("A", 5)), clash(("A", 2), ("B", 1)), clash(("A", 9), ("A", 3))]
+    mapped = {("A", 2, ""), ("A", 3, ""), ("A", 5, "")}
+    assert mapped_template_clashes(clashes, mapped) == [clashes[0]]
+    assert mapped_template_clashes(None, mapped) == []
