@@ -92,7 +92,7 @@ def _filter_pdb_backbone_only(
     for line in pdb_text.splitlines():
         if not line:
             continue
-        record = (line[:6].strip().upper() if len(line) >= 6 else "").strip()
+        record = line[:6].strip().upper()  # short records ("END", "TER ") are valid
 
         if record == "ATOM":
             total_atom += 1
@@ -142,43 +142,6 @@ def _filter_pdb_backbone_only(
     return filtered, warnings
 
 
-def _rdkit_validate_pdb_instantiation(
-    pdb_block: str,
-    *,
-    remove_hs: bool,
-    sanitize: bool,
-) -> Optional[str]:
-    """Try to instantiate an RDKit molecule from a PDB block.
-
-    Returns an optional warning string. Raises ValueError for parse/instantiation failures.
-    """
-    try:
-        from rdkit import Chem  # type: ignore
-    except Exception:
-        return "RDKit is not available; skipping RDKit PDB instantiation validation."
-
-    try:
-        mol = Chem.MolFromPDBBlock(
-            pdb_block,
-            removeHs=bool(remove_hs),
-            sanitize=bool(sanitize),
-            proximityBonding=True,
-        )
-    except Exception as exc:
-        raise ValueError(
-            "PDB passed text/Biopython validation but RDKit failed to parse it "
-            f"(MolFromPDBBlock error: {exc}). This suggests the PDB structure/format may be problematic."
-        ) from exc
-
-    if mol is None or mol.GetNumAtoms() == 0:
-        raise ValueError(
-            "PDB passed text/Biopython validation but failed RDKit instantiation "
-            "(MolFromPDBBlock returned empty molecule). This suggests something may be wrong with the PDB structure."
-        )
-
-    return None
-
-
 def _validate_pdb_text(pdb_text: str) -> Tuple[List[str], List[str]]:
     """Validate PDB format (common standards) and produce warnings.
 
@@ -209,7 +172,7 @@ def _validate_pdb_text(pdb_text: str) -> Tuple[List[str], List[str]]:
         if not line:
             continue
 
-        record = (line[:6].strip().upper() if len(line) >= 6 else "").strip()
+        record = line[:6].strip().upper()  # short records ("END", "TER ") are valid
         if record == "END":
             has_end = True
 
@@ -531,6 +494,118 @@ def _seqres_by_chain(st: gemmi.Structure) -> Dict[str, Set[str]]:
             names.update(p.strip().upper() for p in str(item).split(",") if p.strip())
         out.setdefault(_chain_id(ent.name), set()).update(names)
     return out
+
+
+CLASH_DISTANCE = 1.6     # Å: non-bonded heavy atoms closer than this cannot coexist
+MAX_STORED_CLASHES = 200
+MAX_REPORTED_CLASHES = 3
+_CHAIN_LINK_ATOMS = ({"C", "N"}, {"O3'", "P"})
+AtomKey = Tuple[ResidueKey, str]
+
+
+def _declared_atom_links(st: gemmi.Structure) -> Set[frozenset]:
+    """Inter-atom bonds declared by CONECT or LINK records, as ``{(residue key, atom name), ...}`` pairs."""
+    model = st[0]
+    by_serial: Dict[int, AtomKey] = {
+        atom.serial: (_res_key(chain.name, res), atom.name.strip())
+        for chain in model for res in chain for atom in res
+    }
+    links: Set[frozenset] = set()
+    for serial, partners in st.conect_map.items():
+        for other in partners:
+            if serial in by_serial and other in by_serial:
+                links.add(frozenset((by_serial[serial], by_serial[other])))
+    for conn in st.connections:
+        ends = []
+        for p in (conn.partner1, conn.partner2):
+            key = (_chain_id(p.chain_name), int(p.res_id.seqid.num), p.res_id.seqid.icode.strip())
+            ends.append((key, p.atom_name.strip()))
+        links.add(frozenset(ends))
+    return links
+
+
+def _is_hydrogen(atom: gemmi.Atom) -> bool:
+    return atom.element.name in ("H", "D")
+
+
+def find_atom_clashes(pdb_text: str, *, declared_links: Optional[Set[frozenset]] = None,
+                      cutoff: float = CLASH_DISTANCE) -> List[Dict[str, Any]]:
+    """Pairs of heavy atoms of different residues closer than ``cutoff`` that are not bonded.
+
+    Bonded pairs are the peptide C–N and nucleic O3'–P links within a chain and the CONECT/LINK pairs
+    (``declared_links``, read from the original upload: standardization drops those records).
+    Atoms of different alternate locations are never paired. First model only. Sorted by
+    distance; each atom is ``{"chain", "resid", "icode", "resname", "name"}``.
+    """
+    st = _read_structure(pdb_text)
+    if len(st) == 0:
+        return []
+    model = st[0]
+    declared = declared_links if declared_links is not None else _declared_atom_links(st)
+    ns = gemmi.NeighborSearch(model, gemmi.UnitCell(), 5).populate(include_h=False)
+    seen: Set[frozenset] = set()
+    out: List[Dict[str, Any]] = []
+    for chain in model:
+        for res in chain:
+            k1 = _res_key(chain.name, res)
+            for atom in res:
+                if _is_hydrogen(atom):
+                    continue
+                for mark in ns.find_atoms(atom.pos, "\0", radius=cutoff):
+                    cra = mark.to_cra(model)
+                    other = cra.atom
+                    k2 = _res_key(cra.chain.name, cra.residue)
+                    if k2 == k1 or _is_hydrogen(other):
+                        continue
+                    if atom.altloc != "\0" and other.altloc != "\0" and atom.altloc != other.altloc:
+                        continue
+                    a1, a2 = (k1, atom.name.strip()), (k2, other.name.strip())
+                    pair = frozenset((a1, a2))
+                    if pair in seen:
+                        continue
+                    seen.add(pair)
+                    if pair in declared:
+                        continue
+                    if k1[0] == k2[0] and {a1[1], a2[1]} in _CHAIN_LINK_ATOMS:
+                        continue  # peptide / phosphodiester bond (also a head-to-tail closure)
+                    d = atom.pos.dist(other.pos)
+                    if d >= cutoff:
+                        continue
+                    out.append({
+                        "distance": round(d, 2),
+                        "atoms": [
+                            {"chain": k1[0], "resid": k1[1], "icode": k1[2], "resname": res.name, "name": a1[1]},
+                            {"chain": k2[0], "resid": k2[1], "icode": k2[2], "resname": cra.residue.name,
+                             "name": a2[1]},
+                        ],
+                    })
+    out.sort(key=lambda c: c["distance"])
+    return out
+
+
+def clash_label(clash: Dict[str, Any]) -> str:
+    """``GLU19 P:CB – LYS34 A:NZ (0.37 Å)``."""
+    a, b = clash["atoms"]
+    fmt = lambda x: f"{x['resname']}{x['resid']}{x.get('icode') or ''} {x['chain']}:{x['name']}"  # noqa: E731
+    return f"{fmt(a)} – {fmt(b)} ({clash['distance']:.2f} Å)"
+
+
+def _clash_warnings(clashes: List[Dict[str, Any]], cutoff: float = CLASH_DISTANCE) -> List[str]:
+    if not clashes:
+        return []
+    groups: Dict[str, int] = {}
+    for c in clashes:
+        chains = sorted({c["atoms"][0]["chain"], c["atoms"][1]["chain"]})
+        label = f"inside chain {chains[0]}" if len(chains) == 1 else f"between chains {chains[0]} and {chains[1]}"
+        groups[label] = groups.get(label, 0) + 1
+    worst = "; ".join(clash_label(c) for c in clashes[:MAX_REPORTED_CLASHES])
+    return [
+        f"Atom clashes: {len(clashes)} pair(s) of non-bonded heavy atoms closer than {cutoff} Å "
+        f"({', '.join(f'{label}: {n}' for label, n in groups.items())}). Worst: {worst}. "
+        "Clashes between a mapped region and the rest of the template do not affect the conformer; "
+        "clashes inside a mapped region are copied into it (minimisation pushes them apart, or the job "
+        "fails its clash check). Covalent links without a LINK/CONECT record are counted as clashes."
+    ]
 
 
 def _covalent_backbone_links(st: gemmi.Structure) -> Set[Tuple[ResidueKey, ResidueKey]]:
@@ -1021,6 +1096,7 @@ def handle_template_upload(
     source: dict,
     *,
     warnings: Optional[List[str]] = None,
+    clashes: Optional[List[Dict[str, Any]]] = None,
 ) -> dict:
     try:
         db = get_db(silent=True)
@@ -1038,6 +1114,7 @@ def handle_template_upload(
             "pdb_path": str(pdb_path),
             "chains": chains,
             "warnings": list(warnings or []),
+            "clashes": list(clashes or []),
             "created_at": datetime.now(),
             "expires_at": datetime.now() + timedelta(days=ttl_days)
         }
@@ -1052,9 +1129,6 @@ def parse_pdb_file(
     *,
     standardize: bool = True,
     backbone_only: bool = False,
-    remove_hs: bool = True,
-    sanitize: bool = True,
-    rdkit_validate: bool = True,
 ) -> Dict:
     pdb_text, input_format = _load_pdb_text(file_storage, pdb_id)
     logger.debug(f"Loaded PDB text ({len(pdb_text)} chars) for pdb_id={pdb_id or 'uploaded_file'}")
@@ -1071,6 +1145,7 @@ def parse_pdb_file(
     # SEQRES, REMARK 465) that Bio.PDB standardization drops: derive them first.
     polymer_keys = _classify_polymer_residues(pdb_text)
     missing_residues = _parse_missing_residues(pdb_text)
+    declared_links = _declared_atom_links(_read_structure(pdb_text))
 
     did_standardize = False
     if standardize:
@@ -1110,12 +1185,10 @@ def parse_pdb_file(
 
         pdb_text = backbone_text
 
-    if rdkit_validate:
-        rdkit_warning = _rdkit_validate_pdb_instantiation(
-            pdb_text, remove_hs=remove_hs, sanitize=sanitize
-        )
-        if rdkit_warning:
-            warnings = list(warnings) + [rdkit_warning]
+    # Impossible geometry (atoms on top of each other) is reported, not rejected: only the mapped
+    # residues' coordinates reach a conformer, and the mapping report flags clashes among them.
+    clashes = find_atom_clashes(pdb_text, declared_links=declared_links)
+    warnings = list(warnings) + _clash_warnings(clashes)
 
     chains = _chains_from_pdb(
         text=pdb_text,
@@ -1136,12 +1209,12 @@ def parse_pdb_file(
         "backbone_only_requested": bool(backbone_only),
         "backbone_only": bool(backbone_only),
         "input_format": input_format,
-        "rdkit_validate_requested": bool(rdkit_validate),
     }
     if did_standardize:
         source = {**source, "standardizer": "biopython_pdbio"}
 
-    template_doc = handle_template_upload(pdb_text=pdb_text, chains=chains, source=source, warnings=warnings)
+    template_doc = handle_template_upload(pdb_text=pdb_text, chains=chains, source=source, warnings=warnings,
+                                          clashes=clashes[:MAX_STORED_CLASHES])
     return template_doc
 
 def get_template_by_id(template_id: str, properties: Optional[dict] = None) -> tuple[str, dict]:
@@ -1164,7 +1237,7 @@ def get_template_chains(template_id: str) -> Tuple[str, List[Dict], dict]:
     those files, so unresolved residues can only be inferred from backbone breaks.
     """
     pdb_text, doc = get_template_by_id(
-        template_id, properties={"pdb_path": 1, "chains": 1, "schema_version": 1}
+        template_id, properties={"pdb_path": 1, "chains": 1, "schema_version": 1, "clashes": 1}
     )
     chains = doc.get("chains")
     if doc.get("schema_version") != TEMPLATE_SCHEMA_VERSION or not isinstance(chains, list):

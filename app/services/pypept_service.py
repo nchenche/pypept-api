@@ -19,6 +19,8 @@ from rdkit.Geometry import Point3D
 
 from app.services.utils import modify_svg
 from app.services.structures import (
+    CLASH_DISTANCE,
+    clash_label,
     get_template_chains,
     resolve_slot_slice,
     extract_slot_backbones,
@@ -1409,9 +1411,10 @@ def build_template_mapping(
         {"chains": [{"seq_idx", "chain_id", "start", "end", "start_icode", "end_icode",
                      "positions": [...], "summary": {...}}],
          "issues": [{"seq_idx", "index", "code", "severity", "message"}],
-         "warnings": [str], "blocking": bool, "anchors_total": int}
+         "warnings": [str], "blocking": bool, "anchors_total": int,
+         "clashes": [...]}   # template atom clashes among the mapped residues (stored at upload)
     """
-    pdb_text, template_chains, _doc = get_template_chains(template_id)
+    pdb_text, template_chains, template_doc = get_template_chains(template_id)
     chains_by_id = {str(c.get("id")): c for c in template_chains or []}
     if context is not None:
         context.update({"pdb_text": pdb_text, "chains": {}})
@@ -1431,6 +1434,7 @@ def build_template_mapping(
     atom_mappings_by_chain: Dict[int, AtomMapping] = {}
     report_chains: List[Dict[str, Any]] = []
     flat_issues: List[Dict[str, Any]] = []
+    mapped_keys: set = set()
 
     for chain_idx, sm in zip(chain_indices, enabled):
         chain = chains_by_id.get(str(sm.chain_id))
@@ -1460,6 +1464,11 @@ def build_template_mapping(
                 "slot_backbones": slot_backbones, "positions": positions,
             }
 
+        mapped_keys.update(
+            (str(sm.chain_id), int(pos["resid"]), str(pos.get("icode") or ""))
+            for pos in positions
+            if pos.get("resid") is not None and pos.get("status") not in _UNMAPPED_POSITION_STATUSES
+        )
         summary: Dict[str, int] = {}
         for pos in positions:
             summary[pos["status"]] = summary.get(pos["status"], 0) + 1
@@ -1478,14 +1487,40 @@ def build_template_mapping(
             "summary": summary,
         })
 
+    clashes = mapped_template_clashes((template_doc or {}).get("clashes"), mapped_keys)
+    warnings = [i["message"] for i in flat_issues if i["severity"] in ("warning", "error")]
+    if clashes:
+        warnings.append(
+            f"Template atom clashes among the mapped residues: {len(clashes)} pair(s) of non-bonded heavy "
+            f"atoms closer than {CLASH_DISTANCE} Å (worst: "
+            + "; ".join(clash_label(c) for c in clashes[:3])
+            + "). Unchanged residues keep these coordinates: the minimisation pushes them apart, or the job "
+            "fails its clash check. Ignore a pair that is a covalent link of your design (missing LINK/CONECT)."
+        )
     report = {
         "chains": report_chains,
         "issues": flat_issues,
-        "warnings": [i["message"] for i in flat_issues if i["severity"] in ("warning", "error")],
+        "warnings": warnings,
         "blocking": any(i["severity"] == "error" for i in flat_issues),
         "anchors_total": sum(len(m.position_map) for m in atom_mappings_by_chain.values()),
+        "clashes": clashes,
     }
     return atom_mappings_by_chain, report
+
+
+_UNMAPPED_POSITION_STATUSES = ("masked", "unresolved", "beyond_design")
+
+
+def mapped_template_clashes(clashes: Any, mapped_keys: set) -> List[Dict[str, Any]]:
+    """Template clashes (``find_atom_clashes`` records) whose two atoms are in mapped residues
+    (``(chain id, resid, icode)`` keys); those coordinates can reach the conformer."""
+    out = []
+    for c in clashes or []:
+        atoms = c.get("atoms") or []
+        keys = [(str(a.get("chain")), int(a.get("resid")), str(a.get("icode") or "")) for a in atoms]
+        if len(keys) == 2 and all(k in mapped_keys for k in keys):
+            out.append(c)
+    return out
 
 
 def template_rebuild_plan(
