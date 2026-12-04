@@ -11,6 +11,8 @@ Results 2026-12-04 after step 2 (`4a8e971`), plan finding #16:
 - K-D-E-H-R-W protonated, no H: pdb2gmx OK (but TRP ring bonded by swapped names); tleap fails on TRP.
 - 20 natural residues + H: tleap creates ASN HD23, GLN HE23, TRP HD2 (findings #17, #19).
 After step 3: 20 natural residues + H: tleap creates only TRP HD2 (finding #17); the rest unchanged.
+After step 4 (pypeptdb `d98294f`, TRP CD1/CD2): tleap OK with no new atoms on all four PDBs; pdb2gmx OK
+with no H, and with H it stops on HB3 (finding #18) but `pdb2gmx -ignh` writes both topologies.
 """
 import logging
 import subprocess
