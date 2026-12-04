@@ -195,3 +195,18 @@ def test_legacy_pdb_file_matches_the_response(tmp_path):
     assert (tmp_path / "s.pdb").read_text() == pdb
     records = [ln for ln in pdb.splitlines() if ln.startswith("ATOM")]
     assert records and all(ln[76:78].strip() != "H" for ln in records)
+
+
+def test_side_chain_amide_hydrogens_are_numbered_one_two():
+    # Asn/Gln (L and D): HD21/HD22, HE21/HE22 in wwPDB and every force field; other NH2 and CH2 unchanged.
+    after = finalize_output_mol(_built("K-N-Q-dN-dQ", is_protonated=False, embed=False), no_hydrogens=False)
+    h_names = {}
+    for atom in after.GetAtoms():
+        if atom.GetAtomicNum() == 1:
+            info = atom.GetPDBResidueInfo()
+            h_names.setdefault(info.GetResidueNumber(), set()).add(info.GetName().strip())
+    for resnum in (2, 4):
+        assert {"HD21", "HD22", "HB2", "HB3"} <= h_names[resnum] and "HD23" not in h_names[resnum]
+    for resnum in (3, 5):
+        assert {"HE21", "HE22", "HG2", "HG3"} <= h_names[resnum] and "HE23" not in h_names[resnum]
+    assert {"H2", "H3", "HZ2", "HZ3"} <= h_names[1] and not {"H1", "HZ1"} & h_names[1]

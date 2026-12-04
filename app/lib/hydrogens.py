@@ -2,7 +2,8 @@
 
 ``prepare_hydrogens`` runs before embedding (protonation, explicit H, PDB names of the H);
 ``finalize_output_mol`` runs on the embedded molecule before the outputs are written (optional H
-removal, one contiguous block of atoms per residue, unique and PDB-aligned atom names).
+removal, one contiguous block of atoms per residue, amide NH2 H numbered 1-2, unique and PDB-aligned
+atom names).
 """
 
 import re
@@ -61,6 +62,9 @@ ResidueKey = Tuple[str, int, str, str]
 _HEAVY_RANK = {"N": 0, "CA": 1, "C": 2, "O": 3}
 _OTHER_RANK = 4
 _OXT_RANK = 5
+
+# Side-chain heavy-atom names: element + Greek-letter code (pypeptdb `greekify`) + optional branch digit.
+_GREEK_NITROGEN = re.compile(r"^N([ABGDEZHTIKLMNXOPRS])(\d?)$")
 
 
 def _info_key(info) -> ResidueKey:
@@ -189,6 +193,39 @@ def dedupe_atom_names(mol: Chem.Mol) -> List[Dict[str, Any]]:
     return notes
 
 
+def _is_carbonyl_carbon(atom) -> bool:
+    return atom.GetAtomicNum() == 6 and any(
+        b.GetBondType() == Chem.BondType.DOUBLE and b.GetOtherAtom(atom).GetAtomicNum() == 8
+        for b in atom.GetBonds()
+    )
+
+
+def number_amide_hydrogens(mol: Chem.Mol) -> int:
+    """Number the two H of a side-chain amide NH2 1 and 2 (Asn ``HD21/HD22``, Gln ``HE21/HE22``).
+
+    pypeptdb numbers two H on one heavy atom 2, 3, the CH2 convention. Every force field and wwPDB
+    number an amide NH2 1, 2. Applies to an N with a Greek-letter name (not the backbone ``N``,
+    not generic names such as ``N2``), exactly two H and a carbonyl-carbon neighbour; other NH2
+    (neutral N-terminus, neutral Lys ``NZ``) keep their names. Returns the number of renamed H.
+    """
+    renamed = 0
+    for atom in mol.GetAtoms():
+        info = atom.GetPDBResidueInfo()
+        if atom.GetAtomicNum() != 7 or info is None:
+            continue
+        match = _GREEK_NITROGEN.match(info.GetName().strip())
+        hydrogens = [n for n in atom.GetNeighbors() if n.GetAtomicNum() == 1]
+        if not match or len(hydrogens) != 2 or not any(_is_carbonyl_carbon(n) for n in atom.GetNeighbors()):
+            continue
+        hydrogens.sort(key=lambda h: (h.GetPDBResidueInfo().GetName().strip() if h.GetPDBResidueInfo() else "",
+                                      h.GetIdx()))
+        for number, h in enumerate(hydrogens, start=1):
+            if h.GetPDBResidueInfo() is not None:
+                h.GetPDBResidueInfo().SetName(f"H{match.group(1)}{match.group(2)}{number}")
+                renamed += 1
+    return renamed
+
+
 def _pdb_atom_name(name: str, element: str) -> str:
     """Atom name in PDB columns 13-16: one-letter elements start in column 14 unless 4 characters long."""
     name = name.strip()
@@ -206,11 +243,12 @@ def normalize_pdb_atom_names(mol: Chem.Mol) -> None:
 
 
 def finalize_output_mol(mol: Chem.Mol, *, no_hydrogens: bool) -> Chem.Mol:
-    """Output layout for every 3D format: optional H removal, residue blocks, unique aligned names."""
+    """Output layout for every 3D format: optional H removal, residue blocks, amide H, unique aligned names."""
     if no_hydrogens:
         logger.info("Removing hydrogens from the molecule")
         mol = Chem.RemoveHs(mol)
     mol = order_atoms_by_residue(mol)
+    number_amide_hydrogens(mol)
     for note in dedupe_atom_names(mol):
         logger.info(f"Duplicate atom name {note['from']} in {note['residue']} renamed {note['to']}")
     normalize_pdb_atom_names(mol)
