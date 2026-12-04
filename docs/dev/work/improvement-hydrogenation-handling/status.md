@@ -2,11 +2,28 @@
 
 Plan: [`plan.md`](plan.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-12-04 (step 2 done)
+State: `active` · Last updated: 2026-12-04 (step 2 done; decision round 2 added steps 3–4)
 
 ## Next step
 
-**Step 3: Editor switches** (plan §3 row 3; design in plan §2.3; findings #3, #7; decisions Q6, Q7).
+**Step 3: Amide NH2 hydrogen names** (plan §3 row 3; findings #16, #19; decision Q12; test plan §4 step 3).
+
+- Goal: the two H of a side-chain amide NH2 are numbered 1, 2 (Asn `HD21/HD22`, Gln `HE21/HE22`), the
+  convention shared by wwPDB, Amber ff14SB, GROMACS amber99sb-ildn, charmm27 and OPLS-AA.
+- Deliverables: a pass in `app/lib/hydrogens.py` called by `finalize_output_mol` before
+  `dedupe_atom_names`. Generic rule: an N with exactly two H, bonded to a carbon that carries a double-bonded
+  O, whose name is not the backbone `N` and has a Greek-letter form (`ND2`, `NE2`, …): its H become
+  `H` + name without the element + `1`/`2` (keep their current relative order). Other NH2 (neutral
+  N-terminus, neutral Lys `NZ`, generic-named monomers) are untouched (Q12, plan §8). Tests in
+  `tests/test_hydrogens.py` (plan §4 step 3).
+- Out of scope: TRP names (step 4, pypeptdb); force-field flavours (plan §8); frontend (step 5).
+- Done when: full suite = 657 + new tests with only the 2 known failures;
+  [`probe_md_tools.py`](probe_md_tools.py) (`… probe_md_tools.py /tmp/mdcheck/probe`): tleap on `all20_H`
+  no longer creates `HD23`/`HE23` (only TRP `HD2` left until step 4).
+
+### Queued: step 5 (editor switches) notes
+
+**Step 5: Editor switches** (plan §3 row 5; design in plan §2.3; findings #3, #7; decisions Q6, Q7, Q13).
 Repository: `/home/nche/projects/pp-editor` (frontend in `frontend/`), branch `development`
 (HEAD `6cf5786` at the end of step 2). Commit the code there and the workstream docs here.
 
@@ -28,12 +45,14 @@ Repository: `/home/nche/projects/pp-editor` (frontend in `frontend/`), branch `d
   - `utils/embedLog.js`: a label for the `protonation_failed` notice (and optionally show
     `result_ref.warnings` in the jobs panel).
   - `pages/Documentation.jsx`: "Protonation (pH)" section (switch, neutral form) and the 3D export
-    section (hydrogens switch; PDB with one block per residue, H after the residue's heavy atoms).
+    section (hydrogens switch; PDB with one block per residue, H after the residue's heavy atoms;
+    wwPDB atom names, so GROMACS users run `pdb2gmx -ignh`, Q13).
   - vitest tests for the request parameters and the stale check.
-- Out of scope: backend changes; force-field residue names (Q8).
+- Out of scope: backend changes; force-field naming (plan §8).
 - Done when: `cd /home/nche/projects/pp-editor/frontend && npm test` and `npm run lint` pass (record the
   counts); a manual check in the browser: toggling each switch regenerates as expected, the 2D shows
   the neutral form with protonation off.
+
 
 ## Handoff from the last session
 
@@ -46,7 +65,11 @@ Repository: `/home/nche/projects/pp-editor` (frontend in `frontend/`), branch `d
   ([`probe_atom_names.py`](probe_atom_names.py)): 7 duplicate-name residues before, 0 after
   `finalize_output_mol`. No GROMACS/AmberTools/OpenMM installed locally, so no `pdb2gmx`/`tleap` check.
 - Half-done / uncommitted: none.
-- Exact next action: start step 3 in pp-editor (see **Next step**).
+- After step 2 (same day): MD-tool check with tleap and pdb2gmx (plan finding #16,
+  [`probe_md_tools.py`](probe_md_tools.py)) found findings #17–#19. Decision round 2 (Q11–Q14) added
+  step 3 (amide NH2 names, pypept-api) and step 4 (TRP `CD1`/`CD2`, pypeptdb); the editor switches moved
+  to step 5; force-field naming and report indices became follow-ups (plan §8).
+- Exact next action: start step 3 (see **Next step**).
 
 ## Progress
 
@@ -72,7 +95,10 @@ Repository: `/home/nche/projects/pp-editor` (frontend in `frontend/`), branch `d
 - Probe: `generate_conformer(biln="K-D-C-H", no_hydrogens=False, is_protonated=True|False,
   embedding_options={"embedding": {"num_conformers": 1}})` then `Chem.MolToPDBBlock` (plan §1); needs
   the live monomer DB (`pepedit` in Mongo), available here.
-- Frontend (step 3): `cd /home/nche/projects/pp-editor/frontend && npm test` and `npm run lint`.
+- Frontend (step 5): `cd /home/nche/projects/pp-editor/frontend && npm test` and `npm run lint`.
+- MD tools: tleap `conda run -n ambertools tleap`, GROMACS `conda run -n molecular-dynamics gmx pdb2gmx`.
+  Probe: `/home/nche/.virtualenvs/pypept-api/bin/python docs/dev/work/improvement-hydrogenation-handling/probe_md_tools.py /tmp/mdcheck/probe`
+  (~1 min; results after step 2 in its docstring).
 
 ## Deviations from the plan
 
@@ -110,3 +136,10 @@ Repository: `/home/nche/projects/pp-editor` (frontend in `frontend/`), branch `d
   exist in a residue.
 - pypeptdb `Conformer.fix_hydrogen_atom_names` sets the H names; it lives in the external package
   (`/home/nche/.virtualenvs/pypept-api/src/pypeptdb`, sibling repo `/home/nche/projects/pypept-db`).
+- pypeptdb exists twice: the venv runs an **editable checkout at
+  `/home/nche/.virtualenvs/pypept-api/src/pypeptdb`** (remote GitLab `rpbs/pypept-db`), while the sibling
+  repo `/home/nche/projects/pypept-db` has a GitHub remote (`nchenche/pypept-db`); both at `dc9b616` on
+  2026-12-04. A step-4 fix committed in the sibling repo is not active in pypept-api until the venv
+  checkout gets it (pull or `pip install -e /home/nche/projects/pypept-db`); record which one was done.
+- pdb2gmx with amber99sb-ildn stops on `HB3` when H are kept (finding #18, by design, Q13): check
+  GROMACS with the no-H file or `-ignh`.

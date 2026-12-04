@@ -1,9 +1,9 @@
 # Hydrogen handling: protonation and hydrogen switches, residue-contiguous PDB output — plan
 
-Status: **approved** 2026-12-04 (decision round 1). Live progress: [`status.md`](status.md).
+Status: **approved** 2026-12-04 (decision round 1); round 2 (Q11–Q14) 2026-12-04 added steps 3–4 (editor moved to step 5). Live progress: [`status.md`](status.md).
 Scope: pypept-api (`app/services/pypept_service.py`, `app/lib/molecules.py`, a new hydrogen/output
 helper module, `app/api/pypept.py`, tests) + `/home/nche/projects/pp-editor/frontend` (switches in the
-editor). No pypeptdb change (Q4).
+editor, step 5) + `/home/nche/projects/pypept-db` (TRP atom names, step 4, Q11; H-name alignment stays in pypept-api, Q4).
 
 Problem: protonation (Dimorphite-DL at the chosen pH) changes the molecule's formal charges and hydrogen
 count. Some users want it, others want the neutral molecule. Some users also want the 3D output with
@@ -27,6 +27,10 @@ MD preparation tools (`pdb2gmx`, `tleap`). Hydrogen atom names are also misalign
 | Q8 | Force-field residue names (`HIE/HID/HIP`, `ASH`, `GLH`, `LYN`, `CYX`) | **Follow-up workstream**, out of scope here. Asked 2026-12-04. |
 | Q9 | Legacy sync `/molecules/generate_3d` | **Included**: same ordering, naming and default as the job endpoints. Asked 2026-12-04. |
 | Q10 | Duplicate H names in generic-named monomers (finding #15) | **Made unique in the pypept-api post-pass** (step 2): deterministic renaming, only where a clash exists. Asked 2026-12-04. |
+| Q11 | TRP `CD1`/`CD2` swap (finding #17) | **Fix upstream in pypeptdb** (`greekify` fix table), as a new step (step 4) committed in `/home/nche/projects/pypept-db`. Asked 2026-12-04 after the MD-tool check. |
+| Q12 | NH2 hydrogen numbering (finding #19) | **Fix only where every tool agrees.** Side-chain amide NH2 is `HD21/HD22` (Asn), `HE21/HE22` (Gln) in wwPDB, Amber ff14SB (tleap), GROMACS amber99sb-ildn, charmm27 and OPLS-AA: fixed generically in the pypept-api post-pass (step 3). Neutral N-terminal NH2 and neutral Lys differ between force fields: left to the force-field naming follow-up (§8). User's rule: "if same convention and the fix is generic, then ok". Asked 2026-12-04. |
+| Q13 | GROMACS port names `HB1/HB2` vs wwPDB/Amber `HB2/HB3` (finding #18) | **Keep the wwPDB names; document `pdb2gmx -ignh`** on the Documentation page (step 5). Force-field-specific atom and residue names go to a dedicated follow-up workstream (§8). Asked 2026-12-04. |
+| Q14 | Atom indices in reports vs the delivered atom order (step 2 consequence) | **Separate follow-up workstream** (§8): a helper or remapping so that index-based report fields match the delivered files. Asked 2026-12-04. |
 
 ---
 
@@ -105,6 +109,26 @@ Babel).
     so C1 with three H (`H11 H12 H13`) clashes with C11 or C12 carrying one H (`H11`/`H12`). MD tools
     reject duplicate atom names in a residue. Scan script: [`probe_atom_names.py`](probe_atom_names.py)
     (37 entries, mostly C-terminal caps, failed to build alone and were skipped).
+16. **MD-tool check** (2026-12-04, after step 2; script [`probe_md_tools.py`](probe_md_tools.py); tleap
+    from conda env `ambertools` with ff14SB, `gmx pdb2gmx` 2025.3 from `molecular-dynamics` with
+    amber99sb-ildn). Before step 2 the layout was unusable: on K-D-E-H-R-W, pdb2gmx read 12 residues
+    instead of 6 and stopped on "Incomplete ring in HIS4"; tleap split the residues and added 47 heavy
+    atoms. After step 2 both tools read 6 residues and the termini. The remaining failures are
+    findings #17–#19; with no H, pdb2gmx writes a topology.
+17. **TRP `CD1`/`CD2` are swapped** in every output (heavy-atom names, so with or without H): `NE1` is
+    bonded to the atom named `CD2`, and `CD1` to `CE2`. Cause: pypeptdb `core/sequence.py` `greekify`
+    `fix_aa["W"]` maps `"CD1": "CD2", "CD2": "CD1"` (also applied to `dW`). The H on that carbon is
+    named `HD2` instead of `HD1`. tleap fails on the ring (the CONECT bonds give Amber types `NA-CB`,
+    `CW-CN`). pdb2gmx with no H (or `-ignh`) accepts it and bonds the ring by name, so the Trp
+    topology is silently wrong. The other 19 natural residues have correct heavy-atom names (tleap on
+    all 20 with no H: every error involves the Trp-only types `C*`, `CW`, `CN`, `NA`).
+18. **GROMACS ports use other H names**: amber99sb-ildn in GROMACS names methylene H `HB1/HB2` and
+    neutral Lys `HZ1/HZ2`; wwPDB and Amber ff14SB (tleap) use `HB2/HB3` and (LYN) `HZ2/HZ3`. Our output
+    follows wwPDB, which tleap accepts; pdb2gmx stops on `HB3` unless `-ignh`.
+19. **NH2 numbering** from pypeptdb `fix_hydrogen_atom_names`: two H on one heavy atom are numbered 2, 3
+    (correct for CH2). For a side-chain amide NH2 every tool expects 1, 2: Asn `HD21/HD22`, Gln
+    `HE21/HE22` (we write `HD22/HD23`, `HE22/HE23`; tleap creates `HD23`/`HE23` as new atoms). Neutral
+    N-terminal NH2 (`H2 H3`) has no common convention (Amber has only NH3+ `H1 H2 H3`; CCD uses `H H2`).
 
 ## 2. Target design
 
@@ -169,7 +193,9 @@ Each step is one session and one reviewable PR. It is self-contained and leaves 
 |---|---|---|---|---|
 | 1 | pypept-api | Shared hydrogen preparation, defaults | `prepare_hydrogens` (§2.1) in the three 3D paths; `protonation_failed` warning in the job report and embed log; fixes the template-path `UnboundLocalError` (finding #5); `is_protonated` default `true` everywhere (§2.2, Q5); route docstrings | bug fix; warning on protonation failure; template job, legacy `generate_3d` and 2D depiction protonate by default |
 | 2 | pypept-api | Residue-contiguous output | `order_atoms_by_residue`, `dedupe_atom_names`, `normalize_pdb_atom_names`, `finalize_output_mol` (§2.1) in the three 3D paths (Q1–Q4, Q9, Q10) | atom order and H names in PDB/SDF/XYZ/MOL2/PDBQT/MMCIF |
-| 3 | pp-editor frontend | Editor switches | Protonation and Hydrogens switches, stale check, resume, Documentation page (§2.3, Q6, Q7) | new UI controls; requests follow the user's choice |
+| 3 | pypept-api | Amide NH2 hydrogen names | In the output post-pass (`finalize_output_mol`): the two H of a side-chain amide NH2 (N bonded to a carbonyl carbon, Greek-letter name such as `ND2`/`NE2`) are numbered 1, 2 (`HD21/HD22`, `HE21/HE22`), generically, not only for ASN/GLN (Q12, finding #19); MD-tool check | H names of side-chain amides |
+| 4 | pypeptdb (`/home/nche/projects/pypept-db`) | TRP `CD1`/`CD2` | Fix `greekify` `fix_aa["W"]` (also used for `dW`) so that `NE1` bonds `CD1` and `CD2` bonds `CE2` (Q11, finding #17); pypeptdb test; update the venv's editable checkout; pypept-api suite; MD-tool check | heavy-atom names of TRP / D-TRP (and the H on `CD1`) |
+| 5 | pp-editor frontend | Editor switches | Protonation and Hydrogens switches, stale check, resume (§2.3, Q6, Q7); `protonation_failed` notice label; Documentation page: protonation, hydrogens switch, residue blocks, `pdb2gmx -ignh` (Q13) | new UI controls; requests follow the user's choice |
 
 ## 4. Test plan
 
@@ -184,13 +210,20 @@ Each step is one session and one reviewable PR. It is self-contained and leaves 
   disulfide peptide keeps its bonds. `dedupe_atom_names` on `Sta_3xi4xi` / `NMe2Abz` (no duplicate left,
   only clashing atoms renamed). `normalize_pdb_atom_names` for `H`, `HA`, `HB2`, `HD21`, `H1`, `OXT`.
   Re-run [`probe_atom_names.py`](probe_atom_names.py) through `finalize_output_mol`: 0 duplicates.
-- Step 3: frontend unit tests (vitest) for the request parameters and the stale check; `npm run lint`.
+- Step 3: unit test on Asn/Gln (and a non-canonical side-chain amide if the library has one): `HD21/HD22`,
+  `HE21/HE22`; CH2 names and the neutral N-terminus unchanged. [`probe_md_tools.py`](probe_md_tools.py):
+  tleap no longer creates `HD23`/`HE23`.
+- Step 4: pypeptdb test that TRP `NE1` is bonded to `CD1` and `CD2` to `CE2` (L and D); pypept-api suite;
+  [`probe_md_tools.py`](probe_md_tools.py): tleap builds K-D-E-H-R-W and the 20-residue peptide with H.
+- Step 5: frontend unit tests (vitest) for the request parameters and the stale check; `npm run lint`.
 
 ## 5. Acceptance criteria
 
 - The PDB of a protonated peptide with hydrogens lists every residue as one contiguous block.
-- An external parser that reads residues in sequence (Biopython `PDBParser`; `pdb2gmx -ignh` or `tleap`
-  if available locally) reads the expected number of residues with no duplicates.
+- An external parser that reads residues in sequence (Biopython `PDBParser`, `pdb2gmx`, `tleap`) reads the
+  expected number of residues with no duplicates (met after step 2, finding #16).
+- After step 4: tleap (ff14SB) writes a topology for the protonated 20-residue peptide with H, and
+  `pdb2gmx -ignh` (amber99sb-ildn) writes one too ([`probe_md_tools.py`](probe_md_tools.py)).
 - With protonation off, the output has no formal charges and carries the hydrogens of the neutral form.
 - With hydrogens off, the output has no H atoms (formal charges stay if protonation is on, finding #12).
 - Full test suite: 633 tests, only the 2 known stereo failures (plus the new tests).
@@ -209,5 +242,17 @@ Each step is one session and one reviewable PR. It is self-contained and leaves 
 
 ## 7. Open questions
 
-None open. Decision round 1 (Q1–Q10) answered 2026-12-04. Follow-ups out of scope: force-field residue
-names (Q8).
+None open. Decision round 1 (Q1–Q10) answered 2026-12-04; round 2 (Q11–Q14) answered 2026-12-04 after the
+MD-tool check (finding #16).
+
+## 8. Follow-ups (dedicated workstreams, out of scope here)
+
+- **Force-field naming conventions** (Q8, Q13, rest of Q12): an opt-in naming flavour for the 3D output
+  (Amber/tleap, GROMACS ports, CHARMM). It covers residue names for protonation states (`HIE/HID/HIP`,
+  `ASH`, `GLH`, `LYN`, `CYX`), H names that differ by force field (`HB1/HB2` vs `HB2/HB3`, neutral Lys,
+  neutral N-terminal NH2, CHARMM `HN`/`HT1-3`) and the neutral C-terminus (`HXT`). Evidence: findings
+  #11, #16, #18, #19 and [`probe_md_tools.py`](probe_md_tools.py).
+- **Atom indices in reports** (Q14): index-based fields computed before `finalize_output_mol`
+  (`result_ref.validation` checks' `atoms`, embed-log entries) use the internal numbering, not the
+  delivered order. Add a helper or remap them (for example, `finalize_output_mol` returns the old → new
+  index map).
