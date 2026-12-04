@@ -1,3 +1,5 @@
+import pytest
+
 from app.services import conformer_jobs_service as svc
 from app.services import owners_service
 
@@ -337,3 +339,31 @@ def test_list_jobs_by_session(client, monkeypatch):
     items = res.get_json()["data"]["items"]
     assert len(items) == 2
     assert all(it["session_id"] == session_a for it in items)
+
+
+@pytest.mark.parametrize(
+    "endpoint, task_name, body",
+    [
+        ("generate_conformer", "generate_conformer_task", {"biln": "A-A"}),
+        ("generate_3d_from_template", "generate_conformer_from_template_task",
+         {"biln": "A-A", "template_id": "tmpl-1", "scaffold_mappings": []}),
+    ],
+)
+@pytest.mark.parametrize("query, expected", [("", True), ("?is_protonated=false", False)])
+def test_conformer_endpoints_protonate_by_default(client, monkeypatch, endpoint, task_name, body, query, expected):
+    _patch_db(monkeypatch, _FakeCollection(), _FakeCollection())
+    from app.tasks import conformer_tasks
+
+    captured = {}
+
+    class _AsyncRes:
+        id = "task-id"
+
+    def _fake_apply_async(*, args=None, task_id=None, **kwargs):
+        captured["payload"] = args[1]
+        return _AsyncRes()
+
+    monkeypatch.setattr(getattr(conformer_tasks, task_name), "apply_async", _fake_apply_async)
+    res = client.post(f"/api/core/molecules/{endpoint}{query}", json={**body, "db_name": "pepedit"})
+    assert res.status_code == 202
+    assert captured["payload"]["is_protonated"] is expected

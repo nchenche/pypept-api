@@ -118,6 +118,8 @@ def generate_conformer_task(self, job_id: str, payload: dict[str, Any]) -> None:
         result_ref: dict[str, Any] = {"properties": props}
         if report.get("ss_quality"):
             result_ref["ss_quality"] = report["ss_quality"]
+        if report.get("warnings"):
+            result_ref["warnings"] = report["warnings"]
         update_job(
             job_id=job_id,
             db_name=db_name,

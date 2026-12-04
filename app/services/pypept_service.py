@@ -25,7 +25,8 @@ from app.services.structures import (
     resolve_slot_slice,
     extract_slot_backbones,
 )
-from app.lib.molecules import handle_protonation, protonate_romol_for_ph
+from app.lib.molecules import handle_protonation
+from app.lib.hydrogens import prepare_hydrogens
 from app.lib.conformer import (
     AtomMapping,
     ScaffoldMapping,
@@ -730,7 +731,7 @@ def generate_2d_depiction(
     height: int = 800,
     svg_structure: str = "modified",
     is_atom_indices: bool = False,
-    is_protonated: bool = False,
+    is_protonated: bool = True,
     ph_value: float = 7.4,
     db_name: str = "pepedit",
     owner_id: str | None = None,
@@ -746,7 +747,7 @@ def generate_2d_depiction(
         height (int, optional): Height of the SVG image. Defaults to 800.
         svg_structure (str, optional): Type of SVG structure ('modified' or 'original'). Defaults to 'modified'.
         is_atom_indices (bool, optional): Whether to show atom indices. Defaults to False.
-        is_protonated (bool, optional): Whether to protonate the molecule. Defaults to False.
+        is_protonated (bool, optional): Whether to protonate the molecule. Defaults to True.
         ph_value (float, optional): pH value for protonation. Defaults to 7.4.
 
     Returns:
@@ -945,7 +946,7 @@ def generate_pdb(
     secstruct: str = None,
     outname: str = None,
     no_hydrogens: bool = False,
-    is_protonated: bool = False,
+    is_protonated: bool = True,
     ph_value: float = 7.4,
     db_name: str = "pepedit",
     owner_id: str | None = None,
@@ -957,6 +958,8 @@ def generate_pdb(
     :param without_ss: If True, skips secondary structure prediction
     :param secstruct: Optional user-provided secondary structure
     :param outname: Base path (without extension) for output PDB file
+    :param no_hydrogens: If True, removes the hydrogens from the outputs
+    :param is_protonated: If True, protonates at ``ph_value`` first (neutral molecule if that fails)
     :return: RDKit ROMol object
     """
     if not biln_sequence:
@@ -969,25 +972,9 @@ def generate_pdb(
     molecule = Molecule(seq, depiction="local")
     romol = molecule.get_molecule(fmt="ROMol")
 
-    # Get the SMILES string from the RDKit ROMol object
-    smiles = Chem.MolToSmiles(romol, canonical=True, isomericSmiles=True)
-
-    if is_protonated:
-        # --- Protonate before conformer generation ---
-        logger.info("Protonating ROMol according to pH before conformer generation")
-        try:
-            romol_protonated, protonated_smiles = protonate_romol_for_ph(
-                romol, ph_value=ph_value
-            )
-            romol = romol_protonated
-            smiles = protonated_smiles
-        except Exception as e:
-            logger.warning(
-                f"Protonation before conformer generation failed ({e}); "
-                "falling back to non-protonated ROMol."
-            )
-        logger.info("Protonation step completed from generate_pdb")
-        logger.info(f"Protonated SMILES: {smiles}")
+    # pypeptdb Conformer.generate_conformer adds and names the H itself.
+    romol, _ = prepare_hydrogens(romol, is_protonated=is_protonated, ph_value=ph_value, add_hs=False)
+    smiles = Chem.MolToSmiles(Chem.RemoveHs(romol), canonical=True, isomericSmiles=True)
 
     ss_input = None
     if not without_ss:
@@ -1057,6 +1044,17 @@ def _start_embed_log(embed_log: EmbedLog | None, resolved: ResolvedOptions) -> N
             sources=resolved.sources,
             notices=list(resolved.notices),
         )
+
+
+def _record_warnings(
+    warnings: List[Dict[str, Any]], report: Dict[str, Any] | None, embed_log: EmbedLog | None
+) -> None:
+    """Add job warnings (``{"code", ...}``) to ``report["warnings"]`` and as embed-log notices."""
+    for warning in warnings:
+        if report is not None:
+            report.setdefault("warnings", []).append(warning)
+        if embed_log is not None:
+            embed_log.notice(warning["code"], **{k: v for k, v in warning.items() if k != "code"})
 
 
 def _embedding_runtime(
@@ -1270,25 +1268,10 @@ def generate_conformer(
     rd_mol, pp_mol, pp_seq = get_molecule(biln, db_name=db_name, owner_id=owner_id)
     n_chains = pp_seq.s_chains["s_nChains"]
 
-    if is_protonated:
-        # --- Protonate before conformer generation ---
-        logger.info("Protonating ROMol according to pH before conformer generation")
-        if progress_callback is not None:
-            progress_callback({"stage": "protonation", "message": f"Protonating molecule at pH {ph_value}"})
-        try:
-            romol_protonated, protonated_smiles = protonate_romol_for_ph(
-                rd_mol, ph_value=ph_value
-            )
-            rd_mol = romol_protonated
-        except Exception as e:
-            logger.warning(
-                f"Protonation before conformer generation failed ({e}); "
-                "falling back to non-protonated ROMol."
-            )
-        logger.info("Protonation step completed from generate_pdb")
-
-    rd_mol = Chem.AddHs(rd_mol)
-    Conformer.fix_hydrogen_atom_names(rd_mol)
+    rd_mol, h_warnings = prepare_hydrogens(
+        rd_mol, is_protonated=is_protonated, ph_value=ph_value, progress_callback=progress_callback
+    )
+    _record_warnings(h_warnings, report, embed_log)
     coord_maps = None
     ss_bounds_mat = None
     ss_accept = None
@@ -1654,26 +1637,10 @@ def generate_conformer_from_template(
     rd_mol, pp_mol, pp_seq = get_molecule(biln, db_name=db_name, owner_id=owner_id)
     n_chains = pp_seq.s_chains["s_nChains"]
 
-    if is_protonated:
-        # --- Protonate before conformer generation ---
-        logger.info("Protonating ROMol according to pH before conformer generation")
-        if progress_callback is not None:
-            progress_callback({"stage": "protonation", "message": "Protonating"})
-        try:
-            romol_protonated, protonated_smiles = protonate_romol_for_ph(
-                rd_mol, ph_value=ph_value
-            )
-            rd_mol = romol_protonated
-        except Exception as e:
-            logger.warning(
-                f"Protonation before conformer generation failed ({e}); "
-                "falling back to non-protonated ROMol."
-            )
-        logger.info("Protonation step completed from generate_pdb")
-        logger.info(f"Protonated SMILES: {protonated_smiles}")
-
-    rd_mol = Chem.AddHs(rd_mol)
-    Conformer.fix_hydrogen_atom_names(rd_mol)
+    rd_mol, h_warnings = prepare_hydrogens(
+        rd_mol, is_protonated=is_protonated, ph_value=ph_value, progress_callback=progress_callback
+    )
+    _record_warnings(h_warnings, report, embed_log)
 
     ####### SETTING UP TEMPLATES AND ATOM MAPPING ########
     logger.info("Setting up template atom mappings")
@@ -1913,7 +1880,7 @@ def _local_rebuild_job(
         report["local_rebuild"] = result.summary()
         report["validation"] = result.validation
         if result.warnings:
-            report["warnings"] = list(result.warnings)
+            report.setdefault("warnings", []).extend(result.warnings)
     return result.mol
 
 

@@ -234,6 +234,24 @@ def test_unchanged_design_keeps_every_atom(library, monkeypatch):
     assert report["validation"]["passed"] and "warnings" not in report
 
 
+def test_protonation_failure_falls_back_to_the_neutral_molecule(library, monkeypatch):
+    # Regression: the template path used to raise UnboundLocalError after a failed protonation.
+    from app.lib import hydrogens
+
+    def _fail(*_a, **_k):
+        raise ValueError("graph changed")
+
+    monkeypatch.setattr(hydrogens, "protonate_romol_for_ph", _fail)
+    options = {"template": {"template_mode": "local_rebuild"}, "minimization": {"enabled": False}}
+    ok, mol, log, report, _ev, _t = _run(monkeypatch, TEMPLATE, options)
+    assert ok and mol is not None
+    assert not any(a.GetFormalCharge() for a in mol.GetAtoms())
+    warning, = report["warnings"]
+    assert warning["code"] == "protonation_failed" and "graph changed" in warning["message"]
+    notice, = _entries(log, "notice", "protonation_failed")
+    assert notice["details"]["ph_value"] == 7.4
+
+
 def test_c_terminal_oxt_grafts_only_the_oxt(library, monkeypatch):
     # The design ends inside the template chain: F10 has an OXT the template residue lacks, and its
     # identical side chain stays on the template (keep-matching-atoms, template-viewer Q9).

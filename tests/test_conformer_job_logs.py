@@ -122,3 +122,16 @@ def test_no_template_task_exposes_ss_quality(app, monkeypatch, db):
     job, _ = _run_task(app, monkeypatch, db, fake)
     assert job["state"] == "success"
     assert job["result_ref"]["ss_quality"] == quality
+
+
+def test_no_template_task_exposes_warnings(app, monkeypatch, db):
+    warning = {"code": "protonation_failed", "ph_value": 7.4, "message": "failed"}
+
+    def fake(**kwargs):
+        kwargs["embed_log"].start(mode="no_template")
+        kwargs["report"]["warnings"] = [warning]
+        return True, object()
+
+    job, _ = _run_task(app, monkeypatch, db, fake)
+    assert job["state"] == "success"
+    assert job["result_ref"]["warnings"] == [warning]

@@ -299,6 +299,13 @@ from pymongo.errors import PyMongoError
 
 @bp.route("/molecules/depiction/2d", methods=["GET"])
 def generate_peptide_2d_depiction():
+    """2D depiction (SVG) and 1D/2D outputs (SMILES, HELM, InChI, SDF) of a BILN sequence.
+
+    Protonation query parameters (also on the 3D endpoints):
+      - is_protonated (bool, optional): protonate at ``ph_value`` with Dimorphite-DL (default: true);
+        false gives the neutral molecule
+      - ph_value (float, optional): pH used for protonation (default: 7.4)
+    """
     try:
         # Extract query parameters
         sequence = request.args.get("sequence", None)
@@ -314,7 +321,7 @@ def generate_peptide_2d_depiction():
         height = int(request.args.get("height", 800))
         is_atom_indices = request.args.get("show-atom-indices", "false")
         is_atom_indices = is_atom_indices.lower() == "true"
-        is_protonated = request.args.get("is_protonated", "false")
+        is_protonated = request.args.get("is_protonated", "true")
         is_protonated = is_protonated.lower() == "true"
         condensed = request.args.get("condensed", "false").lower() == "true"
         ph_value = float(request.args.get("ph_value", 7.4))
@@ -410,6 +417,14 @@ def generate_peptide_2d_depiction():
 
 @bp.route("/molecules/generate_3d", methods=["POST"])
 def generate_3d():
+    """Synchronous (legacy) 3D generation through pypeptdb ``Conformer.generate_conformer``.
+
+    Query parameters:
+      - without_ss (bool, optional): skip secondary-structure prediction (default: true)
+      - no_hydrogens (bool, optional): omit hydrogens in output (default: true)
+      - is_protonated (bool, optional): protonate before embedding (default: true)
+      - ph_value (float, optional): pH used for protonation (default: 7.4)
+    """
     try:
         data = request.get_json()
         sequence = data.get("sequence")
@@ -423,7 +438,7 @@ def generate_3d():
         without_ss = without_ss.lower() == "true"
         no_hydrogens = query_params.get("no_hydrogens", "true")
         no_hydrogens = no_hydrogens.lower() == "true"
-        is_protonated = query_params.get("is_protonated", "false")
+        is_protonated = query_params.get("is_protonated", "true")
         is_protonated = is_protonated.lower() == "true"
         ph_value = float(query_params.get("ph_value", 7.4))
 
@@ -512,7 +527,8 @@ def generate_conformer():
     Query parameters:
       - no_hydrogens (bool, optional): omit hydrogens in output (default: true)
       - ph_value (float, optional): pH used for protonation state (default: 7.4)
-      - is_protonated (bool, optional): protonate before embedding (default: true)
+      - is_protonated (bool, optional): protonate before embedding (default: true); a protonation
+        failure uses the neutral molecule and adds ``protonation_failed`` to ``result_ref.warnings``
 
     Session handling:
       - session_id can be provided via JSON body, query param, or X-Session-Id header
@@ -1157,6 +1173,20 @@ def template_mapping_report():
 
 @bp.route("/molecules/generate_3d_from_template", methods=["POST"])
 def generate_conformer_from_template():
+    """Async entrypoint: enqueue conformer generation on a stored template and return a job_id.
+
+    Same session handling, response and job URLs as ``POST /molecules/generate_conformer``.
+    JSON body: ``biln`` and ``template_id`` (required), ``scaffold_mappings``, ``embedding_options``,
+    ``embed_params``, ``db_name``, ``owner_id``.
+
+    Query parameters:
+      - no_hydrogens (bool, optional): omit hydrogens in output (default: true)
+      - is_protonated (bool, optional): protonate before embedding (default: true)
+      - ph_value (float, optional): pH used for protonation (default: 7.4)
+
+    A protonation failure does not fail the job: the neutral molecule is used and a
+    ``protonation_failed`` entry is added to ``result_ref.warnings`` and the embed log.
+    """
     payload = request.get_json(silent=True) or {}
 
     biln = payload.get("biln")
@@ -1205,7 +1235,7 @@ def generate_conformer_from_template():
 
     query_params = request.args
     no_hydrogens = query_params.get("no_hydrogens", "true").lower() == "true"
-    is_protonated = query_params.get("is_protonated", default="false").lower() == "true"
+    is_protonated = query_params.get("is_protonated", default="true").lower() == "true"
     ph_value = query_params.get("ph_value", default=7.4, type=float)
 
     job_id = str(uuid.uuid4())
