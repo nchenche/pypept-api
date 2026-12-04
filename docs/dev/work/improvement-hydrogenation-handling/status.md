@@ -2,24 +2,25 @@
 
 Plan: [`plan.md`](plan.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-12-04 (step 2 done; decision round 2 added steps 3–4)
+State: `active` · Last updated: 2026-12-04 (step 3 done)
 
 ## Next step
 
-**Step 3: Amide NH2 hydrogen names** (plan §3 row 3; findings #16, #19; decision Q12; test plan §4 step 3).
+**Step 4: TRP `CD1`/`CD2` in pypeptdb** (plan §3 row 4; finding #17; decision Q11; test plan §4 step 4).
+Repository: `/home/nche/projects/pypept-db` (branch `development`, HEAD `dc9b616`). Commit the code there
+and the workstream docs here. Read the pypeptdb gotcha below first: the venv runs another clone.
 
-- Goal: the two H of a side-chain amide NH2 are numbered 1, 2 (Asn `HD21/HD22`, Gln `HE21/HE22`), the
-  convention shared by wwPDB, Amber ff14SB, GROMACS amber99sb-ildn, charmm27 and OPLS-AA.
-- Deliverables: a pass in `app/lib/hydrogens.py` called by `finalize_output_mol` before
-  `dedupe_atom_names`. Generic rule: an N with exactly two H, bonded to a carbon that carries a double-bonded
-  O, whose name is not the backbone `N` and has a Greek-letter form (`ND2`, `NE2`, …): its H become
-  `H` + name without the element + `1`/`2` (keep their current relative order). Other NH2 (neutral
-  N-terminus, neutral Lys `NZ`, generic-named monomers) are untouched (Q12, plan §8). Tests in
-  `tests/test_hydrogens.py` (plan §4 step 3).
-- Out of scope: TRP names (step 4, pypeptdb); force-field flavours (plan §8); frontend (step 5).
-- Done when: full suite = 657 + new tests with only the 2 known failures;
-  [`probe_md_tools.py`](probe_md_tools.py) (`… probe_md_tools.py /tmp/mdcheck/probe`): tleap on `all20_H`
-  no longer creates `HD23`/`HE23` (only TRP `HD2` left until step 4).
+- Goal: TRP and D-TRP heavy-atom names follow wwPDB: `NE1` bonded to `CD1`, `CD2` bonded to `CE2`
+  (today the names are swapped), so the H on `CD1` becomes `HD1`.
+- Deliverables: fix `fix_aa["W"]` in `greekify` (`src/pypeptdb/core/sequence.py`, around line 553;
+  `dW` reuses it). Check the whole W map against the bonds (`CE2/CE3/CZ2/CZ3/CH2` too), not only
+  `CD1/CD2`. A pypeptdb test (unittest style, `tests/sequence_Test.py`; no `greekify` test exists) for L
+  and D Trp. Then make the venv use the fix (gotcha) and re-run the pypept-api suite and
+  [`probe_md_tools.py`](probe_md_tools.py).
+- Out of scope: the other residues (finding #17: correct for the 19 others); force-field naming (plan §8).
+- Done when: the pypeptdb test passes; pypept-api full suite = 658 with the 2 known failures; the probe
+  shows tleap OK on `KDEHRW_H`, `KDEHRW_noH`, `all20_H`, `all20_noH` (pdb2gmx with H still stops on
+  `HB3` by design, Q13). Ask before pushing pypeptdb (two remotes).
 
 ### Queued: step 5 (editor switches) notes
 
@@ -56,20 +57,16 @@ Repository: `/home/nche/projects/pp-editor` (frontend in `frontend/`), branch `d
 
 ## Handoff from the last session
 
-- Done: step 2 in `4a8e971`. `app/lib/hydrogens.py`: `order_atoms_by_residue`, `dedupe_atom_names`,
-  `normalize_pdb_atom_names`, `finalize_output_mol(mol, *, no_hydrogens)`; the latter replaces the
-  `RemoveHs` block in `generate_conformer` and `generate_conformer_from_template` and runs in
-  `generate_pdb`, which now writes `<outname>.pdb` itself (pypeptdb called with `generate_pdb=False`).
-  K-D-C-H probe: 4 residue blocks (24/12/11/18 atoms), Biopython reads 4 residues, Open Babel MOL2 export
-  has 4 residue blocks; names `" H1 "`, `" HA "`, `" H  "`. Library probe
-  ([`probe_atom_names.py`](probe_atom_names.py)): 7 duplicate-name residues before, 0 after
-  `finalize_output_mol`. No GROMACS/AmberTools/OpenMM installed locally, so no `pdb2gmx`/`tleap` check.
+- Done: step 3 in `e428c96`. `app/lib/hydrogens.py` `number_amide_hydrogens(mol)` (called by
+  `finalize_output_mol` after `order_atoms_by_residue`, before `dedupe_atom_names`): an N named
+  `N<Greek letter><digit?>` with exactly two H and a carbonyl-carbon neighbour gets `H<letter><digit>1/2`.
+  K-N-Q-dN-dQ: `HD21/HD22`, `HE21/HE22` for L and D; `HB2/HB3`, neutral N-terminus `H2/H3`, neutral Lys
+  `HZ2/HZ3` unchanged. Probe: tleap on `all20_H` now only creates TRP `HD2` (was also ASN `HD23`, GLN
+  `HE23`).
+- Earlier the same day: MD-tool check and decision round 2 (Q11–Q14) added steps 3–4; the editor
+  switches are step 5; force-field naming and report indices are follow-ups (plan §8).
 - Half-done / uncommitted: none.
-- After step 2 (same day): MD-tool check with tleap and pdb2gmx (plan finding #16,
-  [`probe_md_tools.py`](probe_md_tools.py)) found findings #17–#19. Decision round 2 (Q11–Q14) added
-  step 3 (amide NH2 names, pypept-api) and step 4 (TRP `CD1`/`CD2`, pypeptdb); the editor switches moved
-  to step 5; force-field naming and report indices became follow-ups (plan §8).
-- Exact next action: start step 3 (see **Next step**).
+- Exact next action: start step 4 in `/home/nche/projects/pypept-db` (see **Next step**).
 
 ## Progress
 
@@ -78,10 +75,11 @@ Repository: `/home/nche/projects/pp-editor` (frontend in `frontend/`), branch `d
 | Plan | `b8a55b5` | approved 2026-12-04 (Q1–Q10) |
 | 1 Shared hydrogen preparation, defaults | `d8157e4` | 643 tests, 2 known failures (+10 tests: `tests/test_hydrogens.py` 4, endpoint defaults 4, task warnings 1, template protonation-failure regression 1). Legacy `generate_pdb` smoke on K-D-C-H: protonated → `N/NZ +1`, `OD2/OXT -1`; neutral → no charges; 31 H both |
 | 2 Residue-contiguous output | `4a8e971` | 657 tests, 2 known failures (+14 in `tests/test_hydrogens.py`); `tests/test_ss_ideal_service.py` helper now maps build indices by (chain, residue, atom name). Probes in the handoff |
+| 3 Amide NH2 hydrogen names | `e428c96` | 658 tests, 2 known failures (+1 in `tests/test_hydrogens.py`). Probe: tleap `all20_H` creates only TRP `HD2` |
 
 ## Repository and branches
 
-- Work branch: `development` (pypept-api; step 2 HEAD `4a8e971`); pp-editor `development` for step 3.
+- Work branch: `development` (pypept-api; step 3 HEAD `e428c96`); pp-editor `development` for step 3.
 - Pushed: no.
 
 ## Environment and commands
@@ -90,7 +88,8 @@ Repository: `/home/nche/projects/pp-editor` (frontend in `frontend/`), branch `d
   read counts from the junit XML. Baseline 2026-12-04 (`d12b1d7`): **633 tests, 2 failures**, both
   known: `tests/test_molecule_stereo_endpoints.py::test_stereo_analyze_and_apply_alanine` and
   `::test_stereo_apply_threonine_two_centers`. After step 1 (`d8157e4`): **643 tests, 2 failures**
-  (same two). After step 2 (`4a8e971`): **657 tests, 2 failures** (same two). Takes ~3 min.
+  (same two). After step 2 (`4a8e971`): **657 tests, 2 failures** (same two). After step 3 (`e428c96`): **658 tests,
+  2 failures** (same two). Takes ~3 min.
 - Targeted: `… -m pytest -p no:cacheprovider tests/test_hydrogens.py tests/test_local_rebuild.py tests/test_conformer_job_endpoints.py tests/test_conformer_job_logs.py -q`.
 - Probe: `generate_conformer(biln="K-D-C-H", no_hydrogens=False, is_protonated=True|False,
   embedding_options={"embedding": {"num_conformers": 1}})` then `Chem.MolToPDBBlock` (plan §1); needs
@@ -128,8 +127,8 @@ Repository: `/home/nche/projects/pp-editor` (frontend in `frontend/`), branch `d
   use the internal numbering; their residue/atom labels are correct. The editor uses labels and
   residue keys only. Tests that read a delivered conformer with build indices must map by
   (chain, residue number, atom name), as `tests/test_ss_ideal_service.py` does.
-- `.gitignore` has a generic `lib/` rule: new files under `app/lib/` need `git add -f` (the existing
-  ones are tracked).
+- `.gitignore` has a generic `lib/` rule: `git add app/lib/...` prints an "ignored" warning and exits 1
+  even for tracked files, which breaks `git add … && git commit`; use `git add -f app/lib/...`.
 - The editor shows `result_ref.template_warnings` but not `result_ref.warnings`; the
   `protonation_failed` warning is visible in the embed log (notice). Step 3 may surface it.
 - Non-canonical monomers and caps use generic atom names (`C1 N2 …`, finding #14): never assume `N/CA/C`

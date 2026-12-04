@@ -10,6 +10,7 @@ Results 2026-12-04 after step 2 (`4a8e971`), plan finding #16:
   pdb2gmx amber99sb-ildn fails on LYS HB3 (GROMACS port uses HB1/HB2, finding #18).
 - K-D-E-H-R-W protonated, no H: pdb2gmx OK (but TRP ring bonded by swapped names); tleap fails on TRP.
 - 20 natural residues + H: tleap creates ASN HD23, GLN HE23, TRP HD2 (findings #17, #19).
+After step 3: 20 natural residues + H: tleap creates only TRP HD2 (finding #17); the rest unchanged.
 """
 import logging
 import subprocess
