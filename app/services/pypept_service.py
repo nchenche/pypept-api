@@ -26,7 +26,7 @@ from app.services.structures import (
     extract_slot_backbones,
 )
 from app.lib.molecules import handle_protonation
-from app.lib.hydrogens import prepare_hydrogens
+from app.lib.hydrogens import finalize_output_mol, prepare_hydrogens
 from app.lib.conformer import (
     AtomMapping,
     ScaffoldMapping,
@@ -1009,18 +1009,21 @@ def generate_pdb(
     logger.info(f"** SS input for conformer generation: {ss_input}")
 
     # Generate the conformer; this will also generate a PDB file named with `output_name`
+    # The PDB file is written here from the finalized molecule, not by pypeptdb (whose file drops
+    # HXT atoms and CONECT records and keeps the H even with no_hydrogens).
     romol = Conformer.generate_conformer(
         romol,
         ss_value=ss_input,
         output_name=outname,
         isRandomCoordsWithSS=True,
-        generate_pdb=True,
+        generate_pdb=False,
     )
 
-    if no_hydrogens:
-        logger.info("Removing hydrogens from the molecule")
-        romol = Chem.RemoveHs(romol)
-    pdb_string = MolToPDBBlock(romol)  # romol
+    romol = finalize_output_mol(romol, no_hydrogens=no_hydrogens)
+    pdb_string = MolToPDBBlock(romol)
+    if outname:
+        with open(f"{outname}.pdb", "w", encoding="utf8") as pdb_out:
+            pdb_out.write(pdb_string)
 
     # smiles = Chem.MolToSmiles(romol_no_hydrogens, canonical=True, isomericSmiles=True)
     sdf_string = Chem.MolToMolBlock(romol, includeStereo=True)
@@ -1353,12 +1356,9 @@ def generate_conformer(
     if len(fragments) > 1:
         translate_fragments(rd_mol, padding=5)
 
-    # Remove hydrogens if specified
-    if no_hydrogens:
-        logger.info("Removing hydrogens from the molecule")
-        if progress_callback is not None:
-            progress_callback({"stage": "post", "message": "Removing hydrogens"})
-        rd_mol = Chem.RemoveHs(rd_mol)
+    if no_hydrogens and progress_callback is not None:
+        progress_callback({"stage": "post", "message": "Removing hydrogens"})
+    rd_mol = finalize_output_mol(rd_mol, no_hydrogens=no_hydrogens)
 
     # Generate and set molecular properties
     if progress_callback is not None:
@@ -1720,11 +1720,9 @@ def generate_conformer_from_template(
         conf_id=rd_mol.GetConformers()[0].GetId(), report=report, embed_log=embed_log,
     )
 
-    if no_hydrogens:
-        logger.info("Removing hydrogens from the molecule")
-        if progress_callback is not None:
-            progress_callback({"stage": "post", "message": "Removing hydrogens"})
-        rd_mol = Chem.RemoveHs(rd_mol)
+    if no_hydrogens and progress_callback is not None:
+        progress_callback({"stage": "post", "message": "Removing hydrogens"})
+    rd_mol = finalize_output_mol(rd_mol, no_hydrogens=no_hydrogens)
 
     if progress_callback is not None:
         progress_callback({"stage": "finalize", "message": "Generating outputs"})

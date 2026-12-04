@@ -38,9 +38,18 @@ def _residues(label):
 
 
 def _phi_psi_errors(mol, biln, ss, start, end):
-    """|φ − target| for start+1..end and |ψ − target| for start..end−1 (targets defined by the segment)."""
-    _, pp, _ = C.get_molecule(biln)
-    bb = C.get_backbones(pp, add_chirality=True)[0]
+    """|φ − target| for start+1..end and |ψ − target| for start..end−1 (targets defined by the segment).
+
+    The delivered molecule is ordered by residue (hydrogen-handling step 2): build indices are
+    mapped onto it by (chain, residue number, atom name).
+    """
+    built, pp, _ = C.get_molecule(biln)
+    key = lambda a: (a.GetPDBResidueInfo().GetChainId(), a.GetPDBResidueInfo().GetResidueNumber(),  # noqa: E731
+                     a.GetPDBResidueInfo().GetName().strip())
+    delivered = {key(a): a.GetIdx() for a in mol.GetAtoms()}
+    to_mol = {a.GetIdx(): delivered[key(a)] for a in built.GetAtoms()}
+    bb = [{k: (to_mol[v] if k != "chirality" and isinstance(v, int) else v) for k, v in res.items()}
+          for res in C.get_backbones(pp, add_chirality=True)[0]]
     conf = mol.GetConformer()
     errs = []
     for i in range(start, end + 1):
