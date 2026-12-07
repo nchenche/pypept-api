@@ -49,3 +49,4 @@
 ## Multi-session work (workstreams)
 - Larger fixes and improvements are run as **workstreams** under [docs/dev/work/](docs/dev/work/README.md): one folder per workstream with `plan.md` (design + decisions) and `status.md` (progress, handoff, next step). Each session does **one step**.
 - When the user says "next", "continue", or names a workstream or step, start by reading [docs/dev/work/INDEX.md](docs/dev/work/INDEX.md) and the workstream's `status.md`, then follow the session protocol in [docs/dev/work/README.md](docs/dev/work/README.md). Before ending such a session, update `status.md` and `INDEX.md`.
+- Workstreams are mirrored, one way, into the OpenProject project `pep-edit` (Epic per workstream, Task per step) through the `openproject` MCP server. Conventions, sync rules and safety rules (never print the token; no delete tool without confirmation): [docs/dev/project-management.md](docs/dev/project-management.md).

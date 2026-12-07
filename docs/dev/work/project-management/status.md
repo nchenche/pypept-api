@@ -2,44 +2,41 @@
 
 Plan: [`plan.md`](plan.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-12-07 (step 2 done)
+State: `active` · Last updated: 2026-12-07 (step 3 done)
 
 ## Next step
 
-**Step 3: Conventions guide** (plan §3 row 3; read §2.1 Division of labour, §2.2 Mapping, §2.3 Agent
-integration, and decisions Q3, Q4, Q12–Q16).
+**Step 4: Sync in the workstream prompts** (plan §3 row 4; read §2.3 Agent integration; the rules
+themselves are in [`docs/dev/project-management.md`](../../project-management.md) §Sync rules, which is
+the reference. Keep the prompts short and point to it).
 
-- Goal: one short guide, readable by a colleague or a new agent session, that says how PEP-EDIT work is
-  tracked in OpenProject and how git and OpenProject relate.
-- Deliverable: `docs/dev/project-management.md` with these sections:
-  - Where things live: git = agent memory, OpenProject = shared view.
-  - Mapping: workstream → Epic, step → Task; Feature and Bug for follow-ups.
-  - Subject formats: Epic = the workstream title; Task = `<slug> step <n>: <title>`.
-  - Statuses (Q14), versions (Q13), and the `OP#<id>` convention in commits (Q15).
-  - What the agent does at work-new, work-next and work-handoff (one-way, git → OP, idempotent: look up
-    the ids in the plan first).
-  - What is manual: wiki pasted by the user (Q4), types and modules, boards.
-  - Setup: the `.env` keys, the server install and patch (Q11, Q16), the client approval, the REST probe.
-  - Safety rules: never print the token; delete tools only with confirmation.
-  Link it from `docs/dev/work/README.md` (section "Prompts and skills" or a new short section) and from
-  `.github/copilot-instructions.md` (one bullet under "Multi-session work").
-- Out of scope: editing the prompts (step 4); creating real WPs.
-- Done when: the guide exists and is linked, and the ids and conventions in it match this status (project 67,
-  versions 5/6, status and type ids).
+- Goal: the `/work-new`, `/work-next` and `/work-handoff` prompts update OpenProject as described in the guide.
+- Deliverables:
+  - `.github/prompts/work-new.prompt.md`: after approval, create the Epic and the step Tasks, then write the ids
+    (plan header, an `OP` column in the step table, `INDEX.md`).
+  - `.github/prompts/work-next.prompt.md`: set the Task (and the Epic, if New) to In progress at orient.
+  - `.github/prompts/work-handoff.prompt.md`: comment the result, set the status, add follow-up WPs,
+    close the Epic when the workstream is `done`.
+  - Every prompt: skip the sync, with a note in `status.md`, if the tools are absent; look up the ids before
+    creating; `OP#<id>` in commit messages.
+  - `docs/dev/work/_templates/plan.md`: an `OP` column in the step table and an Epic id line in the header.
+  - Check `.claude/skills/work-*/SKILL.md`. They wrap the prompts, so they probably need no change.
+- Dry run: apply the new `work-new` sync to **this** workstream. Create the Epic "Project management with
+  OpenProject" and Tasks for steps 1–7, with steps 1–3 Closed (with a short result comment) and step 4 In
+  progress. Version `2026-12` (#5). Write the ids into the plan and `INDEX.md`. Ask the user before creating
+  (8 WPs). **Restart the MCP server first** so the version patch is active (check: a WP read-back shows
+  `2026-12`).
+- Out of scope: backfilling the other workstreams (step 5).
+- Done when: the 3 prompts and the template are updated, the dry run created the 8 WPs once (a second
+  look-up finds them, with no duplicates), and the ids are in the plan.
 
 ## Handoff from the last session
 
-- Done (step 2):
-  - Types Epic, Feature, Bug and User story enabled by the user on #67; modules enabled by the user.
-  - Members: 8 (the whole `peptide-editor` team; Q12). Nicolas is now Project admin.
-  - Versions `2026-12` (#5, 2026-12-01 → 31) and `Backlog` (#6).
-  - Write tools verified on throwaway WPs #406–408 and test version #7, all deleted after the user
-    confirmed. The project holds **0 WPs**.
-  - Two server bugs found and patched locally (plan finding 14, Q16).
+- Done (step 3): `docs/dev/project-management.md`, covering where things live, the mapping, subjects, statuses,
+  versions, ids in git, sync rules, what is manual, agent setup and safety rules. It is linked from
+  `docs/dev/work/README.md` (intro) and `.github/copilot-instructions.md` ("Multi-session work").
 - Half-done / uncommitted: none.
-- **The patch is only active after a server restart.** An MCP process started before `83c47b5` still drops
-  `version_id`: restart the `openproject` server in the client (or start a new session).
-- Exact next action: write `docs/dev/project-management.md`.
+- Exact next action: edit `work-new.prompt.md` (step 4).
 
 ## Progress
 
@@ -48,6 +45,7 @@ integration, and decisions Q3, Q4, Q12–Q16).
 | Plan | `aca0289` | approved 2026-12-07 |
 | 1 Connect and create the project | `10bb6b5` (configs + wrapper) | stdio smoke test from `/tmp` with an empty env (`env -i`): `initialize` OK (server `openproject-mcp` 2.13.2), **62 tools**, `test_connection` OK (core 17.9.1), `list_types`, `list_statuses`, `get_project` OK, `create_project` OK → `pep-edit` #67. REST read-back: parent "Peptide editor", public false, types Task/Milestone/Phase, no members. `claude mcp get openproject` parses the config (pending approval). No app code; pytest not run (not affected). |
 | 2 Survey and configure the project | server patch `83c47b5` (in `~/tools/openproject-mcp-server`, branch `pep-edit-fixes`), patch file + docs: see the handoff commit | Types and modules on #67 (user, UI); 2 memberships created (#298, #299; 6 more already there, kept); Nicolas → Project admin (membership #304); versions #5, #6. Tool check on #406–408: create, parent, status 1→7→12, comment, version filter and delete OK; `version_id` and the version `due_date` broken → patched, re-verified in a fresh process (REST read-back: `targetVersions` = `2026-12`, version end date 2026-12-31). Test objects deleted (confirmed). No app code; pytest not run. |
+| 3 Conventions guide | see `git log -- docs/dev/project-management.md` | Guide written and linked; relative links checked (all resolve). Docs only; no tests. |
 
 ## Repository and branches
 

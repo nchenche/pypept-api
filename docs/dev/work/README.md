@@ -8,6 +8,10 @@ in the workstream folder.
 Workstreams are not tied to a global project roadmap. Each one stands alone, and [INDEX.md](INDEX.md)
 lists all of them.
 
+Colleagues follow the same work in OpenProject (project *PEP-EDIT*): each workstream is an Epic and each step
+a Task, synced one way from git. See [project-management.md](../project-management.md) for the mapping,
+the sync rules and the setup.
+
 ## Layout
 
 ```
