@@ -84,7 +84,7 @@ wiki and share code, while the agent can read and update it.
     `404 "MCP server is not available."`: the built-in MCP server is disabled in the admin settings (Q10:
     keep it off).
 12. **Community MCP server** `AndyEverything/openproject-mcp-server` (MIT, Python ≥3.10, FastMCP, stdio
-    entry `openproject-mcp-fastmcp.py`; HTTP and SSE variants too). Reviewed at `a3a71f4` (2026-03-13): 63 tools
+    entry `openproject-mcp-fastmcp.py`; HTTP and SSE variants too). Reviewed at `a3a71f4` (2026-03-13): 62 tools (listed in step 1)
     over API v3, incl. `create_project`/`update_project`/`add_subproject`, `create_version`/`list_versions`,
     `create_work_package`/`update_work_package`/`set_work_package_parent`/`list_work_package_children`,
     comments, relations, `create_news`, memberships and roles, time entries, and the `generate_weekly_report`,
@@ -120,13 +120,12 @@ wiki and share code, while the agent can read and update it.
 
 ### 2.3 Agent integration
 
-- **MCP client config committed without secrets** (Q10, Q11): both clients start the community server
-  over stdio, `~/tools/openproject-mcp-server/.venv/bin/python ~/tools/openproject-mcp-server/openproject-mcp-fastmcp.py`.
-  - `.vscode/mcp.json` (VS Code Copilot): `"envFile": "${workspaceFolder}/.env"`.
-  - `.mcp.json` (Claude Code): `"env": {"OPENPROJECT_URL": "...", "OPENPROJECT_API_KEY": "${OPENPROJECT_API_KEY}"}`,
-    expanded from the environment that starts `claude` (`set -a; . ./.env; set +a`).
-  The token lives only in `.env` (gitignored), never in git. `OPENPROJECT_URL` is added to `.env` (and/or
-  set in the configs; it is not a secret).
+- **MCP client config committed without secrets** (Q10, Q11; done in step 1, `10bb6b5`): both clients
+  run `bash scripts/openproject/mcp-server.sh`, which sources the repo's `.env` (gitignored), checks
+  `OPENPROJECT_API_KEY` and execs `~/tools/openproject-mcp-server/.venv/bin/python …/openproject-mcp-fastmcp.py`
+  (override the dir with `OPENPROJECT_MCP_DIR`). `.vscode/mcp.json` passes `${workspaceFolder}/scripts/…`;
+  `.mcp.json` passes `${CLAUDE_PROJECT_DIR:-.}/scripts/…`. So no client needs the env vars in its own
+  environment. The token lives only in `.env`, never in git.
 - **REST fallback**: a small documented `curl -u "apikey:$OPENPROJECT_API_KEY"` recipe (or a script under
   `scripts/openproject/`, if needed) for operations the MCP server lacks or gets wrong.
 - **Prompts gain an optional OpenProject sync**, skipped when the tools are absent:
