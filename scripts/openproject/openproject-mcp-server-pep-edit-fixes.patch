@@ -1,0 +1,60 @@
+From 83c47b5e1340cd07f41393072f0600a7f690fff1 Mon Sep 17 00:00:00 2001
+From: Nicolas Chevrollier <nicolas.chevrollier@laposte.net>
+Date: Mon, 7 Dec 2026 11:15:48 +0100
+Subject: [PATCH] fix: targetVersions for OpenProject 17.9; create_version
+ due_date -> endDate
+
+---
+ src/client.py | 22 ++++++++++++++--------
+ 1 file changed, 14 insertions(+), 8 deletions(-)
+
+diff --git a/src/client.py b/src/client.py
+index 1d6e8f5..9312b8e 100644
+--- a/src/client.py
++++ b/src/client.py
+@@ -272,9 +272,11 @@ class OpenProjectClient:
+         if "version_id" in data:
+             if "_links" not in payload:
+                 payload["_links"] = {}
+-            payload["_links"]["version"] = {
+-                "href": f"/api/v3/versions/{data['version_id']}"
+-            }
++            # OpenProject >= 17.9 replaced the single "version" link with
++            # the multi-valued "targetVersions"; "version" is silently ignored.
++            payload["_links"]["targetVersions"] = [
++                {"href": f"/api/v3/versions/{data['version_id']}"}
++            ]
+ 
+         # Add date fields (ISO 8601 format: YYYY-MM-DD)
+         if "startDate" in data:
+@@ -478,9 +480,11 @@ class OpenProjectClient:
+         if "version_id" in data:
+             if "_links" not in payload:
+                 payload["_links"] = {}
+-            payload["_links"]["version"] = {
+-                "href": f"/api/v3/versions/{data['version_id']}"
+-            }
++            # OpenProject >= 17.9 replaced the single "version" link with
++            # the multi-valued "targetVersions"; "version" is silently ignored.
++            payload["_links"]["targetVersions"] = [
++                {"href": f"/api/v3/versions/{data['version_id']}"}
++            ]
+         if "percentage_done" in data:
+             payload["percentageDone"] = data["percentage_done"]
+         if "parent_id" in data:
+@@ -741,8 +745,10 @@ class OpenProjectClient:
+             payload["description"] = {"raw": data["description"]}
+         if "start_date" in data:
+             payload["startDate"] = data["start_date"]
+-        if "end_date" in data:
+-            payload["endDate"] = data["end_date"]
++        # The create_version tool passes "due_date"; the API field is endDate.
++        end_date = data.get("end_date", data.get("due_date"))
++        if end_date:
++            payload["endDate"] = end_date
+         if "status" in data:
+             payload["status"] = data["status"]
+ 
+-- 
+2.34.1
+

@@ -1,6 +1,6 @@
 # Project management with OpenProject — plan
 
-Status: **approved** 2026-12-07 (decision rounds 1–2: Q1–Q11). Live progress: [`status.md`](status.md).
+Status: **approved** 2026-12-07 (decision rounds 1–3: Q1–Q16). Live progress: [`status.md`](status.md).
 Scope: OpenProject instance `https://openproject.rpbs.univ-paris-diderot.fr`, new project
 `pep-edit` (Q8; to be created in step 1 as a subproject of
 [`peptide-editor`](https://openproject.rpbs.univ-paris-diderot.fr/projects/peptide-editor/)); in git, only the
@@ -25,7 +25,12 @@ wiki and share code, while the agent can read and update it.
 | Q8 | Project | A **new project `pep-edit`** (`https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit`), created by the agent in step 1 through the API, **subproject of `peptide-editor`** (id 10). The draft plan targeted `peptide-editor` itself. |
 | Q9 | Existing related projects | Left untouched: `peptide-editor` (10), `pypept-api` (5), `pypept-db` (3), `pep-edit-to-af3-compatible-input` (54), `nar-pep-edit` (46), `software-development` (9). |
 | Q10 | Agent access | The built-in MCP server stays **disabled**. Use the community stdio server [`AndyEverything/openproject-mcp-server`](https://github.com/AndyEverything/openproject-mcp-server) (finding 12), with **REST API v3** (token from `.env`) as the fallback for whatever it lacks or gets wrong. |
-| Q11 | Install of the community server | Outside the repos (`~/tools/openproject-mcp-server`), pinned to reviewed commit `a3a71f4`, its own `uv` venv; the client passes `OPENPROJECT_URL` and `OPENPROJECT_API_KEY`. Upgrading means re-reviewing the diff, since it holds an admin token. |
+| Q11 | Install of the community server | Outside the repos (`~/tools/openproject-mcp-server`), pinned to reviewed commit `a3a71f4`, its own `uv` venv; the client passes `OPENPROJECT_URL` and `OPENPROJECT_API_KEY`. Upgrading means re-reviewing the diff, since it holds an admin token. **Amended by Q16**: local branch `pep-edit-fixes` (`83c47b5`) on top of `a3a71f4`. |
+| Q12 | Members of `pep-edit` | 8 members with role Member (the whole `peptide-editor` team, kept as is); Nicolas Chevrollier (user 6) is *Project admin* + Member. |
+| Q13 | Versions | Monthly versions named `YYYY-MM` (start = 1st, end = last day), for work merged into `development` that month, plus an open `Backlog`. Created: `2026-12` (#5), `Backlog` (#6). |
+| Q14 | Statuses used by the agent | Lean set: New (1) → In progress (7) → In testing (9) → Closed (12); also On hold (13) and Rejected (14). The other statuses are not used. |
+| Q15 | WP ids in git | In the plan step table (a column `OP`), in `INDEX.md`, and as `OP#<id>` in commit messages (needed for the GitHub integration, step 7). |
+| Q16 | Server bugs on 17.9 | Patch the local checkout, branch `pep-edit-fixes`. The patch is kept in this repo at `scripts/openproject/openproject-mcp-server-pep-edit-fixes.patch` (finding 14). |
 
 ---
 
@@ -92,9 +97,19 @@ wiki and share code, while the agent can read and update it.
     reads `OPENPROJECT_URL`/`OPENPROJECT_API_KEY` (and calls `load_dotenv()` from its own dir) and makes
     HTTP calls only to `OPENPROJECT_URL`. The README says "early-stage, WIP": verify each tool we rely on,
     and fall back to REST.
-13. **Still unknown (step 1–2)**: the modules a new project gets by default (work packages, wiki, boards,
-    Gantt, backlogs, documents, news, meetings), which types exist (an *Epic*?), status workflows per
-    type, custom fields, and whether the GitHub integration module is installed.
+13. **Resolved in step 2**: types Epic, Feature, Bug and User story enabled by the user on #67 (Task, Milestone and Phase were there already);
+    modules enabled by the user in the UI (the API cannot read or write them).
+    Still unknown: whether the GitHub integration module is installed (step 7), and the per-type status
+    workflows (if a transition is refused, the update returns an error).
+14. **Community server vs OpenProject 17.9 (step 2)**: 17.9 replaced the work package link `version` with
+    the multi-valued `targetVersions` (plus `observedInVersions`). A PATCH with `version` returns 200 but is
+    ignored. The server's `create_work_package`/`update_work_package` sent `version`, so `version_id` was
+    silently dropped. `create_version` dropped `due_date` (the client read `end_date`). Both were fixed in the local
+    patch (Q16). The list filter name is still `version` (`targetVersions` is not a valid filter).
+    Verified OK: `create_work_package` (Epic, Task), `set_work_package_parent`, `update_work_package`
+    (status 1→7→12; closing sets 100 %), `add_work_package_comment` (Markdown), `list_work_packages`
+    (version filter), `delete_work_package`, `create_membership`, `update_membership`, `create_version`.
+    `list_work_package_children` showed a child's previous status once (stale); re-read before relying on it.
 
 ## 2. Target design
 
@@ -112,10 +127,10 @@ wiki and share code, while the agent can read and update it.
 |---|---|
 | Workstream `<slug>` | Work package of type *Epic* or *Feature* (subject = title, description = problem + goal + link to `plan.md` on GitHub) |
 | Step `n` of a workstream | Child work package of type *Task* (subject `<slug> step n: <title>`, description = the step row's content and behaviour change) |
-| Step state (`Next step`, done) | WP status (*New → In progress → Closed*, real names from `list_statuses`) |
+| Step state (`Next step`, done) | WP status (Q14): New 1 → In progress 7 → In testing 9 → Closed 12; On hold 13, Rejected 14 |
 | Session handoff / step result | WP comment: commits, test counts, behaviour change, links |
 | Follow-ups, bugs found along the way | New WPs (*Bug* / *Feature*), related to the epic |
-| Release / merge into `development` | Version (milestone) on the WPs |
+| Release / merge into `development` | Monthly version `YYYY-MM` set on the WPs (Q13); unscheduled follow-ups go to `Backlog` |
 | `INDEX.md` row | Epic WP status + version; the link to the WP is stored in `INDEX.md` and `status.md` |
 
 ### 2.3 Agent integration
