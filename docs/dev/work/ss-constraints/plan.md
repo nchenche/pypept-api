@@ -1,6 +1,7 @@
 # Secondary-structure constraints: ideal-geometry segments — plan
 
 Status: **approved** 2026-12-01 (decision rounds 1–2: Q1–Q7; Q8 after the step-5 benchmark). Live progress: [`status.md`](status.md).
+Epic: OP#437 ([PEP-EDIT](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages/437), closed; steps and follow-ups are its children and relations).
 Scope: pypept-api (`app/lib/embedding/`, `app/services/pypept_service.py`, `scripts/bench_embedding.py`);
 pp-editor frontend for step 7. Background and measurements: [`study.md`](study.md).
 

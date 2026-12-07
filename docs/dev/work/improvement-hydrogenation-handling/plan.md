@@ -1,6 +1,7 @@
 # Hydrogen handling: protonation and hydrogen switches, residue-contiguous PDB output — plan
 
 Status: **approved** 2026-12-04 (decision round 1); round 2 (Q11–Q14) 2026-12-04 added steps 3–4 (editor moved to step 5). Live progress: [`status.md`](status.md).
+Epic: OP#459 ([PEP-EDIT](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages/459), closed; steps and follow-ups are its children and relations).
 Scope: pypept-api (`app/services/pypept_service.py`, `app/lib/molecules.py`, a new hydrogen/output
 helper module, `app/api/pypept.py`, tests) + `/home/nche/projects/pp-editor/frontend` (switches in the
 editor, step 5) + `/home/nche/projects/pypept-db` (TRP atom names, step 4, Q11; H-name alignment stays in pypept-api, Q4).
@@ -247,12 +248,12 @@ MD-tool check (finding #16).
 
 ## 8. Follow-ups (dedicated workstreams, out of scope here)
 
-- **Force-field naming conventions** (Q8, Q13, rest of Q12): an opt-in naming flavour for the 3D output
+- **Force-field naming conventions** (OP#465) (Q8, Q13, rest of Q12): an opt-in naming flavour for the 3D output
   (Amber/tleap, GROMACS ports, CHARMM). It covers residue names for protonation states (`HIE/HID/HIP`,
   `ASH`, `GLH`, `LYN`, `CYX`), H names that differ by force field (`HB1/HB2` vs `HB2/HB3`, neutral Lys,
   neutral N-terminal NH2, CHARMM `HN`/`HT1-3`) and the neutral C-terminus (`HXT`). Evidence: findings
   #11, #16, #18, #19 and [`probe_md_tools.py`](probe_md_tools.py).
-- **Atom indices in reports** (Q14): index-based fields computed before `finalize_output_mol`
+- **Atom indices in reports** (OP#466) (Q14): index-based fields computed before `finalize_output_mol`
   (`result_ref.validation` checks' `atoms`, embed-log entries) use the internal numbering, not the
   delivered order. Add a helper or remap them (for example, `finalize_output_mol` returns the old → new
   index map).

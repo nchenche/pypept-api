@@ -13,12 +13,12 @@ None: all plan steps are done. Follow-ups, each for a new workstream or a one-of
   pp-editor `improvement/ss-ideal-segments` (`5152d15`, `07c3e30`, on top of
   `improvement/conformer-generation-for-longer-peptides`). Merge both together: the backend now
   defaults to `ideal_segments`, and the frontend labels assume the new notices.
-- **Long isolated strand** (study F7, Q4): `ss-L40-noss-E` fails within 1800 s in both methods.
-- **Restrained minimisation** after embedding (Q4), e.g. to relax kept segments into the free coil.
-- **Remove `legacy`** (Q3) once `ideal_segments` has run in production for a while.
-- **Disulfide loops**: an in-loop helix or strand is always dropped. A partial segment (e.g. the
+- **Long isolated strand** (OP#445) (study F7, Q4): `ss-L40-noss-E` fails within 1800 s in both methods.
+- **Restrained minimisation** (OP#446) after embedding (Q4), e.g. to relax kept segments into the free coil.
+- **Remove `legacy`** (OP#447) (Q3) once `ideal_segments` has run in production for a while.
+- **Disulfide loops** (OP#448): an in-loop helix or strand is always dropped. A partial segment (e.g. the
   longest feasible sub-run) could be held instead of none.
-- pp-editor has 4 failing tests in `src/hooks/tests/useConformerJob.test.jsx` (polling/cancel/network
+- pp-editor has 4 failing tests (OP#449) in `src/hooks/tests/useConformerJob.test.jsx` (polling/cancel/network
   mocks), already failing before step 7; not related to this workstream.
 
 ## Handoff from the last session

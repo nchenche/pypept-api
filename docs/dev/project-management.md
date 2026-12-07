@@ -25,11 +25,13 @@ Design and decisions: [workstream `project-management`](work/project-management/
 
 ### Subjects and descriptions
 
-- Epic subject: the workstream title from `INDEX.md`. Description: the problem and goal (two or three
+- Epic subject: the workstream title, i.e. the plan's heading without "— plan". Description: the problem and goal (two or three
   sentences, from the plan header), the repos involved, and a link to `plan.md` on GitHub, for example
   `https://github.com/nchenche/pypept-api/blob/development/docs/dev/work/<slug>/plan.md`.
 - Task subject: `<slug> step <n>: <title>`. Description: the step row's *Content* and *Behaviour change*.
 - Write in English, briefly, for a colleague who has not read the plan.
+- Back-filled (already finished) steps carry their result in the description, with dates set to the
+  commit date; live steps get the result as a comment at handoff.
 
 ### Statuses
 

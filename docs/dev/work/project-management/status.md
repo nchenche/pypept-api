@@ -2,51 +2,49 @@
 
 Plan: [`plan.md`](plan.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-12-07 (step 4 done)
+State: `active` · Last updated: 2026-12-07 (step 5 done)
 
 ## Next step
 
-**Step 5: Backfill finished workstreams and follow-ups** (plan §3 row 5, Task **OP#412**; decision Q5;
-the rules are in `docs/dev/project-management.md` §Mapping and §Subjects and descriptions).
+**Step 6: Wiki** (plan §3 row 6, Task **OP#411**; read §2.4 Wiki and documentation, decision Q4).
 
-- Goal: colleagues see the history (what was done) and the open follow-ups in `pep-edit`.
-- At the start: set OP#412 to In progress (7).
-- For each of the 5 `done` workstreams in `INDEX.md` (embedding-refactor, ss-constraints, template-viewer,
-  keep-matching-atoms, improvement-hydrogenation-handling):
-  - Read its `status.md` Progress table, and the plan's step table.
-  - Create one **Epic**, Closed, version `2026-12` (#5). They were all merged into `development` on
-    2026-12-02/04. The description gives the problem and goal in 2–3 sentences, the repos, the closing
-    commits, and a link to the plan on GitHub.
-  - One child **Task** per step, Closed, each with a one-line result (commits and the main number) in the
-    description, not as a comment. Dropped steps (for example embedding-refactor PR 1b, Q29) become
-    Rejected (14).
-  - Open follow-ups (status "follow-ups", plan §8): one **Feature** (4) or **Bug** (7) each, status New,
-    version `Backlog` (#6), related to its Epic (`create_work_package_relation`, type `relates`).
-  - Write `Epic: OP#<id>` into that workstream's plan header and its `INDEX.md` row. Add the WP ids next
-    to the follow-ups in its `status.md`. Do not add `OP` columns to the old plans, to keep the diff small.
-- **Volume**: probably 40–60 WPs. List them per workstream (subjects only) and ask the user before creating
-  each batch (the guide's rule for more than about 10).
-- Out of scope: editing the old workstreams' content; the wiki (step 6).
-- Done when: 5 closed Epics with their Tasks and the open follow-ups exist, with no duplicates (check by REST,
-  listing all WPs of #67), the ids are in the old plans and `INDEX.md`, and OP#412 is Closed with a
-  comment.
+- Goal: colleagues get a readable entry point to PEP-EDIT in the `pep-edit` wiki.
+- At the start: set OP#411 to In progress (7).
+- Deliverables: Markdown pages in `docs/dev/work/project-management/wiki/` (committed, so they can be
+  re-pasted after changes). The user pastes them into the wiki; neither the API nor MCP can write wiki pages.
+  - `Overview.md`: what PEP-EDIT is, the architecture (frontend pp-editor, backend pypept-api, library
+    pypeptdb, MongoDB), the repos with GitHub links. Sources: `README.md`, `docs/architecture-and-lifecycle.md`.
+  - `Roadmap.md`: the current state and what comes next. Link to the open follow-ups (OP#435, #436,
+    #445–#449, #465, #466; Backlog) and to the WP views (saved queries come in step 7, so link the plain
+    project WP list for now).
+  - `Changelog.md`: per version (`2026-12`), one entry per workstream: what changed for users, linking the
+    Epic.
+  - One page per finished workstream (5): summary, behaviour change, key numbers, Epic link, plan link on
+    GitHub. Keep each to about a screen; the Epic holds the step details.
+  - `Development.md`: dev setup and conventions in short (install, run, tests; the workstream process; the
+    OpenProject conventions, linking `docs/dev/project-management.md` on GitHub).
+- Ask the user: the wiki start page name (OpenProject's default is "Wiki"), the page names, and whether
+  the GitHub repos are visible to colleagues (if they are private, the links need access).
+- Out of scope: boards, queries, GitHub integration (step 7).
+- Done when: the pages are committed, the user confirms they are pasted, and OP#411 is Closed with a comment.
 
 ## Handoff from the last session
 
-- Done (step 4):
-  - The three prompts now sync with OpenProject. `work-new` creates the Epic and step Tasks after
-    approval, `work-next` sets the Task In progress at orient, and `work-handoff` comments, sets the
-    status, creates follow-up WPs and closes the Epic when the workstream is `done`. All of them skip the sync
-    with a note when the tools are absent.
-  - The template `_templates/plan.md` gained an `Epic: OP#<id>` line and an `OP` column.
-  - Dry run on this workstream: Epic **OP#409** and Tasks #415, #414, #416, #413, #412, #411, #410 for steps
-    1–7 (ids not in step order, since they were created in parallel). Steps 1–3 Closed with result comments,
-    step 4 In progress, then Closed at this handoff. All on version `2026-12`. REST check: 8 WPs, all
-    children of #409, all `targetVersions` = `2026-12`, no duplicate subjects. Ids are in the plan (header +
-    `OP` column) and `INDEX.md`.
-- The `.claude/skills/work-*` wrappers needed no change; they delegate to the prompts.
+- Done (step 5): back-fill of the 5 finished workstreams by an idempotent REST script, approved by
+  the user; the script was kept outside the repo, in `/tmp`, and is now deleted.
+  - Epics (all Closed, version `2026-12`): embedding-refactor **#417** (17 Tasks #418–#434; step 1b
+    #419 Rejected), ss-constraints **#437** (#438–#444), template-viewer **#450** (#451–#455),
+    keep-matching-atoms **#456** (#457–#458), improvement-hydrogenation-handling **#459** (#460–#464).
+    Task dates come from their commit dates. Step 1b had no commit, so it got step 1's date, 2026-11-13.
+  - Follow-ups (New, `Backlog`, `relates` to their Epic): #435, #436 (embedding-refactor); #445 Bug,
+    #446, #447, #448, #449 Bug (ss-constraints); #465, #466 Bug (hydrogen).
+  - The ids are written into the old plans (an `Epic: OP#` header line), `INDEX.md` and the follow-up bullets.
+  - The guide's subject rule now uses the plan heading, plus a back-fill note.
+- Not back-filled (on purpose): the embedding-refactor note "sweep ran before the `c8f3481` fixes",
+  which is information, not work; the ss-constraints "Integration" follow-up, done by the 2026-12-02
+  merge.
 - Half-done / uncommitted: none.
-- Exact next action: step 5, set OP#412 to In progress, then read the 5 workstreams' statuses.
+- Exact next action: step 6, set OP#411 to In progress, ask the wiki questions.
 
 ## Progress
 
@@ -57,6 +55,7 @@ the rules are in `docs/dev/project-management.md` §Mapping and §Subjects and d
 | 2 Survey and configure the project | server patch `83c47b5` (in `~/tools/openproject-mcp-server`, branch `pep-edit-fixes`), patch file + docs: see the handoff commit | Types and modules on #67 (user, UI); 2 memberships created (#298, #299; 6 more already there, kept); Nicolas → Project admin (membership #304); versions #5, #6. Tool check on #406–408: create, parent, status 1→7→12, comment, version filter and delete OK; `version_id` and the version `due_date` broken → patched, re-verified in a fresh process (REST read-back: `targetVersions` = `2026-12`, version end date 2026-12-31). Test objects deleted (confirmed). No app code; pytest not run. |
 | 3 Conventions guide | see `git log -- docs/dev/project-management.md` | Guide written and linked; relative links checked (all resolve). Docs only; no tests. |
 | 4 Sync in the workstream prompts (OP#413) | see `git log --grep OP#413` | 3 prompts and the plan template updated. Dry run: 8 WPs created (Epic #409 + 7 Tasks), REST-verified: no duplicates, parents and version correct, patch active after the restart. Docs only; no tests. |
+| 5 Backfill (OP#412) | see `git log --grep OP#412` | 50 WPs created by REST (5 Epics, 36 Tasks, 9 follow-ups). REST check: #67 holds 58 WPs, no duplicate subjects, children 17/7/5/2/5, relations 2/5/0/0/2, Epics Closed; a re-run created 0. Docs only; no tests. |
 
 ## Repository and branches
 
@@ -110,6 +109,11 @@ the rules are in `docs/dev/project-management.md` §Mapping and §Subjects and d
 - `list_work_package_children` can show a stale child status; re-read the WP to be sure.
 - `create_work_package` takes only `{"input": {...}}`: an extra top-level argument fails validation and
   creates nothing. Retry without it, and check the subjects for duplicates afterwards.
+- API v3 on 17.9: `GET /api/v3/work_packages/{id}/relations` returns **308** (moved). Use
+  `GET /api/v3/relations?filters=[{"involved":{"operator":"=","values":["<id>"]}}]`. Creating a relation still works
+  with `POST /api/v3/work_packages/{id}/relations`.
+- A WP created without dates gets today as its start date, which stretches its parent Epic's dates; set dates
+  explicitly when back-filling.
 - WP ids are allocated in call order, so parallel calls give ids out of step order: always map them by subject.
 - If you get a 401, the token has expired or been revoked: create a new *API* token under *My account → Access tokens*
   and replace it in `.env`.

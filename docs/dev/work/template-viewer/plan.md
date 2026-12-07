@@ -1,6 +1,7 @@
 # Template 3D viewer: setup view, fit comparison, empty-viewer fix — plan
 
 Status: **done** 2026-12-02 (decisions Q1–Q8 from the approved design, Q9 follow-up). Live progress: [`status.md`](status.md).
+Epic: OP#450 ([PEP-EDIT](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages/450), closed; steps and follow-ups are its children and relations).
 Scope: pp-editor `frontend/` (viewer: steps 1, 2, 4, 5); pypept-api (per-residue fit: step 3).
 Design: [`docs/superpowers/specs/2026-12-02-template-viewer-design.md`](../../../superpowers/specs/2026-12-02-template-viewer-design.md)
 (approved 2026-12-02; this plan follows it).

@@ -1,6 +1,7 @@
 # Keep matching atoms: mode A keeps every matched template atom of an incomplete residue — plan
 
 Status: **done** 2026-12-02 (approved 2026-12-02, decision round 1; closed after step 2). Live progress: [`status.md`](status.md).
+Epic: OP#456 ([PEP-EDIT](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages/456), closed; steps and follow-ups are its children and relations).
 Scope: pypept-api only (`app/lib/embedding/rebuild_plan.py`, tests). No frontend change.
 Origin: [template-viewer plan Q9](../template-viewer/plan.md) (follow-up found in its step 4 check).
 

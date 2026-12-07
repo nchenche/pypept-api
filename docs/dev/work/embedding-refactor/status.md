@@ -33,10 +33,10 @@ If the work is resumed, a new session should:
 
 ### Open follow-ups (not planned in a PR)
 
-- Mode A speed on short peptides with several edits: a disulfide loop pulls the whole peptide into one
+- Mode A speed on short peptides with several edits (OP#435): a disulfide loop pulls the whole peptide into one
   fragment, embedded with 10 conformers; B embeds one. Idea: fewer fragment conformers when the fragment
   covers most of the molecule.
-- Mode B could also planarise its anchors (`planarize_trigonal_anchors`); not needed by the benchmark.
+- Mode B could also planarise its anchors (OP#436) (`planarize_trigonal_anchors`); not needed by the benchmark.
 - The sweep in `bench/after-pr13-sweep-2026-11-19.md` ran before the `c8f3481` fixes.
 
 ## Progress

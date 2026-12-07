@@ -1,6 +1,7 @@
 # 3D embedding refactor — implementation plan
 
 Status: **approved** (decision rounds 1–3 applied). Live progress: [`status.md`](status.md).
+Epic: OP#417 ([PEP-EDIT](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages/417), closed; steps and follow-ups are its children and relations).
 Scope: `pypept-api` backend (this repo) and `pp-editor/frontend`.
 Context: written after a read-only exploration of both repositories and a few RDKit probes
 (probe scripts kept out of the repo; results reproduced in §1.6).
