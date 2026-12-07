@@ -7,8 +7,8 @@ State: `done` · Last updated: 2026-12-04 (closed after step 5)
 ## Next step
 
 None: the workstream is closed. Not pushed (pypept-api `development`, pypeptdb `development`
-`d98294f`, pp-editor `development` `0ceddf9`). Follow-ups: plan §8 (force-field naming, atom indices in
-reports) and the duplicate conformer request below (*Gotchas*).
+`d98294f`, pp-editor `development` `491a922`). Follow-ups: plan §8 (force-field naming, atom indices in
+reports).
 
 ## Handoff from the last session
 
@@ -118,9 +118,11 @@ reports) and the duplicate conformer request below (*Gotchas*).
   even for tracked files, which breaks `git add … && git commit`; use `git add -f app/lib/...`.
 - The editor shows `result_ref.template_warnings` but not `result_ref.warnings`; the
   `protonation_failed` warning is visible in the embed log as a notice (label added in step 5).
-- Editor, pre-existing (seen in step 5, also on `6cf5786`): with Auto sync on, the first entry of a
-  sequence sends **two identical** `generate_conformer` POSTs ~0.5 s apart (two jobs in the Jobs
-  panel). Not caused by the switches; worth a small fix.
+- Editor, pre-existing, **fixed 2026-12-07** in pp-editor `491a922`: with Auto sync on, each sequence
+  change sent two identical `generate_conformer` POSTs ~0.5 s apart. Cause: the SS constraints were
+  reshaped to the new residues only when the 2D depiction returned, which changed the SS signature
+  after the first job. Generation now uses `shapeConstraintsToBiln(constraintsBySeq, committedBiln)`
+  (`utils/bilnUtils.js`). vitest 196 tests, same 4 pre-existing failures; lint unchanged (1393).
 - Editor settings in localStorage: `pp-editor:protonation:v1`, `pp-editor:hydrogens-3d:v1` (`"true"`
   / `"false"`); the stale-check signature is `hydrogenSignature` in `utils/hydrogenSettings.js`.
 - Non-canonical monomers and caps use generic atom names (`C1 N2 …`, finding #14): never assume `N/CA/C`
