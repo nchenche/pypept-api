@@ -13,6 +13,9 @@ Follow the session protocol in [docs/dev/work/README.md](../../docs/dev/work/REA
    - Read only the `plan.md` sections cited in the status's **Next step**.
    - Check `git status`, the current branch and the recent commits against the status. Report any
      mismatch before you change anything.
+   - **OpenProject**: set the step's Task (id in the plan's `OP` column) to *In progress* (7), and the
+     Epic too if it is still New. If the tools are absent or fail, go on and note `OP sync skipped: <reason>`
+     in the handoff. Rules: [project-management.md](../../docs/dev/project-management.md) §Sync rules.
 2. **Confirm scope.**
    - Restate the step in 3–5 bullets.
    - If the brief is ambiguous, or the plan conflicts with the code, ask the user before coding.
@@ -26,7 +29,8 @@ Follow the session protocol in [docs/dev/work/README.md](../../docs/dev/work/REA
    - update the progress row, the handoff, the **Next step** brief for the following step, the
      deviations and the gotchas in `status.md`;
    - update `INDEX.md`, and the plan only if a decision changed;
-   - commit following the branch convention in the status (with the Co-authored-by trailer), and
-     mirror the branch if the status says so;
+   - commit following the branch convention in the status (with the Co-authored-by trailer and
+     `OP#<task id>` in the message), and mirror the branch if the status says so;
+   - sync OpenProject as in work-handoff step 6;
    - do not push unless asked.
 6. **Report** in a few lines: what changed, the test results, and what the next session will do.

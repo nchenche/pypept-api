@@ -1,6 +1,7 @@
 # Project management with OpenProject — plan
 
 Status: **approved** 2026-12-07 (decision rounds 1–3: Q1–Q16). Live progress: [`status.md`](status.md).
+Epic: OP#409 ([PEP-EDIT](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages/409)).
 Scope: OpenProject instance `https://openproject.rpbs.univ-paris-diderot.fr`, new project
 `pep-edit` (Q8; to be created in step 1 as a subproject of
 [`peptide-editor`](https://openproject.rpbs.univ-paris-diderot.fr/projects/peptide-editor/)); in git, only the
@@ -170,15 +171,15 @@ into `development`.
 Each step is one session. Except steps 3 and 4 (prompt and docs edits in this repo), the output lives in
 OpenProject; the "PR" is then the docs commit recording what was done.
 
-| # | Repo | Title | Content | Behaviour change |
-|---|---|---|---|---|
-| 1 | pypept-api (config) + OpenProject | Connect and create the project | Install the community server at `a3a71f4` (Q11), commit the `.vscode/mcp.json` and `.mcp.json` of §2.3 without secrets. In a fresh session, verify the tools (`test_connection`, `list_projects`, `list_types`, `list_statuses`). Create project `pep-edit` (name "PEP-EDIT", English description, parent `peptide-editor`, Q8) with the MCP or REST, then check the modules it enables (work packages, wiki, boards, Gantt, news). | Agent can read and write OpenProject; project exists |
-| 2 | OpenProject | Survey and configure the project | Inventory of `pep-edit`: modules, types (an *Epic* type available?), statuses and workflow, members, custom fields. Enable the types and modules needed, create the first versions. Record it in `status.md`. Decide the final mapping (§2.2) with the user. | none |
-| 3 | pypept-api (docs) | Conventions guide | `docs/dev/project-management.md`: mapping, naming, statuses, versions, `OP#id` references, the git ↔ OP sync rules, and the setup. Link it from `docs/dev/work/README.md`. | none |
-| 4 | pypept-api (prompts) | Sync in the workstream prompts | Edit `work-new`, `work-next` and `work-handoff` (and the Claude skills if needed) for the optional sync of §2.3. Dry-run on this workstream: create its epic and step tasks. | Workstream sessions update OpenProject |
-| 5 | OpenProject | Backfill | Per Q5: create the epics (closed) of the 5 done workstreams with their summary and commits, and open WPs for the known follow-ups (plan §8 / status follow-ups of each). Assign versions. | none |
-| 6 | OpenProject (wiki) | Wiki | Per Q4: write the overview, roadmap, changelog and workstream pages, then publish them. | none |
-| 7 | OpenProject (UI) | Views and GitHub integration | Guided UI setup of the queries, board and overview page (§2.5). Per Q6, set up the GitHub integration (admin) and check that a PR with `OP#id` shows on its WP. | none |
+| # | Repo | Title | Content | Behaviour change | OP |
+|---|---|---|---|---|---|
+| 1 | pypept-api (config) + OpenProject | Connect and create the project | Install the community server at `a3a71f4` (Q11), commit the `.vscode/mcp.json` and `.mcp.json` of §2.3 without secrets. In a fresh session, verify the tools (`test_connection`, `list_projects`, `list_types`, `list_statuses`). Create project `pep-edit` (name "PEP-EDIT", English description, parent `peptide-editor`, Q8) with the MCP or REST, then check the modules it enables (work packages, wiki, boards, Gantt, news). | Agent can read and write OpenProject; project exists | #415 |
+| 2 | OpenProject | Survey and configure the project | Inventory of `pep-edit`: modules, types (an *Epic* type available?), statuses and workflow, members, custom fields. Enable the types and modules needed, create the first versions. Record it in `status.md`. Decide the final mapping (§2.2) with the user. | none | #414 |
+| 3 | pypept-api (docs) | Conventions guide | `docs/dev/project-management.md`: mapping, naming, statuses, versions, `OP#id` references, the git ↔ OP sync rules, and the setup. Link it from `docs/dev/work/README.md`. | none | #416 |
+| 4 | pypept-api (prompts) | Sync in the workstream prompts | Edit `work-new`, `work-next` and `work-handoff` (and the Claude skills if needed) for the optional sync of §2.3. Dry-run on this workstream: create its epic and step tasks. | Workstream sessions update OpenProject | #413 |
+| 5 | OpenProject | Backfill | Per Q5: create the epics (closed) of the 5 done workstreams with their summary and commits, and open WPs for the known follow-ups (plan §8 / status follow-ups of each). Assign versions. | none | #412 |
+| 6 | OpenProject (wiki) | Wiki | Per Q4: write the overview, roadmap, changelog and workstream pages, then publish them. | none | #411 |
+| 7 | OpenProject (UI) | Views and GitHub integration | Guided UI setup of the queries, board and overview page (§2.5). Per Q6, set up the GitHub integration (admin) and check that a PR with `OP#id` shows on its WP. | none | #410 |
 
 ## 4. Test plan
 

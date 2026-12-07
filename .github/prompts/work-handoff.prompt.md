@@ -19,5 +19,15 @@ Follow the rules in [docs/dev/work/README.md](../../docs/dev/work/README.md) (*E
    - Bump *Last updated*. Keep the file under about 250 lines.
 3. If a design decision was taken, add it as a `Qn` row in the decision table of `plan.md`.
 4. Update the workstream's row in [INDEX.md](../../docs/dev/work/INDEX.md).
-5. Commit the docs as `docs(work): <slug> handoff after <step>`, or include them in the step's commit if
-   it is not yet committed. Do not push unless asked.
+5. Commit the docs as `docs(work): <slug> handoff after <step> (OP#<task id>)`, or include them in the
+   step's commit if it is not yet committed. Do not push unless asked.
+6. **Sync to OpenProject** (rules: [project-management.md](../../docs/dev/project-management.md) §Sync rules;
+   ids in the plan's header and `OP` column). If the tools are absent or fail, write
+   `OP sync skipped: <reason>` in the handoff and stop here.
+   - Comment on the step's Task: commits, test counts, behaviour change, in a few lines for a colleague.
+   - Set its status: Closed (12) if done, In testing (9) if a manual check is pending, or leave it In
+     progress (7) if the step is partial. Set the month's version `YYYY-MM` when the work is merged.
+   - Create a Feature (4) or Bug (7) WP, related to the Epic, for each new follow-up (version `Backlog`),
+     and put its id next to the follow-up in `status.md`.
+   - When the workstream becomes `done`: close the Epic and set its version.
+   - Never call a delete tool without the user's explicit confirmation.

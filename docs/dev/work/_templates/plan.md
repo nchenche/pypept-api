@@ -1,6 +1,7 @@
 # <Title> — plan
 
 Status: **draft** | **approved** (decision rounds …). Live progress: [`status.md`](status.md).
+Epic: OP#<id> (OpenProject, set after approval; see `docs/dev/project-management.md`).
 Scope: <repos / areas>.
 Problem: <one paragraph: what is broken or missing, and how it shows up>.
 
@@ -25,9 +26,9 @@ Module layout, key signatures, data models, API and UI changes.
 
 Each step is one session and one reviewable PR. It is self-contained and leaves the tests green.
 
-| # | Repo | Title | Content | Behaviour change |
-|---|---|---|---|---|
-| 1 | … | … | … | none / additive / … |
+| # | Repo | Title | Content | Behaviour change | OP |
+|---|---|---|---|---|---|
+| 1 | … | … | … | none / additive / … | #<id> |
 
 ## 4. Test plan
 
