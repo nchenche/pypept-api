@@ -1,6 +1,6 @@
 # Project management with OpenProject — plan
 
-Status: **approved** 2026-12-07 (decision rounds 1–3: Q1–Q16). Live progress: [`status.md`](status.md).
+Status: **approved** 2026-12-07 (decision rounds 1–3: Q1–Q16; Q17 in step 7). Live progress: [`status.md`](status.md).
 Epic: OP#409 ([PEP-EDIT](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages/409)).
 Scope: OpenProject instance `https://openproject.rpbs.univ-paris-diderot.fr`, new project
 `pep-edit` (Q8; to be created in step 1 as a subproject of
@@ -32,6 +32,7 @@ wiki and share code, while the agent can read and update it.
 | Q14 | Statuses used by the agent | Lean set: New (1) → In progress (7) → In testing (9) → Closed (12); also On hold (13) and Rejected (14). The other statuses are not used. |
 | Q15 | WP ids in git | In the plan step table (a column `OP`), in `INDEX.md`, and as `OP#<id>` in commit messages (needed for the GitHub integration, step 7). |
 | Q16 | Server bugs on 17.9 | Patch the local checkout, branch `pep-edit-fixes`. The patch is kept in this repo at `scripts/openproject/openproject-mcp-server-pep-edit-fixes.patch` (finding 14). |
+| Q17 | Code integration (step 7) | **GitHub integration via pull requests**: OpenProject links PRs (not plain commits) that mention `OP#<id>`, so steps meant to show on their WP are pushed to GitHub and opened as a PR into `development` with the Task id in the description. Webhook identity: a **dedicated bot user** with a minimal role (View work packages, Add notes), not the admin token. GitLab integration not set up. Asked 2026-12-07. |
 
 ---
 
