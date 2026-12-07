@@ -18,6 +18,12 @@ Also finished: **project management in OpenProject**
 project, its work packages, this wiki, the saved views and the GitHub integration (a pull request that
 mentions `OP#<id>` appears on that work package's *GitHub* tab).
 
+## In progress
+
+No workstream at the moment. Smaller changes in progress appear in the
+[In progress](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages?query_id=67)
+view.
+
 ## What comes next
 
 Known follow-ups, open in the `Backlog` version (none is scheduled yet; they appear under `Backlog` in

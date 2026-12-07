@@ -14,7 +14,8 @@ Follow the session protocol in [docs/dev/work/README.md](../../docs/dev/work/REA
    - Check `git status`, the current branch and the recent commits against the status. Report any
      mismatch before you change anything.
    - **OpenProject**: set the step's Task (id in the plan's `OP` column) to *In progress* (7), and the
-     Epic too if it is still New. If the tools are absent or fail, go on and note `OP sync skipped: <reason>`
+     Epic too if it is still New. If the tools are absent or fail, use `python3 scripts/openproject/op.py
+     status <id> progress`; if that fails too, go on and note `OP sync skipped: <reason>`
      in the handoff. Rules: [project-management.md](../../docs/dev/project-management.md) §Sync rules.
 2. **Confirm scope.**
    - Restate the step in 3–5 bullets.

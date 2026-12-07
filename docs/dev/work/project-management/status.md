@@ -7,6 +7,9 @@ State: `done` · Last updated: 2026-12-07 (closed after step 7)
 ## Next step
 
 None: the workstream is **closed** (all 7 steps done, Epic OP#409 Closed, version `2026-12`).
+After closing (2026-12-07, Task **OP#467**, related to #409): `scripts/openproject/op.py` (manual
+operations), the guide's *Wiki upkeep*, *Work outside a workstream* and *Manual operations* sections, the
+wiki and PR steps in the `work-*` prompts, and `gh` 2.4.0 installed (apt) for `gh pr create`.
 Possible follow-ups (not planned, no WP): a dedicated non-admin "agent" user for the MCP token (plan §6
 risk); the GitLab integration for the lab remotes if MRs are ever used there (Q17 left it out).
 
@@ -76,7 +79,8 @@ risk); the GitLab integration for the lab remotes if MRs are ever used there (Q1
 - Smoke test without a client (for example right after patching the server): a stdio JSON-RPC script that
   runs `bash scripts/openproject/mcp-server.sh` and sends `initialize`, `notifications/initialized`,
   `tools/call` (~20 lines; not kept).
-- REST probe: `set -a; . ./.env; set +a; curl -s -u "apikey:$OPENPROJECT_API_KEY" "$OPENPROJECT_URL/api/v3/projects/pep-edit" | head -c 300`.
+- REST probe / manual operations: `python3 scripts/openproject/op.py versions` (guide §Manual operations;
+  added after closing, OP#467). Do not `set -a; . ./.env` in a shell.
 - Built-in MCP: `/mcp` → `404 "MCP server is not available."` (disabled by choice, Q10).
 - Tests: not affected (no app code). Last baseline from improvement-hydrogenation-handling: 658 tests,
   2 known failures (`tests/test_molecule_stereo_endpoints.py`).

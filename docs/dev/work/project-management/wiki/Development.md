@@ -66,6 +66,10 @@ The same work is mirrored **one way (git → OpenProject)** into this project:
 - Commits reference work packages as `OP#<id>`. To show a change on its work package's *GitHub* tab,
   open a pull request into `development` whose description mentions `OP#<id>` (commits alone do not
   link).
+- A change outside a workstream (one-off fix, small feature, chore) gets its own Bug/Feature/Task work
+  package, closed with a short comment when done.
+- Command-line helper for work packages (`get`, `list`, `create`, `status`, `comment`, …):
+  `python3 scripts/openproject/op.py` in `pypept-api`, with your own API token in `.env`.
 
 Full conventions and setup (including the MCP agent access):
 [docs/dev/project-management.md](https://github.com/nchenche/pypept-api/blob/development/docs/dev/project-management.md).
