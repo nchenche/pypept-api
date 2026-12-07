@@ -63,7 +63,9 @@ The same work is mirrored **one way (git → OpenProject)** into this project:
 - Statuses used: New → In progress → In testing → Closed (plus On hold, Rejected).
 - Versions: monthly `YYYY-MM` for work merged into `development` that month; `Backlog` for unscheduled
   follow-ups.
-- Commits reference work packages as `OP#<id>`.
+- Commits reference work packages as `OP#<id>`. To show a change on its work package's *GitHub* tab,
+  open a pull request into `development` whose description mentions `OP#<id>` (commits alone do not
+  link).
 
 Full conventions and setup (including the MCP agent access):
 [docs/dev/project-management.md](https://github.com/nchenche/pypept-api/blob/development/docs/dev/project-management.md).

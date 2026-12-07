@@ -60,7 +60,13 @@ An Epic is *In progress* while any of its Tasks is open, and *Closed* when the w
 - The plan's step table has a column `OP` with the Task id (`#412`); the plan header and `INDEX.md` give the
   Epic id.
 - Commit messages reference the step's Task as `OP#<id>`, for example
-  `feat(embedding): local rebuild (OP#412)`. With the GitHub integration on, the commit or PR shows on the WP.
+  `feat(embedding): local rebuild (OP#412)`. This is for humans and search: **commits alone do not link**.
+- **Pull requests link** (Q17): the GitHub integration attaches a PR to every WP whose `OP#<id>` (or WP URL)
+  appears in the PR description or a PR comment; the WP's *GitHub* tab then shows the PR, its state and its
+  checks, and the Activity tab records opened / ready for review / merged / closed. To make a step visible
+  there, push its branch to GitHub (`nche` remote in pypept-api and pypept-db, `origin` in pp-editor) and
+  open a PR into `development` whose description lists the Task, e.g. `OP#410`.
+- `Developed` status is not used: a merged PR does not change the WP status; the handoff does.
 
 ## Sync rules
 
@@ -82,8 +88,11 @@ duplicate.
 
 - **Wiki**: neither the API nor the MCP server can write wiki pages. The agent writes the page in Markdown;
   the user pastes it into the project wiki.
-- **Project settings**: work package types, modules, boards, saved queries, the overview page.
-- **GitHub integration**: instance admin setup.
+- **Project settings**: work package types, modules, boards, the overview page. Saved queries can be
+  created by REST (`POST /api/v3/queries`, see `status.md` of the project-management workstream); the
+  public ones are *Open by version* (66), *In progress* (67), *Recently closed* (68).
+- **GitHub integration**: instance admin setup (Administration → Integrations → GitHub, webhook secret,
+  bot user `github-bot` with a minimal role, one webhook per GitHub repo to `/webhooks/github?key=<bot token>`).
 
 ## Agent setup
 

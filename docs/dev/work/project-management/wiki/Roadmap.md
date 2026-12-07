@@ -13,15 +13,16 @@ Five workstreams were finished in late 2026 and merged into the `development` br
 | [Keep matching template atoms](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/wiki/keep-matching-template-atoms) | Side chains the template already has are kept instead of rebuilt (1YCR probe: 4.5 Å → 0.20 Å) | [#456](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages/456) |
 | [Hydrogen handling](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/wiki/hydrogen-handling) | Protonation and Hydrogens switches in the editor; MD-tool-friendly PDB output (tleap, pdb2gmx) | [#459](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages/459) |
 
-In progress: **project management in OpenProject** itself
-([#409](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages/409)) — this
-project, its work packages, this wiki, and next the saved views and the GitHub integration.
+Also finished: **project management in OpenProject**
+([#409](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages/409)): this
+project, its work packages, this wiki, the saved views and the GitHub integration (a pull request that
+mentions `OP#<id>` appears on that work package's *GitHub* tab).
 
 ## What comes next
 
-Known follow-ups, open in the `Backlog` version (none is scheduled yet). Filter the
-[work package list](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages)
-by version `Backlog` to see them (saved views are coming):
+Known follow-ups, open in the `Backlog` version (none is scheduled yet; they appear under `Backlog` in
+the [Open by version](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages?query_id=66)
+view):
 
 | WP | Type | Follow-up |
 |---|---|---|
@@ -35,5 +36,8 @@ by version `Backlog` to see them (saved views are coming):
 | [#465](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages/465) | Feature | Force-field naming flavours for the 3D output (`HIE/HID/HIP`, GROMACS H names…) |
 | [#466](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages/466) | Bug | Atom indices in job reports use the internal numbering, not the delivered file's |
 
-All work packages of the project:
-[work package list](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages).
+Saved views (public, in the work package sidebar):
+[Open by version](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages?query_id=66) ·
+[In progress](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages?query_id=67) ·
+[Recently closed](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages?query_id=68) ·
+[all work packages](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages).
