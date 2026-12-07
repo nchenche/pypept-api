@@ -2,49 +2,50 @@
 
 Plan: [`plan.md`](plan.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-12-07 (step 5 done)
+State: `active` · Last updated: 2026-12-07 (step 6 done)
 
 ## Next step
 
-**Step 6: Wiki** (plan §3 row 6, Task **OP#411**; read §2.4 Wiki and documentation, decision Q4).
+**Step 7: Views and GitHub integration** (plan §3 row 7, Task **OP#410**; read §2.5 Views for
+colleagues, decision Q6, finding 7).
 
-- Goal: colleagues get a readable entry point to PEP-EDIT in the `pep-edit` wiki.
-- At the start: set OP#411 to In progress (7).
-- Deliverables: Markdown pages in `docs/dev/work/project-management/wiki/` (committed, so they can be
-  re-pasted after changes). The user pastes them into the wiki; neither the API nor MCP can write wiki pages.
-  - `Overview.md`: what PEP-EDIT is, the architecture (frontend pp-editor, backend pypept-api, library
-    pypeptdb, MongoDB), the repos with GitHub links. Sources: `README.md`, `docs/architecture-and-lifecycle.md`.
-  - `Roadmap.md`: the current state and what comes next. Link to the open follow-ups (OP#435, #436,
-    #445–#449, #465, #466; Backlog) and to the WP views (saved queries come in step 7, so link the plain
-    project WP list for now).
-  - `Changelog.md`: per version (`2026-12`), one entry per workstream: what changed for users, linking the
-    Epic.
-  - One page per finished workstream (5): summary, behaviour change, key numbers, Epic link, plan link on
-    GitHub. Keep each to about a screen; the Epic holds the step details.
-  - `Development.md`: dev setup and conventions in short (install, run, tests; the workstream process; the
-    OpenProject conventions, linking `docs/dev/project-management.md` on GitHub).
-- Ask the user: the wiki start page name (OpenProject's default is "Wiki"), the page names, and whether
-  the GitHub repos are visible to colleagues (if they are private, the links need access).
-- Out of scope: boards, queries, GitHub integration (step 7).
-- Done when: the pages are committed, the user confirms they are pasted, and OP#411 is Closed with a comment.
+- Goal: colleagues find the state of the work from the project UI, and PRs/commits with `OP#<id>`
+  show on their work packages.
+- At the start: set OP#410 to In progress (7).
+- Deliverables (mostly guided UI work — the agent prepares exact click-paths and texts, the user
+  executes; verify by REST where possible):
+  - Saved work package queries (§2.5): *Open by version*, *In progress*, *Recently closed*; make them
+    public/starred so colleagues see them. Then update the wiki Roadmap page's "Filter the work
+    package list" sentence to link the saved views (re-paste; sources in `wiki/`).
+  - A status board (New / In progress / In testing / Closed) if the boards module allows it.
+  - The project overview page: description widget, open WPs by type, Gantt of the Epics, news.
+  - GitHub integration (Q6, plan finding 7): check whether the module/plugin is installed
+    (instance admin); if yes, set up the webhook + token for the three repos and verify that a commit
+    or PR mentioning `OP#<id>` appears on the WP's GitHub tab. If not installable, record it and keep
+    plain links.
+- Out of scope: new wiki content beyond the Roadmap link fix; changing the sync rules.
+- Done when: the views exist and a colleague-visible overview page is set; the GitHub integration is
+  verified or explicitly recorded as unavailable; OP#410 Closed with a comment. This is the last step:
+  close the Epic OP#409 (it already has version `2026-12`) and set the workstream `done` in INDEX.md.
 
 ## Handoff from the last session
 
-- Done (step 5): back-fill of the 5 finished workstreams by an idempotent REST script, approved by
-  the user; the script was kept outside the repo, in `/tmp`, and is now deleted.
-  - Epics (all Closed, version `2026-12`): embedding-refactor **#417** (17 Tasks #418–#434; step 1b
-    #419 Rejected), ss-constraints **#437** (#438–#444), template-viewer **#450** (#451–#455),
-    keep-matching-atoms **#456** (#457–#458), improvement-hydrogenation-handling **#459** (#460–#464).
-    Task dates come from their commit dates. Step 1b had no commit, so it got step 1's date, 2026-11-13.
-  - Follow-ups (New, `Backlog`, `relates` to their Epic): #435, #436 (embedding-refactor); #445 Bug,
-    #446, #447, #448, #449 Bug (ss-constraints); #465, #466 Bug (hydrogen).
-  - The ids are written into the old plans (an `Epic: OP#` header line), `INDEX.md` and the follow-up bullets.
-  - The guide's subject rule now uses the plan heading, plus a back-fill note.
-- Not back-filled (on purpose): the embedding-refactor note "sweep ran before the `c8f3481` fixes",
-  which is information, not work; the ss-constraints "Integration" follow-up, done by the 2026-12-02
-  merge.
+- Done (step 6, OP#411 Closed, version `2026-12`): 9 wiki pages written in
+  `docs/dev/work/project-management/wiki/` (commit `7308faf`) and pasted by the user into the
+  `pep-edit` wiki (confirmed 2026-12-07).
+  - Pages: start page "Wiki" (= `Overview.md`: what PEP-EDIT is, architecture, repos), `Roadmap.md`
+    (finished workstreams table + the 9 Backlog follow-ups #435/#436/#445–#449/#465/#466, plain WP
+    list linked — saved queries come in step 7), `Changelog.md` (version `2026-12`, one entry per
+    workstream with Epic link), `Development.md` (setup, tests, workstream ↔ OP conventions), and one
+    page per finished workstream (`workstream-*.md`). File → page-title mapping and paste/link
+    conventions in `wiki/README.md`.
+  - User decisions: Overview content goes into the default start page "Wiki"; workstream pages use
+    human-readable titles ("3D embedding refactor", …); GitHub repos are accessible to colleagues.
+  - `development` was pushed to the GitHub remote `nche` this session (user request): the wiki's
+    GitHub links (plans of template-viewer, keep-matching-atoms, hydrogen handling, and
+    `docs/dev/project-management.md`) were 404 before the push because `nche/development` was stale.
 - Half-done / uncommitted: none.
-- Exact next action: step 6, set OP#411 to In progress, ask the wiki questions.
+- Exact next action: step 7, set OP#410 to In progress, start with the saved queries.
 
 ## Progress
 
@@ -56,11 +57,12 @@ State: `active` · Last updated: 2026-12-07 (step 5 done)
 | 3 Conventions guide | see `git log -- docs/dev/project-management.md` | Guide written and linked; relative links checked (all resolve). Docs only; no tests. |
 | 4 Sync in the workstream prompts (OP#413) | see `git log --grep OP#413` | 3 prompts and the plan template updated. Dry run: 8 WPs created (Epic #409 + 7 Tasks), REST-verified: no duplicates, parents and version correct, patch active after the restart. Docs only; no tests. |
 | 5 Backfill (OP#412) | see `git log --grep OP#412` | 50 WPs created by REST (5 Epics, 36 Tasks, 9 follow-ups). REST check: #67 holds 58 WPs, no duplicate subjects, children 17/7/5/2/5, relations 2/5/0/0/2, Epics Closed; a re-run created 0. Docs only; no tests. |
+| 6 Wiki (OP#411) | `7308faf` (pages), see `git log --grep OP#411` | 9 pages + README in `wiki/`, pasted by the user (confirmed); OP#411 Closed, version `2026-12`; `development` pushed to `nche` so the wiki's GitHub links resolve. Docs only; no tests. |
 
 ## Repository and branches
 
 - Work branch: `development` (docs and config only).
-- Pushed: no.
+- Pushed: to GitHub `nche` on 2026-12-07 (step 6; the wiki links need it). GitLab `origin` not pushed.
 
 ## Environment and commands
 
@@ -122,3 +124,6 @@ State: `active` · Last updated: 2026-12-07 (step 5 done)
 - The server exposes `delete_project`, `delete_work_package` and similar tools with an admin token. Never
   call a delete tool without explicit user confirmation.
 - `claude mcp list` shows `openproject` as `⏸ Pending approval` until approved in an interactive `claude`.
+- Wiki pages live in the OpenProject wiki **and** in `wiki/` here: edit the file first, then re-paste
+  the whole page (mapping and link conventions in `wiki/README.md`). Cross-links use absolute URLs with
+  the slugged page title (`…/wiki/3d-embedding-refactor`): renaming a page breaks them.
