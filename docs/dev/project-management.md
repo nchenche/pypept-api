@@ -79,10 +79,101 @@ available. If they are not (no server, 401), skip the sync and write "OP sync sk
 | `work-new`, after the plan is approved | Create the Epic and one Task per step (status New, version per plan). Write the ids into the plan and `INDEX.md`. |
 | `work-next`, at the start | Set the step's Task to *In progress* (and the Epic, if New). |
 | `work-handoff` | Comment on the Task: commits, test counts, behaviour change, a link to the commit or PR. Set it to *Closed*, or *In testing* if a manual check is pending, or leave it *In progress* if the step is partial. Create WPs for new follow-ups. |
-| Workstream `done` | Close the Epic and set its version. |
+| Workstream `done` | Close the Epic and set its version. Update the [wiki sources](#wiki-upkeep) and tell the user which pages to re-paste. |
+| `work-new`, after the plan is approved (wiki) | Add the workstream to the *In progress* part of `wiki/Roadmap.md`; tell the user to re-paste *Roadmap*. |
 
 Always **look up the ids in the plan before creating** anything, so that running a prompt twice creates no
 duplicate.
+
+### Wiki upkeep
+
+The wiki sources are in [`work/project-management/wiki/`](work/project-management/wiki/README.md) (file →
+page mapping and link conventions in its README). The agent edits them; the user pastes the changed pages.
+
+| Event | Files to update |
+|---|---|
+| New workstream approved | `Roadmap.md`: a line under *In progress* (title, one-line goal, Epic link) |
+| Workstream `done` | `Changelog.md`: an entry under its version `YYYY-MM` (what changed for users, Epic link); a new `workstream-<title>.md` page (why, what changed, key numbers, links; about one screen, like the existing ones) plus its row in `wiki/README.md`; `Roadmap.md`: move it from *In progress* to the finished table, add its open follow-ups; `Overview.md`: its link under *Pages* |
+| Change outside a workstream that users notice | `Changelog.md`: one line under the month's version, with the WP link |
+
+Commit the sources with the handoff, then list the pages to re-paste in the report to the user.
+
+## Work outside a workstream
+
+Not every change is a workstream. For a one-off fix, a small feature or a chore (one session, one commit
+or PR):
+
+1. **Create one WP** before or while working: `bug` for a fix, `feature` for new behaviour, `task` for docs,
+   tooling or chores. No parent. If it relates to an Epic or an existing follow-up, add a `relates`
+   relation. Version = the current month (`YYYY-MM`). If the change *is* an existing Backlog follow-up,
+   reuse that WP instead (move it to the month's version).
+2. Set it *In progress*, reference it as `OP#<id>` in the commit message, and in the PR description when
+   the change goes through a PR.
+3. When done: comment (commit or PR, tests, behaviour change, in two or three lines) and set it *Closed*.
+   Add a Changelog line if users notice the change.
+
+Skip the WP for trivial changes (typos, comments, formatting). A change big enough for several sessions
+becomes a workstream (`/work-new`).
+
+The commands are in [Manual operations](#manual-operations); the agent runs the same ones, or the MCP
+tools.
+
+## Manual operations
+
+[`scripts/openproject/op.py`](../../scripts/openproject/op.py) wraps the REST calls for project `pep-edit`
+(Python 3 stdlib, no venv needed). It reads `OPENPROJECT_URL` and `OPENPROJECT_API_KEY` from the
+environment or from `.env` (only those two keys; it never sources the file or prints the token). Run it
+from the repo root; add `--dry-run` before the command to print a write request instead of sending it.
+
+```bash
+OP="python3 scripts/openproject/op.py"
+
+# Read
+$OP get 410                         # one WP: type, status, version, subject, parent, URL
+$OP list open                       # saved view "Open by version" (also: progress, recent, backlog)
+$OP versions                        # versions of the project, with dates
+
+# Create (types: task, feature, bug, epic)
+$OP create bug "Report atom indices in delivered order" --version 2026-12 --relates 459 \
+    --description "Markdown text"
+$OP create task "step 3: Docs" --parent 409 --version 2026-12
+
+# Update
+$OP status 467 progress             # new | progress | testing | closed | hold | rejected
+$OP version 466 2026-12             # move to a version (name or id)
+$OP comment 467 "Done in \`abc1234\` (PR #2). Tests: 658, 2 known failures."
+$OP relate 466 459                  # default kind: relates (also precedes, follows, blocks, …)
+
+# Monthly version (Q13): create it when the first WP of a new month needs it
+$OP new-version 2027-01
+```
+
+There is no delete command on purpose: delete in the UI (or ask the agent, which must get explicit
+confirmation).
+
+### Pull requests (GitHub)
+
+A PR links to every WP whose `OP#<id>` is in its description or in a later comment (see
+[Ids in git](#ids-in-git)). With the GitHub CLI (`gh`, installed; log in once with `gh auth login`):
+
+```bash
+git push nche <branch>              # pypept-api, pypept-db; in pp-editor the GitHub remote is origin
+gh pr create --repo nchenche/pypept-api --base development --head <branch> \
+    --title "docs(pm): …" --body "OP#467"
+gh pr merge <number> --repo nchenche/pypept-api --merge   # or merge in the web UI
+```
+
+Then update the local branch and the lab GitLab: `git switch development && git pull --ff-only nche
+development && git push origin development`.
+
+Without `gh`, open `https://github.com/nchenche/<repo>/pull/new/<branch>` and put `OP#<id>` in the
+description. A PR opened **before** the webhook existed, or without the id, is linked by a later comment
+containing `OP#<id>`.
+
+### GitLab
+
+The lab GitLab is not integrated (Q17): merge requests there do not show in OpenProject. Put the WP URL in
+the MR description for readers, and record the result with `$OP comment <id> "…"`.
 
 ## Done by hand
 
@@ -121,14 +212,15 @@ duplicate.
    [`scripts/openproject/mcp-server.sh`](../../scripts/openproject/mcp-server.sh), which loads `.env`.
    - VS Code: *MCP: List Servers → openproject → Start/Restart*.
    - Claude Code: approve the server when `claude` asks; `/mcp` → *Reconnect* to restart.
-4. Check: ask the agent to run `test_connection`, or use REST:
+4. Check: ask the agent to run `test_connection`, or from the repo root:
 
    ```bash
-   set -a; . ./.env; set +a
-   curl -s -u "apikey:$OPENPROJECT_API_KEY" "$OPENPROJECT_URL/api/v3/projects/pep-edit" | head -c 200
+   python3 scripts/openproject/op.py versions
    ```
 
-If a tool misbehaves, use the REST API v3 with the same token. Known differences on 17.9: work packages
+   Do not `source` `.env` in a shell: a malformed line makes bash echo it, value included.
+
+If a tool misbehaves, use `op.py` or the REST API v3 with the same token. Known differences on 17.9: work packages
 use `targetVersions` (a list), not `version`, while filters still use `version`.
 
 ## Safety rules

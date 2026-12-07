@@ -22,11 +22,14 @@ until the user approves the plan.
    `plan.md`.
 5. When the user approves the plan, set the state to `active`.
 6. **Sync to OpenProject** (rules: [project-management.md](../../docs/dev/project-management.md) §Sync rules).
-   If the `openproject` MCP tools are absent or fail, skip this and write `OP sync skipped: <reason>` in
+   If the `openproject` MCP tools are absent or fail, use `python3 scripts/openproject/op.py`
+   (§Manual operations); if that fails too, skip this and write `OP sync skipped: <reason>` in
    `status.md`.
    - Look up first: if the plan header already has an `Epic: OP#<id>`, create nothing.
    - Create the Epic (type 5) in project 67 and one Task (type 1) per step, children of the Epic, status
      New, version per the guide. Ask the user before creating more than about 10 WPs.
    - Write the ids: `Epic: OP#<id>` in the plan header, the `OP` column of the step table, and the
      `INDEX.md` row.
+   - Wiki: add the workstream under *In progress* in `docs/dev/work/project-management/wiki/Roadmap.md`
+     (title, one-line goal, Epic link) and tell the user to re-paste the *Roadmap* page.
 7. Commit as `docs(work): plan <slug>`.
