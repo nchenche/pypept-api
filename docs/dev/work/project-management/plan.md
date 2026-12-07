@@ -1,6 +1,6 @@
 # Project management with OpenProject — plan
 
-Status: **approved** 2026-12-07 (decision rounds 1–3: Q1–Q16; Q17 in step 7). Live progress: [`status.md`](status.md).
+Status: **done** 2026-12-07 (approved 2026-12-07, decision rounds 1–3: Q1–Q16; Q17 in step 7; closed after step 7). Live progress: [`status.md`](status.md).
 Epic: OP#409 ([PEP-EDIT](https://openproject.rpbs.univ-paris-diderot.fr/projects/pep-edit/work_packages/409)).
 Scope: OpenProject instance `https://openproject.rpbs.univ-paris-diderot.fr`, new project
 `pep-edit` (Q8; to be created in step 1 as a subproject of

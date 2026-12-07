@@ -2,50 +2,42 @@
 
 Plan: [`plan.md`](plan.md) · Index: [`../INDEX.md`](../INDEX.md) · Protocol: [`../README.md`](../README.md)
 
-State: `active` · Last updated: 2026-12-07 (step 6 done)
+State: `done` · Last updated: 2026-12-07 (closed after step 7)
 
 ## Next step
 
-**Step 7: Views and GitHub integration** (plan §3 row 7, Task **OP#410**; read §2.5 Views for
-colleagues, decision Q6, finding 7).
-
-- Goal: colleagues find the state of the work from the project UI, and PRs/commits with `OP#<id>`
-  show on their work packages.
-- At the start: set OP#410 to In progress (7).
-- Deliverables (mostly guided UI work — the agent prepares exact click-paths and texts, the user
-  executes; verify by REST where possible):
-  - Saved work package queries (§2.5): *Open by version*, *In progress*, *Recently closed*; make them
-    public/starred so colleagues see them. Then update the wiki Roadmap page's "Filter the work
-    package list" sentence to link the saved views (re-paste; sources in `wiki/`).
-  - A status board (New / In progress / In testing / Closed) if the boards module allows it.
-  - The project overview page: description widget, open WPs by type, Gantt of the Epics, news.
-  - GitHub integration (Q6, plan finding 7): check whether the module/plugin is installed
-    (instance admin); if yes, set up the webhook + token for the three repos and verify that a commit
-    or PR mentioning `OP#<id>` appears on the WP's GitHub tab. If not installable, record it and keep
-    plain links.
-- Out of scope: new wiki content beyond the Roadmap link fix; changing the sync rules.
-- Done when: the views exist and a colleague-visible overview page is set; the GitHub integration is
-  verified or explicitly recorded as unavailable; OP#410 Closed with a comment. This is the last step:
-  close the Epic OP#409 (it already has version `2026-12`) and set the workstream `done` in INDEX.md.
+None: the workstream is **closed** (all 7 steps done, Epic OP#409 Closed, version `2026-12`).
+Possible follow-ups (not planned, no WP): a dedicated non-admin "agent" user for the MCP token (plan §6
+risk); the GitLab integration for the lab remotes if MRs are ever used there (Q17 left it out).
 
 ## Handoff from the last session
 
-- Done (step 6, OP#411 Closed, version `2026-12`): 9 wiki pages written in
-  `docs/dev/work/project-management/wiki/` (commit `7308faf`) and pasted by the user into the
-  `pep-edit` wiki (confirmed 2026-12-07).
-  - Pages: start page "Wiki" (= `Overview.md`: what PEP-EDIT is, architecture, repos), `Roadmap.md`
-    (finished workstreams table + the 9 Backlog follow-ups #435/#436/#445–#449/#465/#466, plain WP
-    list linked — saved queries come in step 7), `Changelog.md` (version `2026-12`, one entry per
-    workstream with Epic link), `Development.md` (setup, tests, workstream ↔ OP conventions), and one
-    page per finished workstream (`workstream-*.md`). File → page-title mapping and paste/link
-    conventions in `wiki/README.md`.
-  - User decisions: Overview content goes into the default start page "Wiki"; workstream pages use
-    human-readable titles ("3D embedding refactor", …); GitHub repos are accessible to colleagues.
-  - `development` was pushed to the GitHub remote `nche` this session (user request): the wiki's
-    GitHub links (plans of template-viewer, keep-matching-atoms, hydrogen handling, and
-    `docs/dev/project-management.md`) were 404 before the push because `nche/development` was stale.
+- Done (step 7, OP#410 Closed, version `2026-12`):
+  - Saved queries created by REST (`POST /api/v3/queries`), public + starred in project #67:
+    *Open by version* **#66** (status open, grouped by `targetVersions`), *In progress* **#67** (status
+    7 or 9, sorted by `updatedAt` desc), *Recently closed* **#68** (status closed, `updatedAt` last 30
+    days; it holds the whole back-fill until early January because those WPs were updated 2026-12-07).
+  - Board **Workflow** (grid #82, action board on `status`) and the project overview widgets (grid
+    #81: description, WP table, WP graph, overview, news, members): set up by the user in the UI.
+    The board was created with one list; the user adds the other status columns by hand.
+  - GitHub integration (Q17): module present on 17.9.1; user `github-bot` (id 22) with role
+    *Github bot* (id 14: View work packages, Add notes), member of #67 (membership #306, added by the
+    agent: the user had not added it); admin webhook secret set; webhooks on `nchenche/pypept-api`,
+    `pp-editor`, `pypept-db` (ping 200). **Verified**: PR
+    [#1](https://github.com/nchenche/pypept-api/pull/1) (`docs/op-410-saved-views` → `development`)
+    shows on WP #410's GitHub tab (REST `work_packages/410/github_pull_requests` total 1) after a PR
+    comment `OP#410`.
+  - Docs: the guide `docs/dev/project-management.md` (*Ids in git*: PRs link, commits do not; *Done by
+    hand*: query ids, bot setup), plan Q17, wiki `Roadmap.md` (saved-view links, #409 finished) and
+    `Development.md` (PR convention) — both re-pasted by the user.
+  - Security incident: the user's first `.env` line for the bot token had an invalid name
+    (`GITHUB-BOT_OP-API_KEY`); sourcing `.env` made bash echo it, token included, into the session
+    output. The user revoked it, created a new token, updated the 3 webhooks and fixed `.env`
+    (sources cleanly again, checked).
+- Branch: the step's docs are on `docs/op-410-saved-views` (PR #1), not yet in `development`.
 - Half-done / uncommitted: none.
-- Exact next action: step 7, set OP#410 to In progress, start with the saved queries.
+- Exact next action: merge PR #1 on GitHub (the merge also shows in #410's Activity), then
+  `git switch development && git pull --ff-only nche development` and push `origin` if wanted.
 
 ## Progress
 
@@ -58,11 +50,13 @@ colleagues, decision Q6, finding 7).
 | 4 Sync in the workstream prompts (OP#413) | see `git log --grep OP#413` | 3 prompts and the plan template updated. Dry run: 8 WPs created (Epic #409 + 7 Tasks), REST-verified: no duplicates, parents and version correct, patch active after the restart. Docs only; no tests. |
 | 5 Backfill (OP#412) | see `git log --grep OP#412` | 50 WPs created by REST (5 Epics, 36 Tasks, 9 follow-ups). REST check: #67 holds 58 WPs, no duplicate subjects, children 17/7/5/2/5, relations 2/5/0/0/2, Epics Closed; a re-run created 0. Docs only; no tests. |
 | 6 Wiki (OP#411) | `7308faf` (pages), see `git log --grep OP#411` | 9 pages + README in `wiki/`, pasted by the user (confirmed); OP#411 Closed, version `2026-12`; `development` pushed to `nche` so the wiki's GitHub links resolve. Docs only; no tests. |
+| 7 Views and GitHub integration (OP#410) | `642c1f8` + handoff, branch `docs/op-410-saved-views` (PR #1) | Queries #66/#67/#68 (REST, results 11/2/47), board #82, overview grid #81 (REST read-back); GitHub PR #1 linked to WP #410 (REST). Docs only; no tests. |
 
 ## Repository and branches
 
-- Work branch: `development` (docs and config only).
-- Pushed: to GitHub `nche` on 2026-12-07 (step 6; the wiki links need it). GitLab `origin` not pushed.
+- Work branch: `development` (docs and config only); step 7 on `docs/op-410-saved-views` (PR #1 into
+  `development`, the first step delivered as a PR, Q17).
+- Pushed: `development` to GitHub `nche` at `e3e95f0`; GitLab `origin` at `7308faf` (pushed by the user).
 
 ## Environment and commands
 
@@ -127,3 +121,11 @@ colleagues, decision Q6, finding 7).
 - Wiki pages live in the OpenProject wiki **and** in `wiki/` here: edit the file first, then re-paste
   the whole page (mapping and link conventions in `wiki/README.md`). Cross-links use absolute URLs with
   the slugged page title (`…/wiki/3d-embedding-refactor`): renaming a page breaks them.
+- `.env` must stay valid shell (`NAME=value`, name `[A-Za-z_][A-Za-z0-9_]*`): both the MCP wrapper and
+  the REST recipe `set -a; . ./.env` source it, and a bad line makes bash echo it **with its value**.
+  Safer REST loader: `eval "$(grep -E '^OPENPROJECT_(URL|API_KEY)=' .env | sed 's/^/export /')"`.
+- GitHub integration links **PRs only**, from the text of each event: the PR description on
+  `opened`/`edited`, the comment body on `issue_comment`. A PR opened before the webhook existed is
+  linked only by a later event that contains `OP#<id>`. The webhook user must be a project member.
+- Queries API: the version filter is `targetVersion`, the column and group-by `targetVersions`;
+  operator hrefs must be URL-encoded (`/api/v3/queries/operators/%3Et-` for `>t-`).
