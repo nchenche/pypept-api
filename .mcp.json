@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "openproject": {
+      "type": "stdio",
+      "command": "bash",
+      "args": ["${CLAUDE_PROJECT_DIR:-.}/scripts/openproject/mcp-server.sh"]
+    }
+  }
+}

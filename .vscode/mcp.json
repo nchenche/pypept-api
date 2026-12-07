@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "openproject": {
+      "type": "stdio",
+      "command": "bash",
+      "args": ["${workspaceFolder}/scripts/openproject/mcp-server.sh"]
+    }
+  }
+}
